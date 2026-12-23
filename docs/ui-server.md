@@ -1,5 +1,7 @@
 # CouchFusion UI server
 
+This guide covers the local launcher. For a configured VPS workspace, see the [managed Go server guide](./managed-go.md). The workbench selects the available actions from the deployment mode and capabilities returned by the server.
+
 ## Prerequisites
 
 Start the local workbench from an installed release. You can configure it before installing a coding tool or connecting CouchDB.

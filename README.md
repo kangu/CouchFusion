@@ -50,6 +50,8 @@ The server accepts only loopback hosts, exchanges the launch token for an HTTP-o
 
 Use the sidebar to switch workspaces and open a site. Press `/` or `Ctrl+K` (`⌘K` on macOS) to search by page, site or running port. The [UI server guide](./docs/ui-server.md#navigate-the-workbench) covers activity, component preview and troubleshooting.
 
+The same Go module now builds a separate `couchfusion-server` candidate for managed workspaces. The [managed Go guide](./docs/managed-go.md) covers local rehearsal, Linux packaging and a reversible switch from the current Rust service.
+
 #### Develop the workbench UI with HMR
 
 From the CouchFusion source checkout:
