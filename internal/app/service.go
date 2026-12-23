@@ -160,6 +160,18 @@ func (s *Service) RenameWorkspace(ctx context.Context, workspaceID, name string)
 	return entry, MapError(err)
 }
 
+func (s *Service) GlobalConfig(context.Context) (config.Effective, error) {
+	effective, err := s.dependencies.Configs.Load(s.dependencies.GlobalConfigPath, "")
+	return effective, MapError(err)
+}
+
+func (s *Service) WriteGlobalConfig(ctx context.Context, override config.Override) (config.Effective, error) {
+	if err := s.dependencies.Configs.WriteGlobalOverride(s.dependencies.GlobalConfigPath, override); err != nil {
+		return config.Effective{}, MapError(err)
+	}
+	return s.GlobalConfig(ctx)
+}
+
 func (s *Service) EffectiveConfig(ctx context.Context, workspaceID string) (config.Effective, error) {
 	entry, err := s.workspaceEntry(ctx, workspaceID)
 	if err != nil {
@@ -836,8 +848,8 @@ func (configAdapter) Load(globalPath, workspaceRoot string) (config.Effective, e
 func (configAdapter) WriteWorkspace(workspaceRoot, globalPath string, override config.Override) error {
 	return config.WriteWorkspace(workspaceRoot, globalPath, override)
 }
-func (configAdapter) WriteGlobal(path string, cfg config.Config) error {
-	return config.WriteGlobal(path, cfg)
+func (configAdapter) WriteGlobalOverride(path string, override config.Override) error {
+	return config.WriteGlobalOverride(path, override)
 }
 
 type workspaceProvisioner struct{}

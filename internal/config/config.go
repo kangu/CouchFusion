@@ -81,7 +81,13 @@ func Load(path string) (*Config, bool, error) {
 	cfg.normalizeRepoKeys()
 
 	if err := cfg.validate(); err != nil {
-		return nil, false, err
+		// A file first created by the web editor can be just one setting.
+		// Keep complete legacy configs (including custom catalogs) intact.
+		effective, layerErr := resolveLayers(data, nil)
+		if layerErr != nil {
+			return nil, false, layerErr
+		}
+		return &effective.Config, false, nil
 	}
 
 	return cfg, useFallback, nil

@@ -30,15 +30,24 @@ const (
 
 type SourceMap map[string]Source
 
+type Inherited struct {
+	Config  Config    `json:"config"`
+	Sources SourceMap `json:"sources"`
+}
+
 type Effective struct {
-	Config   Config    `json:"config"`
-	Sources  SourceMap `json:"sources"`
-	Revision string    `json:"revision,omitempty"`
+	Config    Config     `json:"config"`
+	Sources   SourceMap  `json:"sources"`
+	Revision  string     `json:"revision,omitempty"`
+	Scope     Source     `json:"scope,omitempty"`
+	Target    string     `json:"target,omitempty"`
+	Inherited *Inherited `json:"inherited,omitempty"`
 }
 
 type Override struct {
-	// Revision is an optional edit precondition, never part of a YAML file.
+	// Review metadata is never part of a YAML file.
 	Revision  string                    `yaml:"-" json:"revision,omitempty"`
+	Reset     []string                  `yaml:"-" json:"reset,omitempty"`
 	Repos     map[string]RepoOverride   `yaml:"repos,omitempty" json:"repos,omitempty"`
 	Modules   map[string]ModuleOverride `yaml:"modules,omitempty" json:"modules,omitempty"`
 	Workspace *WorkspaceOverride        `yaml:"workspace,omitempty" json:"workspace,omitempty"`
@@ -66,6 +75,10 @@ type PromptOverride struct {
 }
 
 func LoadEffective(globalPath, workspaceRoot string) (Effective, error) {
+	target, scope, err := editTarget(globalPath, workspaceRoot)
+	if err != nil {
+		return Effective{}, err
+	}
 	global, workspace, err := readLayers(globalPath, workspaceRoot)
 	if err != nil {
 		return Effective{}, err
@@ -74,8 +87,36 @@ func LoadEffective(globalPath, workspaceRoot string) (Effective, error) {
 	if err != nil {
 		return Effective{}, err
 	}
-	effective.Revision = configRevision(workspaceRoot, global, workspace)
+	// Resolve the lower layer separately. A value equal to its parent can
+	// still be pinned here, and a reset must show the exact source restored.
+	var parent []byte
+	if scope == SourceWorkspace {
+		parent = global
+	}
+	inherited, err := resolveLayers(parent, nil)
+	if err != nil {
+		return Effective{}, err
+	}
+	effective.Inherited = &Inherited{Config: inherited.Config, Sources: inherited.Sources}
+	effective.Scope, effective.Target = scope, target
+	effective.Revision = configRevision(target, global, workspace)
 	return effective, nil
+}
+
+func editTarget(globalPath, workspaceRoot string) (string, Source, error) {
+	path, err := resolvePath(globalPath)
+	if err != nil {
+		return "", "", err
+	}
+	path, err = filepath.Abs(path)
+	if err != nil || strings.TrimSpace(workspaceRoot) == "" {
+		return path, SourceGlobal, err
+	}
+	target, err := filepath.Abs(filepath.Join(workspaceRoot, WorkspaceConfigName))
+	if err == nil && target == path {
+		return "", "", fmt.Errorf("%w: global and workspace settings use the same path", ErrInvalidConfig)
+	}
+	return target, SourceWorkspace, err
 }
 
 // Include the target and both input files so a relink, an inherited change
@@ -130,14 +171,12 @@ func resolveLayers(global, workspace []byte) (Effective, error) {
 		if err := yaml.Unmarshal(layer.data, &override); err != nil {
 			return Effective{}, fmt.Errorf("%w: parse %s config: %v", ErrInvalidConfig, layer.source, err)
 		}
-		// Check the stored workspace layer before alias precedence can hide
+		// Check each stored layer before alias precedence can hide
 		// a credential-bearing URL in a shadowed repository.
-		if layer.source == SourceWorkspace {
-			for key, repo := range override.Repos {
-				if repo.URL != nil {
-					if err := validateRepoURL(key, *repo.URL); err != nil {
-						return Effective{}, err
-					}
+		for key, repo := range override.Repos {
+			if repo.URL != nil {
+				if err := validateRepoURL(key, *repo.URL); err != nil {
+					return Effective{}, err
 				}
 			}
 		}
@@ -253,11 +292,14 @@ func validateEffective(cfg *Config) error {
 }
 
 func validateRepoURL(key, value string) error {
+	if scpRemote.MatchString(value) || (windowsRoot.MatchString(value) && !strings.ContainsAny(value, "?#")) {
+		return nil
+	}
 	parsed, err := url.Parse(value)
 	if err != nil {
 		return fmt.Errorf("%w: repo %q has invalid url", ErrInvalidConfig, key)
 	}
-	if parsed.User != nil {
+	if (parsed.User != nil && (parsed.Scheme != "ssh" || parsed.User.String() != "git")) || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return fmt.Errorf("%w: repo %q URL must not contain credentials", ErrInvalidConfig, key)
 	}
 	return nil

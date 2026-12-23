@@ -28,12 +28,11 @@ func WriteGlobal(path string, cfg Config) error {
 	return writeAtomic(path, data, nil)
 }
 
-// WriteWorkspace updates only fields present in the submitted override. The
-// document on disk must remain a sparse layer, never a copy of the defaults.
-func WriteWorkspace(workspaceRoot, globalPath string, override Override) error {
-	writeMu.Lock()
-	defer writeMu.Unlock()
+func WriteGlobalOverride(globalPath string, override Override) error {
+	return writeOverride(globalPath, "", override)
+}
 
+func WriteWorkspace(workspaceRoot, globalPath string, override Override) error {
 	root := strings.TrimSpace(workspaceRoot)
 	if root == "" {
 		return fmt.Errorf("%w: workspace root is required", ErrInvalidConfig)
@@ -42,35 +41,64 @@ func WriteWorkspace(workspaceRoot, globalPath string, override Override) error {
 	if err != nil || !info.IsDir() {
 		return fmt.Errorf("%w: workspace root is unavailable", ErrInvalidConfig)
 	}
+	return writeOverride(globalPath, root, override)
+}
+
+// Edit only the target layer. Older workspace clients can still submit a
+// partial update without a revision, but never a deletion or a global edit.
+func writeOverride(globalPath, root string, override Override) error {
+	if override.Revision == "" && (root == "" || len(override.Reset) > 0) {
+		return fmt.Errorf("%w: review revision is required", ErrInvalidConfig)
+	}
+	if err := validateEdit(override); err != nil {
+		return err
+	}
+	path, scope, err := editTarget(globalPath, root)
+	if err != nil {
+		return err
+	}
+	writeMu.Lock()
+	defer writeMu.Unlock()
+
+	parent := filepath.Dir(path)
+	if scope == SourceGlobal {
+		if err := os.MkdirAll(parent, 0o700); err != nil {
+			return fmt.Errorf("create config directory: %w", err)
+		}
+	}
 	// Each launcher has its own writeMu. Keep other launchers out of the
 	// entire read, validation and rename cycle, including first creation.
-	unlock, err := lockWorkspace(root)
+	unlock, err := lockWorkspace(parent)
 	if err != nil {
-		return fmt.Errorf("lock workspace configuration: %w", err)
+		return fmt.Errorf("lock %s configuration: %w", scope, err)
 	}
 	defer unlock()
 
-	path := filepath.Join(root, WorkspaceConfigName)
-	if info, err := os.Lstat(path); err == nil {
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("%w: workspace config must be a regular file", ErrInvalidConfig)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := checkTarget(path); err != nil {
 		return err
 	}
-	global, current, err := readLayers(globalPath, root)
+	global, workspace, err := readLayers(globalPath, root)
 	if err != nil {
 		return err
 	}
-	revision := configRevision(root, global, current)
+	revision := configRevision(path, global, workspace)
 	if override.Revision != "" && override.Revision != revision {
 		return ErrConfigChanged
 	}
-	data, err := patchWorkspace(current, override)
-	if err != nil {
-		return fmt.Errorf("%w: edit workspace config: %v", ErrInvalidConfig, err)
+	current := workspace
+	if scope == SourceGlobal {
+		current = global
 	}
-	if _, err := resolveLayers(global, data); err != nil {
+	data, err := patchLayer(current, override)
+	if err != nil {
+		return fmt.Errorf("%w: edit %s config: %v", ErrInvalidConfig, scope, err)
+	}
+	if scope == SourceGlobal {
+		global = data
+	} else {
+		workspace = data
+	}
+	if _, err := resolveLayers(global, workspace); err != nil {
 		return err
 	}
 	if bytes.Equal(data, current) {
@@ -78,15 +106,32 @@ func WriteWorkspace(workspaceRoot, globalPath string, override Override) error {
 	}
 	return writeAtomic(path, data, func() error {
 		// An external editor may have saved while we validated and staged the update.
+		if err := checkTarget(path); err != nil {
+			return err
+		}
 		global, latest, err := readLayers(globalPath, root)
 		if err != nil {
 			return err
 		}
-		if configRevision(root, global, latest) != revision {
+		if configRevision(path, global, latest) != revision {
 			return ErrConfigChanged
 		}
 		return nil
 	})
+}
+
+func checkTarget(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: config must be a regular file", ErrInvalidConfig)
+	}
+	return nil
 }
 
 func writeAtomic(path string, data []byte, beforeRename func() error) error {

@@ -69,6 +69,8 @@ func TestConfigHealthAndProvisioningRoutes(t *testing.T) {
 		call   string
 	}{
 		{method: http.MethodGet, path: "/api/v1/workspaces/w1/config", status: http.StatusOK, call: "config.get"},
+		{method: http.MethodGet, path: "/api/v1/config", status: http.StatusOK, call: "global.get"},
+		{method: http.MethodPut, path: "/api/v1/config", body: `{"revision":"test","workspace":{"defaultRoot":"/sites"}}`, status: http.StatusOK, call: "global.put"},
 		{method: http.MethodPut, path: "/api/v1/workspaces/w1/config", body: `{"workspace":{"defaultRoot":"/sites"}}`, status: http.StatusOK, call: "config.put"},
 		{method: http.MethodGet, path: "/api/v1/workspaces/w1/health", status: http.StatusOK, call: "health"},
 		{method: http.MethodGet, path: "/api/v1/system/health", status: http.StatusOK, call: "health"},
@@ -617,6 +619,14 @@ func (s *apiApplicationStub) ForgetWorkspace(context.Context, string) error {
 func (s *apiApplicationStub) RelinkWorkspace(context.Context, string, string) (registry.Entry, error) {
 	s.calls["relink"]++
 	return s.entry, s.errors["relink"]
+}
+func (s *apiApplicationStub) GlobalConfig(context.Context) (config.Effective, error) {
+	s.calls["global.get"]++
+	return config.Effective{}, s.errors["global.get"]
+}
+func (s *apiApplicationStub) WriteGlobalConfig(context.Context, config.Override) (config.Effective, error) {
+	s.calls["global.put"]++
+	return config.Effective{}, s.errors["global.put"]
 }
 func (s *apiApplicationStub) EffectiveConfig(context.Context, string) (config.Effective, error) {
 	s.calls["config.get"]++

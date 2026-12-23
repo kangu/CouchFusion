@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -47,7 +48,17 @@ func main() {
 		}
 		defer func() { _ = fakeSupervisor.Shutdown(context.Background()) }()
 	}
-	options := webserver.Options{Port: 4178, Application: newFixtureApplication(), Random: zeroReader{}}
+	// Exercise the real read, review and write path without accessing a
+	// developer's home or any workspace path sent by the browser.
+	settingsDir, err := os.MkdirTemp("", "couchfusion-e2e-settings-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(settingsDir)
+	if err := os.WriteFile(filepath.Join(settingsDir, "global.yaml"), []byte("workspace: {defaultRoot: "+workspaceRoot+"/apps}\nprompts: {defaultLayerSelection: [content]}\n"), 0o600); err != nil {
+		panic(err)
+	}
+	options := webserver.Options{Port: 4178, Application: newFixtureApplication(settingsDir), Random: zeroReader{}}
 	if rawTarget := os.Getenv("COUCHFUSION_TEST_UI_PROXY"); rawTarget != "" {
 		target, err := url.Parse(rawTarget)
 		if err != nil {
@@ -79,6 +90,7 @@ type zeroReader struct{}
 func (zeroReader) Read(value []byte) (int, error) { clear(value); return len(value), nil }
 
 type fixtureApplication struct {
+	settingsDir       string
 	mu                sync.Mutex
 	registered        bool
 	entry             registry.Entry
@@ -92,7 +104,7 @@ type fixtureApplication struct {
 	onboarding        onboarding.State
 }
 
-func newFixtureApplication() *fixtureApplication {
+func newFixtureApplication(settingsDir string) *fixtureApplication {
 	now := time.Now().UTC()
 	agentScenario := os.Getenv("COUCHFUSION_AGENT_E2E") == "1"
 	onboardingState := onboarding.State{Version: onboarding.CurrentVersion, Status: onboarding.StatusCompleted, CompletedAt: &now, UpdatedAt: now}
@@ -100,6 +112,7 @@ func newFixtureApplication() *fixtureApplication {
 		onboardingState = onboarding.DefaultState()
 	}
 	return &fixtureApplication{
+		settingsDir:       settingsDir,
 		entry:             registry.Entry{ID: "workspace-e2e", Name: "E2E Workspace", Root: workspaceRoot, Available: true, CreatedAt: now, LastOpenedAt: now},
 		jobs:              map[string]jobs.Snapshot{},
 		agentConversation: model.Conversation{ID: "conversation-e2e", WorkspaceID: "workspace-e2e", SiteID: "shop", Title: "Fixture generation", Status: model.ConversationReady, Registry: model.RegistryResult{State: model.RegistrySucceeded}, BindingValid: true, CreatedAt: now, UpdatedAt: now},
@@ -155,11 +168,23 @@ func (f *fixtureApplication) RelinkWorkspace(_ context.Context, _ string, root s
 	f.entry.Root = root
 	return f.entry, nil
 }
-func (f *fixtureApplication) EffectiveConfig(context.Context, string) (config.Effective, error) {
-	return fixtureConfig("global"), nil
+func (f *fixtureApplication) GlobalConfig(context.Context) (config.Effective, error) {
+	return config.LoadEffective(filepath.Join(f.settingsDir, "global.yaml"), "")
 }
-func (f *fixtureApplication) WriteWorkspaceConfig(context.Context, string, config.Override) (config.Effective, error) {
-	return fixtureConfig("workspace"), nil
+func (f *fixtureApplication) WriteGlobalConfig(ctx context.Context, edit config.Override) (config.Effective, error) {
+	if err := config.WriteGlobalOverride(filepath.Join(f.settingsDir, "global.yaml"), edit); err != nil {
+		return config.Effective{}, app.MapError(err)
+	}
+	return f.GlobalConfig(ctx)
+}
+func (f *fixtureApplication) EffectiveConfig(context.Context, string) (config.Effective, error) {
+	return config.LoadEffective(filepath.Join(f.settingsDir, "global.yaml"), f.settingsDir)
+}
+func (f *fixtureApplication) WriteWorkspaceConfig(ctx context.Context, id string, edit config.Override) (config.Effective, error) {
+	if err := config.WriteWorkspace(f.settingsDir, filepath.Join(f.settingsDir, "global.yaml"), edit); err != nil {
+		return config.Effective{}, app.MapError(err)
+	}
+	return f.EffectiveConfig(ctx, id)
 }
 func (f *fixtureApplication) Health(context.Context, string) (app.Health, error) {
 	ready := app.DependencyHealth{Available: true, Version: "fixture"}
@@ -441,16 +466,4 @@ func (f *fixtureApplication) newJob(kind, siteID string) jobs.Snapshot {
 }
 func fixtureSite() project.Site {
 	return project.Site{ID: "shop", Name: "Shop", Root: workspaceRoot + "/apps/shop", PackageName: "@fixture/shop", PackageManager: "bun", Modules: []string{"content", "auth"}, Scripts: map[string]string{"build": "nuxt build", "dev": "nuxt dev", "registry:build": "bun run ../../cli-content/generate-component-registry.mjs"}, Dependencies: map[string]string{"nuxt": "latest"}, DevDependencies: map[string]string{}, DependenciesInstalled: true, Lockfiles: []string{"bun.lock"}, Warnings: []project.Warning{}}
-}
-func fixtureConfig(source config.Source) config.Effective {
-	return config.Effective{
-		Config: config.Config{
-			Repos:     map[string]config.RepoConfig{},
-			Modules:   map[string]config.ModuleConfig{},
-			Workspace: config.WorkspaceConfig{DefaultRoot: workspaceRoot + "/apps"},
-			Prompts:   config.PromptConfig{DefaultLayerSelection: []string{"content"}},
-		},
-		Sources:  config.SourceMap{"workspace.defaultRoot": source},
-		Revision: "fixture-" + string(source),
-	}
 }

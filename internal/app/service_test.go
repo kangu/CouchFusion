@@ -762,7 +762,7 @@ type configFake struct {
 
 func (f *configFake) Load(string, string) (config.Effective, error)        { return f.effective, f.err }
 func (f *configFake) WriteWorkspace(string, string, config.Override) error { return f.err }
-func (f *configFake) WriteGlobal(string, config.Config) error              { return f.err }
+func (f *configFake) WriteGlobalOverride(string, config.Override) error    { return f.err }
 
 type projectFake struct {
 	workspace project.Workspace

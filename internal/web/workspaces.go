@@ -30,6 +30,8 @@ type Application interface {
 	RenameWorkspace(context.Context, string, string) (registry.Entry, error)
 	ForgetWorkspace(context.Context, string) error
 	RelinkWorkspace(context.Context, string, string) (registry.Entry, error)
+	GlobalConfig(context.Context) (config.Effective, error)
+	WriteGlobalConfig(context.Context, config.Override) (config.Effective, error)
 	EffectiveConfig(context.Context, string) (config.Effective, error)
 	WriteWorkspaceConfig(context.Context, string, config.Override) (config.Effective, error)
 	Health(context.Context, string) (app.Health, error)
@@ -92,6 +94,8 @@ func newAPIHandler(application Application) http.Handler {
 	mux.HandleFunc("PATCH /api/v1/workspaces/{workspaceId}", handler.renameWorkspace)
 	mux.HandleFunc("DELETE /api/v1/workspaces/{workspaceId}", handler.forgetWorkspace)
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/relink", handler.relinkWorkspace)
+	mux.HandleFunc("GET /api/v1/config", handler.getGlobalConfig)
+	mux.HandleFunc("PUT /api/v1/config", handler.putGlobalConfig)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/config", handler.getConfig)
 	mux.HandleFunc("PUT /api/v1/workspaces/{workspaceId}/config", handler.putConfig)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/health", handler.getHealth)
@@ -276,6 +280,28 @@ func (h apiHandler) relinkWorkspace(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	writeData(writer, http.StatusOK, summarizeWorkspace(entry))
+}
+
+func (h apiHandler) getGlobalConfig(writer http.ResponseWriter, request *http.Request) {
+	effective, err := h.application.GlobalConfig(request.Context())
+	if err != nil {
+		writeApplicationError(writer, err)
+		return
+	}
+	writeData(writer, http.StatusOK, effective)
+}
+
+func (h apiHandler) putGlobalConfig(writer http.ResponseWriter, request *http.Request) {
+	var override config.Override
+	if !decodeRequest(writer, request, &override) {
+		return
+	}
+	effective, err := h.application.WriteGlobalConfig(request.Context(), override)
+	if err != nil {
+		writeApplicationError(writer, err)
+		return
+	}
+	writeData(writer, http.StatusOK, effective)
 }
 
 func (h apiHandler) getConfig(writer http.ResponseWriter, request *http.Request) {

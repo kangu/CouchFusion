@@ -181,7 +181,7 @@ type Registry interface {
 type ConfigService interface {
 	Load(globalPath, workspaceRoot string) (config.Effective, error)
 	WriteWorkspace(workspaceRoot, globalPath string, override config.Override) error
-	WriteGlobal(path string, cfg config.Config) error
+	WriteGlobalOverride(path string, override config.Override) error
 }
 
 type ProjectService interface {

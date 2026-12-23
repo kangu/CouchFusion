@@ -1,0 +1,142 @@
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestGlobalEditBoundToFileAndReview(t *testing.T) {
+	parent := t.TempDir()
+	path := filepath.Join(parent, "global.yaml")
+	initial, err := LoadEffective(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := "stable"
+	update := Override{Revision: initial.Revision, Repos: map[string]RepoOverride{"new": {Branch: &branch}}}
+	if err := WriteGlobalOverride(filepath.Join(parent, "other.yaml"), update); !errors.Is(err, ErrConfigChanged) {
+		t.Fatalf("revision applied to other path: %v", err)
+	}
+	unlock, err := lockWorkspace(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = WriteGlobalOverride(path, update)
+	unlock()
+	if !errors.Is(err, ErrConfigChanged) {
+		t.Fatalf("ignored active writer: %v", err)
+	}
+	if err := WriteGlobalOverride(path, update); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("expected private settings: %v %v", info, err)
+	}
+	data, _ := os.ReadFile(path)
+	if err := WriteGlobalOverride(path, update); !errors.Is(err, ErrConfigChanged) {
+		t.Fatalf("accepted stale edit: %v", err)
+	}
+	if err := os.Symlink(path, filepath.Join(parent, "linked.yaml")); err != nil {
+		t.Skip(err)
+	}
+	linked, err := LoadEffective(filepath.Join(parent, "linked.yaml"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteGlobalOverride(linked.Target, Override{Revision: linked.Revision, Reset: []string{"repos.new.branch"}}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("accepted linked edit: %v", err)
+	}
+	if now, _ := os.ReadFile(path); string(now) != string(data) {
+		t.Fatal("rejected edits changed file")
+	}
+}
+
+func TestEditorRejectsUnsafeEdits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "defaults.yaml")
+	const original = "# team defaults\nrepos: {new: {branch: dev}, create_app: {branch: hidden}}\nmodules: {custom: {description: Hi, plugin: keep}}\n"
+	writeConfigFixture(t, path, original)
+	loaded, err := LoadEffective(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`{"workspace":{"defaultRoot":"relative"}}`,
+		`{"workspace":{"defaultRoot":"C:folder"}}`,
+		`{"repos":{"new":{"branch":"--bad"}}}`,
+		`{"repos":{"init":{"branch":"feature..broken"}}}`,
+		`{"repos":{"init":{"protocol":"ftp"}}}`,
+		`{"repos":{"new":{"url":"https://sample:secret@repo.test/starter"}}}`,
+		`{"repos":{"new":{"url":"https://repo.test/starter?token=secret"}}}`,
+		`{"repos":{"create_layer":{"url":"-x"}}}`,
+		`{"repos":{"init":{"url":"ssh://git:secret@repo.test/starter"}}}`,
+		`{"modules":{"../outside":{"extends":"@layers/custom"}}}`,
+		`{"prompts":{"defaultLayerSelection":["content","content"]}}`,
+		`{"reset":["modules.custom"]}`,
+		`{"reset":["modules.custom.plugin"]}`,
+		`{"reset":["modules.custom.description"],"modules":{"custom":{"description":"Changed"}}}`,
+	} {
+		var edit Override
+		if err := json.Unmarshal([]byte(body), &edit); err != nil {
+			t.Fatal(err)
+		}
+		edit.Revision = loaded.Revision
+		if err := WriteGlobalOverride(path, edit); !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("expected invalid edit for %s, got %v", body, err)
+		}
+		if data, _ := os.ReadFile(path); string(data) != original {
+			t.Fatalf("invalid edit changed file for %s", body)
+		}
+	}
+	if err := WriteGlobalOverride(path, Override{Revision: loaded.Revision, Reset: []string{"repos.new.branch"}}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := LoadEffective(path, "")
+	if err != nil || after.Config.Repos["new"].Branch != "main" {
+		t.Fatalf("reset unmasked a shadowed alias, %v", err)
+	}
+}
+
+func TestEditorCustomModulesAndSSH(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "defaults.yaml")
+	for _, remote := range []string{"git@example.test:org/repo.git", "ssh://git@example.test:2222/org/repo.git", "file:///tmp/Local%20starter"} {
+		loaded, err := LoadEffective(path, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := "Search"
+		root := `\\fileserver\shared drive\Projects`
+		if err := WriteGlobalOverride(path, Override{Revision: loaded.Revision, Repos: map[string]RepoOverride{"new": {URL: &remote}}, Modules: map[string]ModuleOverride{"search": {Description: &name}}, Workspace: &WorkspaceOverride{DefaultRoot: &root}}); err != nil {
+			t.Fatal(err)
+		}
+		added, err := LoadEffective(path, "")
+		if err != nil || added.Config.Modules["search"].Description != name || added.Config.Repos["new"].URL != remote || added.Config.Workspace.DefaultRoot != root {
+			t.Fatalf("valid values not applied: %v", err)
+		}
+		if err := WriteGlobalOverride(path, Override{Revision: added.Revision, Reset: []string{"modules.search"}}); err != nil {
+			t.Fatal(err)
+		}
+		removed, err := LoadEffective(path, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := removed.Config.Modules["search"]; ok {
+			t.Fatal("removed module still configured")
+		}
+	}
+}
+
+func TestCLILoadsSparseEditorSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "external.yaml")
+	if _, _, err := Load(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("explicit missing file returned %v", err)
+	}
+	writeConfigFixture(t, path, "repos:\n  new: {branch: feature/editor}\nprompts:\n  defaultLayerSelection: []\nworkspace:\n  defaultRoot: /New Sites\n")
+	cfg, fallback, err := Load(path)
+	if err != nil || fallback || cfg.Repos["new"].Branch != "feature/editor" || cfg.Repos["new"].URL == "" || len(cfg.Prompts.DefaultLayerSelection) != 0 || cfg.Workspace.DefaultRoot != "/New Sites" {
+		t.Fatalf("legacy command cannot use settings saved by the editor: %#v %v", cfg, err)
+	}
+}

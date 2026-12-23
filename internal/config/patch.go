@@ -6,13 +6,14 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 
 	yaml "gopkg.in/yaml.v3"
 )
 
 // Edit the original node tree so unrecognized keys and comments survive.
 // Only the typed patch is encoded from a Go struct.
-func patchWorkspace(current []byte, override Override) ([]byte, error) {
+func patchLayer(current []byte, override Override) ([]byte, error) {
 	var doc, patch yaml.Node
 	decoder := yaml.NewDecoder(bytes.NewReader(current))
 	var out bytes.Buffer
@@ -52,8 +53,17 @@ func patchWorkspace(current []byte, override Override) ([]byte, error) {
 	if err := patch.Encode(override); err != nil {
 		return nil, err
 	}
+	for _, field := range override.Reset {
+		parts := strings.Split(field, ".")
+		if parts[0] == "repos" && parts[1] == "new" && !hasNew {
+			parts[1] = "create_app"
+		}
+		if err := resetField(doc.Content[0], &patch, parts); err != nil {
+			return nil, err
+		}
+	}
 	changed, err := mergeMapping(doc.Content[0], &patch)
-	if err != nil || !changed {
+	if err != nil || (!changed && len(override.Reset) == 0) {
 		return current, err
 	}
 	encoder := yaml.NewEncoder(&out)
@@ -67,16 +77,63 @@ func patchWorkspace(current []byte, override Override) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func mergeMapping(dst, patch *yaml.Node) (bool, error) {
+func editableMapping(dst *yaml.Node) error {
 	if dst.Kind != yaml.MappingNode || dst.Anchor != "" {
-		return false, errors.New("cannot update a shared or non-mapping setting")
+		return errors.New("cannot update a shared or non-mapping setting")
 	}
 	// An alias's Value is its anchor name, not the resolved key. A YAML
 	// merge could also hide inherited siblings when we insert a new field.
 	for i := 0; i < len(dst.Content); i += 2 {
 		if key := dst.Content[i]; key.Kind != yaml.ScalarNode || key.ShortTag() != "!!str" {
-			return false, errors.New("cannot update a mapping with non-string or merged keys")
+			return errors.New("cannot update a mapping with non-string or merged keys")
 		}
+	}
+	return nil
+}
+
+// Paths have been checked against the editable schema. Never discard unknown
+// children when removing a module, or reveal a shadowed create_app alias.
+func resetField(dst, patch *yaml.Node, path []string) error {
+	if err := editableMapping(dst); err != nil {
+		return err
+	}
+	key := path[0]
+	child, update := mappingValue(dst, key), mappingValue(patch, key)
+	if child == nil || child.Anchor != "" || child.Kind == yaml.AliasNode {
+		return errors.New("cannot reset a missing or shared setting")
+	}
+	if len(path) > 1 {
+		if err := resetField(child, update, path[1:]); err != nil {
+			return err
+		}
+		if len(child.Content) > 0 || (key == "new" && mappingValue(dst, "create_app") != nil) {
+			return nil
+		}
+	} else if update != nil {
+		return errors.New("cannot reset and set the same field")
+	} else if child.Kind == yaml.MappingNode {
+		if err := editableMapping(child); err != nil {
+			return err
+		}
+		for i := 0; i < len(child.Content); i += 2 {
+			field, value := child.Content[i].Value, child.Content[i+1]
+			if (field != "description" && field != "extends") || value.Anchor != "" || value.Kind != yaml.ScalarNode {
+				return errors.New("cannot remove a module with other settings")
+			}
+		}
+	}
+	for i := 0; i < len(dst.Content); i += 2 {
+		if dst.Content[i].Value == key {
+			dst.Content = slices.Delete(dst.Content, i, i+2)
+			break
+		}
+	}
+	return nil
+}
+
+func mergeMapping(dst, patch *yaml.Node) (bool, error) {
+	if err := editableMapping(dst); err != nil {
+		return false, err
 	}
 	changed := false
 	for i := 0; i < len(patch.Content); i += 2 {
