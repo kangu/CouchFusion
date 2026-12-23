@@ -189,8 +189,14 @@ func TestLegacyStateAndRestartRecovery(t *testing.T) {
 	if err != nil || len(history) != 2 {
 		t.Fatalf("history: %v %v", history, err)
 	}
-	if history[0].ID != "second" || history[0].Status != jobs.Succeeded || history[1].Status != jobs.Failed || history[1].Error == nil || history[1].CompletedAt.IsZero() || history[1].Events[0].Stream != "stderr" || string(history[1].Result) != `{"prompt":"demo"}` {
+	if history[0].ID != "second" || history[0].Status != jobs.Succeeded || history[1].Status != jobs.Failed || history[1].Error == nil || history[1].CompletedAt.IsZero() || string(history[1].Result) != `{"prompt":"demo"}` {
 		t.Fatalf("damaged order or job: %+v", history)
+	}
+	if len(history[0].Events) != 0 || len(history[1].Events) != 0 {
+		t.Error("listing jobs materialized their event logs")
+	}
+	if job, err := next.Job(ctx, "first"); err != nil || job == nil || len(job.Events) != 1 || job.Events[0].Stream != "stderr" {
+		t.Fatalf("event history lost after recovery: %+v %v", job, err)
 	}
 	if job, err := next.Job(ctx, "absent"); err != nil || job != nil {
 		t.Fatalf("unknown job: %v %v", job, err)

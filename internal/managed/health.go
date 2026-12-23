@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	"github.com/nuxt-apps/couchfusion/internal/controlapi"
@@ -21,8 +22,16 @@ import (
 // Internal probes never use environment proxies or follow a redirect from an
 // app to another origin carrying the app's private control headers.
 func localClient() *http.Client {
-	return &http.Client{Transport: &http.Transport{IdleConnTimeout: 3 * toolTimeout, MaxIdleConnsPerHost: 4, ResponseHeaderTimeout: toolTimeout},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// Each control call sets its own deadline. A page apply can take two
+	// minutes. Leave room for cold Nuxt requests through the slot proxy too.
+	return &http.Client{
+		Transport: &http.Transport{
+			IdleConnTimeout:       30 * time.Second,
+			MaxIdleConnsPerHost:   4,
+			ResponseHeaderTimeout: 3 * time.Minute,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 func toolHealth(ctx context.Context, bin string, extraPath ...string) controlapi.DependencyHealth {

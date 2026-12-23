@@ -3,6 +3,8 @@
 package managed
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -17,6 +19,31 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/controlapi"
 	"github.com/nuxt-apps/couchfusion/internal/managed/config"
 )
+
+func TestDevControlUsesTheOperationDeadline(t *testing.T) {
+	if testing.Short() {
+		t.Skip("exercises a response slower than the 10-second health probe")
+	}
+	t.Parallel()
+	s := testServer(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(10500 * time.Millisecond):
+			fmt.Fprint(w, `{"ok":true}`)
+		}
+	}))
+	defer upstream.Close()
+	d := s.dev["blog"]
+	d.site.DevPort = upstream.Listener.Addr().(*net.TCPAddr).Port
+	if _, _, err := d.control(t.Context(), "GET", controlPrefix+"ping", "token", nil, 50*time.Millisecond, 1024); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("short probe deadline: %v", err)
+	}
+	status, body, err := d.control(t.Context(), "POST", controlPrefix+"pages/apply", "token", []byte("{}"), 30*time.Second, 1024)
+	if err != nil || status != 200 || string(body) != `{"ok":true}` {
+		t.Fatalf("page operation cut short: HTTP %d, %v", status, err)
+	}
+}
 
 func unusedPort(t *testing.T) int {
 	t.Helper()

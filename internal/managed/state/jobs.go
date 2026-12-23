@@ -31,8 +31,11 @@ func (s *Store) Job(ctx context.Context, id string) (*jobs.Snapshot, error) {
 	return scanJob(s.db.QueryRowContext(ctx, "SELECT snapshot FROM jobs WHERE id=?", id))
 }
 
+// History returns job summaries without event logs. A single history request
+// can list hundreds of snapshots. Job still reads every event for SSE replay.
 func (s *Store) History(ctx context.Context, site, kind string, limit int) ([]jobs.Snapshot, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT snapshot FROM jobs WHERE site=? AND kind=? ORDER BY rowid DESC LIMIT ?", site, kind, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT json_remove(snapshot, '$.events') FROM jobs
+ WHERE site=? AND kind=? ORDER BY rowid DESC LIMIT ?`, site, kind, limit)
 	if err != nil {
 		return nil, err
 	}
