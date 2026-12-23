@@ -60,6 +60,7 @@ type State struct {
 	ExistingComponent    bool       `json:"existingComponent,omitempty"`
 	ActiveJobID          string     `json:"activeJobId,omitempty"`
 	SettingsReviewedAt   *time.Time `json:"settingsReviewedAt,omitempty"`
+	LegacyCodex          *bool      `json:"legacyCodex,omitempty"`
 	PreviewConfirmedAt   *time.Time `json:"previewConfirmedAt,omitempty"`
 	PlacementConfirmedAt *time.Time `json:"placementConfirmedAt,omitempty"`
 	StartedAt            *time.Time `json:"startedAt,omitempty"`
@@ -83,6 +84,15 @@ func DefaultStore() (*Store, error) {
 
 func DefaultState() State {
 	return State{Version: CurrentVersion, Status: StatusNotStarted}
+}
+
+// UsesLegacyCodex identifies journeys that already had a workspace when
+// optional coding tools were introduced. Explicit global settings always win.
+func (s State) UsesLegacyCodex() bool {
+	if s.LegacyCodex != nil {
+		return *s.LegacyCodex
+	}
+	return s.WorkspaceID != "" && s.SettingsReviewedAt == nil
 }
 
 func (s *Store) Load(ctx context.Context) (State, error) {
@@ -193,8 +203,13 @@ func Apply(state State, action Action, now time.Time) (State, error) {
 		return State{}, ErrInvalidDocument
 	}
 	now = now.UTC()
+	// Freeze the compatibility default before changing the workspace. A
+	// selection from an older client must not opt in a fresh installation,
+	// and restarting the journey must not change an existing subscription.
+	legacy := state.UsesLegacyCodex()
 	if action.Type == ActionReset {
 		state = DefaultState()
+		state.LegacyCodex = &legacy
 		state.UpdatedAt = now
 		return state, nil
 	}
@@ -232,6 +247,7 @@ func Apply(state State, action Action, now time.Time) (State, error) {
 			return State{}, err
 		}
 		activate()
+		state.LegacyCodex = &legacy
 		state.WorkspaceID = value
 		state.SiteID = ""
 		state.ComponentID = ""

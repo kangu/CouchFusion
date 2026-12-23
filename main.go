@@ -165,7 +165,7 @@ func newUIService(configPath string) (*app.Service, error) {
 	options := appserver.Options{SkillRoot: skill.Root, Version: version}
 	supervisor := appserver.NewSupervisor(options)
 	journey, _ := onboardingStore.Load(context.Background())
-	settings := app.LocalConfigs{LegacyCodex: journey.WorkspaceID != "" && journey.SettingsReviewedAt == nil}
+	settings := app.LocalConfigs{LegacyCodex: journey.UsesLegacyCodex()}
 	dependencies.Configs = settings
 	localClaude := claude.Client{}
 	provider := func() string {

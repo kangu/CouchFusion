@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	"github.com/nuxt-apps/couchfusion/internal/config"
@@ -73,6 +74,44 @@ func TestPreSettingsJourneyKeepsCodexUntilDisconnected(t *testing.T) {
 	saved, err := service.WriteGlobalConfig(t.Context(), config.Override{Revision: settings.Revision, Agent: &config.AgentOverride{Provider: &off}})
 	if err != nil || saved.Config.Agent.Provider != "off" {
 		t.Fatal("existing journey cannot disconnect")
+	}
+}
+
+func TestCodingToolDefaultSurvivesJourneyChangesAndRestart(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		before onboarding.State
+		action onboarding.Action
+		want   string
+	}{
+		{"new client selecting workspace directly", onboarding.DefaultState(), onboarding.Action{Type: onboarding.ActionSelectWorkspace, ResourceID: "one"}, "off"},
+		{"legacy client restarting setup", onboarding.State{Version: 1, Status: onboarding.StatusCompleted, WorkspaceID: "existing"}, onboarding.Action{Type: onboarding.ActionReset}, "codex"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			store, err := onboarding.DefaultStore()
+			if err != nil {
+				t.Fatal(err)
+			}
+			next, err := onboarding.Apply(test.before, test.action, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Save(t.Context(), next); err != nil {
+				t.Fatal(err)
+			}
+			service, err := newUIService("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = service.Shutdown(context.Background()) })
+			cfg, err := service.GlobalConfig(t.Context())
+			if err != nil || cfg.Config.Agent.Provider != test.want {
+				t.Fatalf("journey changed coding tool, got %q want %q (%v)", cfg.Config.Agent.Provider, test.want, err)
+			}
+		})
 	}
 }
 
