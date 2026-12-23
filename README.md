@@ -40,7 +40,7 @@ couchfusion ui --config ~/.couchfusion/config.yaml
 
 On first use, **Getting Started** opens the system settings editor. Choose a default project folder, review the workspace, site and layer starters, and select the modules to offer by default. Keep the built-in choices with **Continue with these settings** or select **Review changes** and **Save and continue**. The editor shows the destination file before writing.
 
-**Component coding is optional.** Leave it **Off** to preview an existing registered component. To generate one, select **Codex** or **Claude Code**, sign in with your subscription using the local tool and select **Check connection**. CouchFusion saves the tool name. You do not enter credentials in the browser. Generation uses the provider’s service and your account. Claude Code proposals show the full Vue file for approval.
+**Component coding is optional.** Leave it **Off** to preview an existing registered component or continue to your site. To generate one, select **Codex** or **Claude Code**, sign in with your subscription using the local tool and select **Check connection**. CouchFusion saves the tool name. Provider credentials stay with the local tool. Generation sends your request and code context to the provider and can use your plan allowance. Claude Code proposals show the full Vue file for approval.
 
 After setup, check local dependencies and choose **Initialize new** or **Register existing** with an exact absolute path. Select a site with Content, Auth, `dev` and `registry:build`, start its development server, preview a component and confirm placement in Content Builder. The workbench never scans your disk for workspaces. Forgetting a workspace only removes its registry entry.
 
@@ -159,7 +159,7 @@ prompts:
     - auth
 ```
 
-- The editor adds `inherits: embedded` to new global files so terminal commands use the same inherited settings. Complete older files keep their own module catalogs.
+- The editor adds `inherits: embedded` when saving new or partial global files so terminal commands use the same inherited settings. Complete older files keep their own module catalogs. Terminal commands reject incomplete starter definitions in files without this marker.
 - `agent.provider` accepts `"off"`, `codex` and `claude`. Only the global file can select a coding tool. See [local sign-in and recovery](./docs/ui-server.md#connect-a-local-coding-tool).
 - `protocol` can be `ssh` or `https`. With `https` and `authPrompt: true` the legacy CLI prompts interactively. Browser jobs stop before cloning when a terminal prompt is requested. Use a configured Git credential helper or SSH agent, and keep passwords and tokens out of URLs.
 - Add additional modules under `modules` to match the layers in your ecosystem. If `extends` is omitted, it defaults to `@layers/<module>`.
@@ -207,6 +207,8 @@ COUCHDB_ACCEPTED_AT=<timestamp>
 ```
 
 The auth layer setup reuses `COUCHDB_ADMIN_AUTH` from the process environment or this file before prompting.
+
+The web form also accepts a login for a single site. The launcher never imports it into the global store. If component conversations need a database login, **Use site login for this session** authorizes access to local CouchDB until you close CouchFusion. See [Auth and component conversations](./docs/ui-server.md#configure-auth-for-a-new-site).
 
 ---
 

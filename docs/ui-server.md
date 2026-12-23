@@ -37,7 +37,9 @@ Select **Continue with these settings** to use existing values without writing a
 ### Change settings later
 
 - **Settings** edits global defaults in `~/.couchfusion/config.yaml` or the path chosen by `couchfusion ui --config <path>`. The browser cannot redirect writes to another file.
-- New global files include `inherits: embedded`. This keeps the original terminal commands aware of built-in settings even after you customize every starter. Existing complete CLI configurations keep their own catalogs.
+- The editor adds `inherits: embedded` when saving new or partial global files. This keeps the original terminal commands aware of built-in settings even after you customize every starter. Existing complete CLI configurations keep their own catalogs. Without this marker, terminal commands require complete starter definitions.
+- The launcher checks paths using its own operating system before initialization, registration or relinking. If a default came from another system, enter a local absolute path before continuing.
+- Existing module IDs containing dots or other unsupported characters stay visible and selectable. Their definitions are read-only in the editor. Edit those definitions directly in the configuration file.
 - Open a workspace and choose **Configuration** to edit `couchfusion.yaml` at its root. **Rename** changes the local registration only. It never moves the folder.
 - A field shows whether it came from built-in defaults, the global file or the workspace. **Reset** removes the local key so future changes to its parent apply. **Undo** cancels a draft edit. Saving `false` or an empty list keeps an explicit override.
 - Files are patched by key. Unrelated keys and comments are preserved where possible, though formatting can change. If the file or an inherited setting changes after loading, save stops. Your draft stays visible. Copy any values you need before **Reload configuration**, then reapply and review them. Ambiguous YAML merges or linked targets can require local cleanup.
@@ -53,6 +55,8 @@ The local Go workbench supports one coding tool at a time. New installations sta
 4. To disconnect, finish or interrupt any active generation, choose **Off**, review and save. This stops CouchFusion’s connection without signing you out of the CLI. Reconnect the same tool to resume its retained conversations.
 
 The CLI runs on this computer. Generating a component can send your prompt and code context to the selected provider and use your plan allowance. Avoid secrets in prompts and generated files. For Claude Code, use your own authorized account and follow [Anthropic’s usage guidance](https://code.claude.com/docs/en/legal-and-compliance).
+
+If another tab switches tools, the previous composer keeps your unsent text. Copy it and reload the site before sending a new request. While one launcher is generating or waiting for approval, finish or interrupt that turn there before using another launcher for generation or changing providers. Other configuration sections remain available.
 
 ## Complete the first website
 
@@ -71,9 +75,11 @@ CouchFusion cannot inspect the cross-origin Builder tab. Builder authentication 
 
 ### Configure Auth for a new site
 
-Auth uses the local CouchDB admin login from `COUCHDB_ADMIN_AUTH` or `~/.couchfusion/couchdb.env`. For a different login, choose **Enter credentials for this site** in the module step. This applies to one creation request. The browser clears both fields on submission and leaves your global settings unchanged. A successful setup writes `COUCHDB_ADMIN_AUTH` and `COUCHDB_COOKIE_SECRET` to the site's private `.env`. Keep this file out of Git.
+Auth uses the local CouchDB admin login from `COUCHDB_ADMIN_AUTH` or `~/.couchfusion/couchdb.env`. For a different login, choose **Enter credentials for this site** in the module step. This applies to one creation request. The browser clears both fields on submission and leaves your global settings unchanged. A successful setup writes `COUCHDB_ADMIN_AUTH`, `COUCHDB_COOKIE_SECRET` and the local `COUCHDB_URL` to the site's private `.env`. Keep this file out of Git.
 
-Before cloning, CouchFusion checks access to the cookie secret on `127.0.0.1:5984`. On a fresh instance with no secret it attempts one local session login and checks again. If that check fails, verify the database and admin login, then retry with the same site name. For a later failure, inspect the destination before retrying. CouchFusion refuses to replace a non-empty site directory.
+Before cloning, CouchFusion checks access to the cookie secret on `127.0.0.1:5984`. On a fresh instance with no secret it attempts one local session login and checks again. It also checks the admin user document in `_users` and creates it if missing. If either check fails, verify the database and admin login, then retry with the same site name. For a later failure, inspect the destination before retrying. CouchFusion refuses to replace a non-empty site directory.
+
+**Component conversations** use a separate control database. If the stored login is unavailable, you can select **Use site login for this session** on the generation panel. This gives all component conversations in this launcher access through the current site's local login until you close CouchFusion. The connection is limited to `http://127.0.0.1:5984` and refuses redirects, remote addresses and linked environment files. Nothing is copied into the global login file. Reopening CouchFusion requires a new choice if your stored login is still unavailable.
 
 ## Generate a content component
 
@@ -111,4 +117,4 @@ Component generation never starts the preview host automatically. Start it manua
 
 The `couchfusion-control` database stores conversation metadata, including a title derived from the first line of your request, the provider, site binding, file paths, digests and recovery status. It does not store transcripts, proposed source, provider credentials or pending approvals. Codex manages its own threads. Claude Code runs without session persistence and uses the approved file on disk for follow-ups.
 
-After a CouchFusion or Codex app-server restart, an active turn is recovered as interrupted and pending approvals are discarded. Reopen the retained conversation and send a follow-up when ready. Nothing is replayed or approved automatically.
+If the Codex app server exits, CouchFusion discards its pending approvals and releases the workspace. A failed interruption of a live turn can be retried. After a launcher restart, opening a site recovers abandoned turns for that site and the selected provider. Review the project files before sending a follow-up. If the control database reports a failure after an approved write, check the file and rebuild the component registry. Nothing is replayed or approved automatically.
