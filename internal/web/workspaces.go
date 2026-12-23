@@ -16,6 +16,7 @@ import (
 	agentprompt "github.com/nuxt-apps/couchfusion/internal/agent/prompt"
 	"github.com/nuxt-apps/couchfusion/internal/app"
 	"github.com/nuxt-apps/couchfusion/internal/config"
+	"github.com/nuxt-apps/couchfusion/internal/controlapi"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
 	"github.com/nuxt-apps/couchfusion/internal/preview"
@@ -979,7 +980,7 @@ func summarizeWorkspace(entry registry.Entry) workspaceSummary {
 const timeFormat = "2006-01-02T15:04:05.000000000Z07:00"
 
 func writeData(writer http.ResponseWriter, status int, data any) {
-	writeJSON(writer, status, map[string]any{"data": data})
+	controlapi.WriteData(writer, status, data)
 }
 
 func writeApplicationError(writer http.ResponseWriter, err error) {
@@ -996,19 +997,7 @@ func writeApplicationError(writer http.ResponseWriter, err error) {
 	if !errors.As(err, &applicationError) {
 		applicationError = &app.Error{Code: app.ErrorInternal, Message: "An internal operation failed"}
 	}
-	status := http.StatusInternalServerError
-	switch applicationError.Code {
-	case app.ErrorValidation, app.ErrorConfig:
-		status = http.StatusUnprocessableEntity
-	case app.ErrorConflict, app.ErrorProcess:
-		status = http.StatusConflict
-	case app.ErrorNotFound:
-		status = http.StatusNotFound
-	case app.ErrorUnavailable:
-		status = http.StatusServiceUnavailable
-	case app.ErrorGit:
-		status = http.StatusBadGateway
-	}
+	status := controlapi.Status(string(applicationError.Code))
 	payload := map[string]any{"code": applicationError.Code, "message": applicationError.Message}
 	if len(applicationError.Fields) > 0 {
 		payload["fields"] = applicationError.Fields

@@ -1,12 +1,10 @@
 package web
 
 import (
-	"encoding/json"
-	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/nuxt-apps/couchfusion/internal/app"
+	"github.com/nuxt-apps/couchfusion/internal/controlapi"
 )
 
 func (h apiHandler) workspaceActivity(writer http.ResponseWriter, request *http.Request) {
@@ -109,14 +107,7 @@ func (h apiHandler) agentConversationEvents(writer http.ResponseWriter, request 
 }
 
 func lastEventID(writer http.ResponseWriter, request *http.Request) (uint64, bool) {
-	value := request.Header.Get("Last-Event-ID")
-	if value == "" {
-		value = request.URL.Query().Get("after")
-	}
-	if value == "" {
-		return 0, true
-	}
-	parsed, err := strconv.ParseUint(value, 10, 64)
+	parsed, err := controlapi.Cursor(request)
 	if err != nil {
 		writeApplicationError(writer, app.ValidationError("lastEventId", "Last event ID is invalid"))
 		return 0, false
@@ -125,26 +116,7 @@ func lastEventID(writer http.ResponseWriter, request *http.Request) (uint64, boo
 }
 
 func serveSSE(writer http.ResponseWriter, request *http.Request, eventName string, stream func(func(uint64, any) bool)) {
-	flusher, ok := writer.(http.Flusher)
-	if !ok {
-		writeError(writer, http.StatusInternalServerError, "internal", "Streaming is unavailable")
-		return
+	if s := controlapi.StartStream(writer, eventName); s != nil {
+		stream(s.Send)
 	}
-	writer.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	writer.Header().Set("Cache-Control", "no-store")
-	writer.Header().Set("Connection", "keep-alive")
-	writer.Header().Set("X-Accel-Buffering", "no")
-	writer.WriteHeader(http.StatusOK)
-	flusher.Flush()
-	stream(func(id uint64, event any) bool {
-		data, err := json.Marshal(event)
-		if err != nil {
-			return false
-		}
-		if _, err := fmt.Fprintf(writer, "id: %d\nevent: %s\ndata: %s\n\n", id, eventName, data); err != nil {
-			return false
-		}
-		flusher.Flush()
-		return true
-	})
 }

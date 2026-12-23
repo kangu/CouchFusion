@@ -184,3 +184,13 @@ func (s *Store) Authenticated(ctx context.Context, session string) (bool, error)
 	}
 	return err == nil, err
 }
+
+// Audit stores the route only. Bodies, query strings and bearer cookies never belong here.
+func (s *Store) Audit(ctx context.Context, login, method, path string, status int) error {
+	via := "tunnel"
+	if login != "" {
+		via = "tailnet"
+	}
+	_, err := s.db.ExecContext(ctx, "INSERT INTO audit(time,via,login,method,path,status) VALUES(?,?,nullif(?,''),?,?,?)", s.now().Unix(), via, login, method, path, status)
+	return err
+}

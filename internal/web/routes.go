@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"mime"
 	"net"
@@ -165,9 +164,7 @@ func sameOrigin(request *http.Request) bool {
 }
 
 func writeJSON(writer http.ResponseWriter, status int, payload any) {
-	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	writer.WriteHeader(status)
-	_ = json.NewEncoder(writer).Encode(payload)
+	controlapi.WriteJSON(writer, status, payload)
 }
 
 func writeError(writer http.ResponseWriter, status int, code, message string) {

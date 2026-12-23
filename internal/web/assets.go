@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"path"
 	"strings"
+
+	"github.com/nuxt-apps/couchfusion/internal/controlapi"
 )
 
 //go:embed all:dist
@@ -58,12 +60,5 @@ func writeSPAHTML(writer http.ResponseWriter, request *http.Request, document []
 		http.Error(writer, "Could not secure UI response", http.StatusInternalServerError)
 		return
 	}
-	document = []byte(strings.ReplaceAll(string(document), "<script", `<script nonce="`+nonce+`"`))
-	writer.Header().Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; frame-src http://127.0.0.1:* http://localhost:*; object-src 'none'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-"+nonce+"'")
-	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	writer.Header().Set("Cache-Control", "no-cache")
-	writer.WriteHeader(http.StatusOK)
-	if request.Method != http.MethodHead {
-		_, _ = writer.Write(document)
-	}
+	controlapi.WriteHTML(writer, request, document, nonce, "http://127.0.0.1:* http://localhost:*")
 }

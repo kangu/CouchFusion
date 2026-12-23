@@ -1,0 +1,65 @@
+//go:build linux || darwin
+
+// Command couchfusion-server runs the managed Go control plane. It is built
+// separately from the desktop CLI, with no embedded local setup routes.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/nuxt-apps/couchfusion/internal/managed"
+	"github.com/nuxt-apps/couchfusion/internal/managed/config"
+	"github.com/nuxt-apps/couchfusion/internal/managed/state"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "couchfusion-server:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, out io.Writer) error {
+	usage := errors.New("usage: couchfusion-server {serve|login-url} --config PATH")
+	if len(args) == 0 || (args[0] != "serve" && args[0] != "login-url") {
+		return usage
+	}
+	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	// While both implementations ship, don't accidentally point a candidate at
+	// /etc/couchfusion/server.toml just by running it without arguments.
+	file := f.String("config", "", "operator configuration")
+	if f.Parse(args[1:]) != nil || *file == "" || f.NArg() != 0 {
+		return usage
+	}
+	cfg, err := config.Load(*file)
+	if err != nil {
+		return err
+	}
+	db, err := state.Open(cfg.Server.StateDir)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if args[0] == "login-url" {
+		if !cfg.Server.TCPListeners {
+			return errors.New("tunnel listener disabled")
+		}
+		token, err := db.IssueLogin(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(out, "http://localhost:%d/auth/exchange?token=%s\n", cfg.Server.ControlPort, token)
+		return err
+	}
+	return managed.Serve(ctx, cfg, db)
+}
