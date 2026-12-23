@@ -45,6 +45,11 @@ def setup(root):
     (app / "bun.lock").touch()
     subprocess.run([sys.executable, HERE / "fake-dev.py", "--once"], cwd=app, check=True,
                    stdout=subprocess.DEVNULL)
+    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "example"]):
+        subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture",
+                        "-c", "user.email=demo@example.test", *args], cwd=app, check=True,
+                       env={"HOME": "/nonexistent", "PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1"})
+    (app / "New file.txt").write_text("addition\n")
     config = root / "server.toml"
     config.write_text(f"""
 [server]
@@ -163,7 +168,8 @@ def check_job(port, cookie, job_id):
 def comparable(port, cookie):
     values = {}
     for route in ["/onboarding", "/workspaces", WS, SITE, SITE + "/components",
-                  "/services", "/services/kangu.service/logs?lines=2"]:
+                  "/services", "/services/kangu.service/logs?lines=2", WS + "/repos",
+                  WS + "/repos/apps%2Fblog/status", WS + "/repos/apps%2Fblog/diff?path=New+file.txt"]:
         data = fetch(port, cookie, route)
         if route == "/onboarding":
             assert data.pop("updatedAt")

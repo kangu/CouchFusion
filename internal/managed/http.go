@@ -44,6 +44,7 @@ func newServer(c *config.Config, db *state.Store) *server {
 	s.mux.HandleFunc("GET "+sitePrefix+"/events", s.siteHandler(s.siteEvents))
 	s.mux.HandleFunc("GET /api/v1/bootstrap", s.bootstrap)
 	s.registerReads()
+	s.registerGit()
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, "not_found", "Unknown API route.") })
 	s.mux.HandleFunc("/", s.spa)
 	return s
@@ -228,7 +229,7 @@ func (s *server) bootstrap(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg
 	b := controlapi.Bootstrap{
 		Version: "1", Mode: "managed", Backend: "rust",
-		Capabilities: []string{"services", "system-health"},
+		Capabilities: []string{"services", "system-health", "git", "git-remote", "git-discard"},
 		WorkspaceID:  cfg.Workspace.ID,
 		Agent:        &controlapi.AgentInfo{Model: optional(cfg.Agent.Model), ReasoningEffort: optional(cfg.Agent.ReasoningEffort)},
 	}
