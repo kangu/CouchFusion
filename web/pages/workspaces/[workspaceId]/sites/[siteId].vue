@@ -111,6 +111,10 @@ async function load() {
     if (devResult.status === 'fulfilled') devView.value = devResult.value
     return
   }
+  if (!bootstrap.isLocal.value) {
+    error.value = bootstrap.error.value || 'Could not verify access to local site tools. Open a fresh launch link.'
+    return
+  }
   const [siteResult, taskResult, registryResult, previewResult] = await Promise.allSettled([
     api.get<Site>(base.value),
     api.get<Task[]>(`${base.value}/tasks`),
@@ -390,7 +394,7 @@ function message(cause: unknown, fallback: string) {
         </div>
       </div>
 
-      <div v-else class="site-detail-grid">
+      <div v-else-if="bootstrap.isLocal.value" class="site-detail-grid">
         <aside class="site-detail-rail">
           <section class="panel task-panel" aria-label="Curated tasks">
             <p class="eyebrow">Curated tasks</p>

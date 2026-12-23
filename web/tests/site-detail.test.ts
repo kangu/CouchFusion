@@ -6,7 +6,7 @@ import TaskList from '../components/sites/TaskList.vue'
 import SiteDetailPage from '../pages/workspaces/[workspaceId]/sites/[siteId].vue'
 import type { AgentConversationEvent } from '../types/api'
 
-const goBootstrap = { load: async () => undefined, isRust: { value: false }, has: () => false, state: { value: undefined } }
+const goBootstrap = { load: async () => undefined, isLocal: { value: true }, isRust: { value: false }, has: () => false, state: { value: { version: '1' } } }
 
 const readyRegistry = {
   status: 'ready' as const,
@@ -550,6 +550,21 @@ describe('site detail', () => {
 
 describe('site detail on the Rust control plane', () => {
   afterEach(() => { vi.unstubAllGlobals() })
+
+  it('keeps local component generation closed on failed bootstrap', async () => {
+    const get = vi.fn()
+    vi.stubGlobal('definePageMeta', vi.fn())
+    vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
+    vi.stubGlobal('useApi', () => ({ get }))
+    vi.stubGlobal('useBootstrap', () => ({ ...goBootstrap, isLocal: { value: false }, error: { value: 'Could not verify session' } }))
+    vi.stubGlobal('useActivity', () => ({}))
+    vi.stubGlobal('useActivityStore', () => ({}))
+    const wrapper = mount(SiteDetailPage)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Could not verify session')
+    expect(get).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 
   it('shows the dev session, production and components, and skips Go-only routes', async () => {
     const get = vi.fn(async (path: string) => {

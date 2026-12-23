@@ -39,7 +39,7 @@ async function submit(payload: WorkspaceFormValue) {
   finally { submitting.value = false }
 }
 async function forget() {
-  if (!forgetting.value) return
+  if (!forgetting.value || managed.value) return
   await api.delete(`/workspaces/${encodeURIComponent(forgetting.value.id)}`)
   if (selection.activeWorkspaceId.value === forgetting.value.id) selection.select(null)
   forgetting.value = null; await selection.validate(); await load()
@@ -66,5 +66,5 @@ function date(value: string) { return value ? new Intl.DateTimeFormat(undefined,
   <WorkspaceDialog v-if="dialog && !managed" open :mode="dialog" :busy="submitting" :error="submitError"
     :default-root="effective?.config.workspace.defaultRoot" :default-branch="effective?.config.repos.init?.branch"
     @close="dialog = null" @submit="submit" />
-  <div v-if="forgetting" class="dialog-backdrop" @click.self="forgetting = null"><section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="forget-title"><p class="eyebrow">Registry only</p><h2 id="forget-title">Forget {{ forgetting.name }}?</h2><p>This removes the workspace from CouchFusion’s registry. Files at <code>{{ forgetting.root }}</code> remain untouched.</p><div class="button-row"><button class="action-button" type="button" @click="forgetting = null">Keep workspace</button><button class="action-button action-button--primary" type="button" @click="forget">Forget registration</button></div></section></div>
+  <div v-if="forgetting && !managed" class="dialog-backdrop" @click.self="forgetting = null"><section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="forget-title"><p class="eyebrow">Registry only</p><h2 id="forget-title">Forget {{ forgetting.name }}?</h2><p>This removes the workspace from CouchFusion’s registry. Files at <code>{{ forgetting.root }}</code> remain untouched.</p><div class="button-row"><button class="action-button" type="button" @click="forgetting = null">Keep workspace</button><button class="action-button action-button--primary" type="button" @click="forget">Forget registration</button></div></section></div>
 </template>

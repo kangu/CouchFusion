@@ -156,4 +156,22 @@ test('controls an explicit CouchFusion workspace from one local UI', async ({ pa
   await expect(page.getByText('Files at')).toBeVisible()
   await page.getByRole('button', { name: 'Forget registration' }).click()
   await expect(page.getByRole('heading', { name: 'Connect the first workspace.' })).toBeVisible()
+
+  await test.step('retain a reviewed draft when the local session expires', async () => {
+    await page.goto('/settings')
+    await page.getByRole('textbox', { name: 'Default project root' }).fill('/tmp/session draft')
+    await page.getByRole('button', { name: 'Review changes' }).click()
+    const expired = { status: 401, json: { error: { code: 'unauthorized', message: 'Authentication required' } } }
+    await page.route('**/api/v1/**', route => route.fulfill(expired))
+    const save = page.getByRole('button', { name: 'Save global settings' })
+    await save.click()
+    await expect(page.getByRole('alert')).toContainText('local launch link')
+    await expect(page.getByText('/tmp/session draft', { exact: true })).toBeVisible()
+    await expect(save).toBeDisabled()
+    page.once('dialog', dialog => dialog.accept())
+    await page.goto('/workspaces/missing/config')
+    await expect(page.getByRole('alert')).toContainText('launch link')
+    await expect(page.locator('body')).not.toContainText('VPS')
+    await expect(page.getByRole('button', { name: 'Rename' })).toHaveCount(0)
+  })
 })

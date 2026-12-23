@@ -1,3 +1,5 @@
+import { createGlobalState } from '@vueuse/core'
+import { ref } from 'vue'
 import type { ApiEnvelope, ApiErrorPayload } from '../types/api'
 
 export interface FetchOptions {
@@ -25,7 +27,13 @@ export class ApiClientError extends Error implements ApiErrorPayload {
   }
 }
 
-export function createApiClient(fetcher: FetchLike) {
+export function createApiSession() {
+  return { backend: ref<'go' | 'rust'>(), expired: ref(false) }
+}
+
+export const useApiSession = createGlobalState(createApiSession)
+
+export function createApiClient(fetcher: FetchLike, session = createApiSession()) {
   async function request<T>(method: FetchOptions['method'], path: string, body?: unknown, requestOptions?: ApiRequestOptions): Promise<T> {
     const options: FetchOptions = { method, credentials: 'same-origin' }
     if (body !== undefined) options.body = body
@@ -34,7 +42,7 @@ export function createApiClient(fetcher: FetchLike) {
       const response = await fetcher<T>(`/api/v1${normalizePath(path)}`, options)
       return response?.data as T
     } catch (error) {
-      throw normalizeApiError(error)
+      throw normalizeApiError(error, session)
     }
   }
 
@@ -52,7 +60,7 @@ export function useApi() {
   // fail with TS2321 (excessive stack depth) on this call.
   const plainFetch = $fetch as unknown as (url: string, options: FetchOptions) => Promise<unknown>
   const fetcher: FetchLike = (url, options) => plainFetch(url, options) as Promise<ApiEnvelope<never>>
-  return createApiClient(fetcher)
+  return createApiClient(fetcher, useApiSession())
 }
 
 function normalizePath(path: string) {
@@ -60,8 +68,9 @@ function normalizePath(path: string) {
 }
 
 export const SIGN_IN_HINT = 'Sign in via Tailscale or run `couchfusion-server login-url` on the VPS.'
+export const LOCAL_SIGN_IN_HINT = 'This session expired. Open a new local launch link from couchfusion ui.'
 
-function normalizeApiError(error: unknown): ApiClientError {
+function normalizeApiError(error: unknown, session: ReturnType<typeof createApiSession>): ApiClientError {
   const candidate = error as {
     data?: { error?: ApiErrorPayload }
     response?: { _data?: { error?: ApiErrorPayload }; status?: number }
@@ -70,9 +79,12 @@ function normalizeApiError(error: unknown): ApiClientError {
   }
   const payload = candidate?.data?.error ?? candidate?.response?._data?.error
   const status = candidate?.statusCode ?? candidate?.status ?? candidate?.response?.status
-  if (payload?.code === 'unauthorized' || (!payload && status === 401)) {
-    const message = payload?.message ? `${payload.message} ${SIGN_IN_HINT}` : SIGN_IN_HINT
-    return new ApiClientError({ ...(payload ?? {}), code: 'unauthorized', message })
+  // A 403 can mean a job belongs to another session. Keep the current login.
+  if (status === 401 || (!status && payload?.code === 'unauthorized')) {
+    session.expired.value = true
+    const message = session.backend.value === 'go' ? LOCAL_SIGN_IN_HINT
+      : session.backend.value === 'rust' ? SIGN_IN_HINT : 'Session unavailable. Open a fresh sign-in link.'
+    return new ApiClientError({ code: 'unauthorized', message })
   }
   if (payload?.code && payload.message) return new ApiClientError(payload)
   return new ApiClientError({ code: 'unavailable', message: 'Could not reach the CouchFusion server.' })

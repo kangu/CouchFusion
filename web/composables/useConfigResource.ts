@@ -33,6 +33,12 @@ export function useConfigResource(id: MaybeRefOrGetter<string | undefined> = '')
   }
 
   watch(path, () => {
+    // Keep an open draft and its reviewed revision visible after a 401.
+    if (bootstrap.localSessionLost.value) {
+      request++
+      loading.value = false
+      return
+    }
     effective.value = undefined
     void load()
   }, { immediate: true })
@@ -42,7 +48,6 @@ export function useConfigResource(id: MaybeRefOrGetter<string | undefined> = '')
 export function describeLocalError(cause: unknown) {
   if (!(cause instanceof ApiClientError)) return 'Could not reach CouchFusion. Check the local server and try again.'
   if (cause.fields?.['agent.provider']) return cause.fields['agent.provider']
-  if (cause.code === 'unauthorized') return 'This session expired. Open a new local launch link from couchfusion ui.'
   if (cause.code === 'config') return 'Check the settings file for invalid values, unknown default modules, linked files or shared YAML keys. No changes were saved.'
   return cause.message
 }

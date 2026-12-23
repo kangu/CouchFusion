@@ -459,8 +459,8 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
 </script>
 
 <template>
-  <section v-if="!bootstrap.isLocal.value || !state" class="page-sheet">
-    <p v-if="bootstrap.error.value || error" class="notice notice--error" role="alert">
+  <section v-if="!state || (!bootstrap.isLocal.value && !(configuring && bootstrap.localSessionLost.value))" class="page-sheet">
+    <p v-if="bootstrap.error.value || bootstrap.localSessionLost.value || error" class="notice notice--error" role="alert">
       Could not open local setup. Check your connection or open a fresh launch link.
       <button class="compact-button" type="button" @click="bootstrap.load(true).then(() => load())">Try again</button>
     </p>
