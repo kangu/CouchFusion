@@ -70,7 +70,7 @@ onBeforeUnmount(() => {
   <section class="panel dev-card" data-testid="dev-card" :data-status="status">
     <p class="eyebrow">Dev server</p>
     <h2 class="dev-card__state"><span class="dev-card__dot" aria-hidden="true" />{{ label }}</h2>
-    <p v-if="detail" class="site-rust__meta" data-testid="dev-card-detail">{{ detail }}</p>
+    <p v-if="detail" class="site-managed__meta" data-testid="dev-card-detail">{{ detail }}</p>
     <p v-if="dev.view.value?.needsRestart && running" class="notice">Needs a restart: {{ dev.view.value.needsRestart.reason }}</p>
 
     <div v-if="!confirmingStop" class="button-row">
@@ -94,6 +94,6 @@ onBeforeUnmount(() => {
     <p v-if="dev.error.value" class="notice notice--error" role="alert">{{ dev.error.value }}</p>
 
     <slot />
-    <p class="site-rust__meta">Dev runs only when you start it (never at boot). Production is separate and always runs.</p>
+    <p class="site-managed__meta">Dev runs only when you start it (never at boot). Production is separate and always runs.</p>
   </section>
 </template>

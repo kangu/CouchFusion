@@ -1,6 +1,6 @@
 import { createGlobalState } from '@vueuse/core'
 import { ref } from 'vue'
-import type { ApiEnvelope, ApiErrorPayload } from '../types/api'
+import type { ApiEnvelope, ApiErrorPayload, DeploymentMode } from '../types/api'
 
 export interface FetchOptions {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -28,7 +28,7 @@ export class ApiClientError extends Error implements ApiErrorPayload {
 }
 
 export function createApiSession() {
-  return { backend: ref<'go' | 'rust'>(), expired: ref(false) }
+  return { mode: ref<DeploymentMode>(), expired: ref(false) }
 }
 
 export const useApiSession = createGlobalState(createApiSession)
@@ -82,8 +82,8 @@ function normalizeApiError(error: unknown, session: ReturnType<typeof createApiS
   // A 403 can mean a job belongs to another session. Keep the current login.
   if (status === 401 || (!status && payload?.code === 'unauthorized')) {
     session.expired.value = true
-    const message = session.backend.value === 'go' ? LOCAL_SIGN_IN_HINT
-      : session.backend.value === 'rust' ? SIGN_IN_HINT : 'Session unavailable. Open a fresh sign-in link.'
+    const message = session.mode.value === 'local' ? LOCAL_SIGN_IN_HINT
+      : session.mode.value === 'managed' ? SIGN_IN_HINT : 'Session unavailable. Open a fresh sign-in link.'
     return new ApiClientError({ code: 'unauthorized', message })
   }
   if (payload?.code && payload.message) return new ApiClientError(payload)

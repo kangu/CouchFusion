@@ -76,6 +76,10 @@ func TestAuthenticatedBootstrapIsJSONAndUnauthenticatedAPIAndSSEAreRejected(t *t
 	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil || envelope["data"] == nil {
 		t.Fatalf("bootstrap body = %s, error = %v", recorder.Body.String(), err)
 	}
+	data := envelope["data"].(map[string]any)
+	if data["version"] != "1" || data["mode"] != "local" || data["backend"] != "go" {
+		t.Fatalf("launcher must identify local mode to new and legacy clients: %v", data)
+	}
 }
 
 func TestServerRejectsForeignHostAndMutationOrigin(t *testing.T) {

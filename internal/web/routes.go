@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/nuxt-apps/couchfusion/internal/controlapi"
 )
 
 func (s *Server) routes() http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/v1/bootstrap", func(writer http.ResponseWriter, _ *http.Request) {
-		writeJSON(writer, http.StatusOK, map[string]any{"data": map[string]any{"version": "1"}})
+		writeJSON(writer, http.StatusOK, map[string]any{"data": controlapi.LocalBootstrap()})
 	})
 	apiHandler := s.options.APIHandler
 	if s.options.Application != nil {

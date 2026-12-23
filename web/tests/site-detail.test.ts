@@ -7,7 +7,7 @@ import TaskList from '../components/sites/TaskList.vue'
 import SiteDetailPage from '../pages/workspaces/[workspaceId]/sites/[siteId].vue'
 import type { AgentConversationEvent } from '../types/api'
 
-const goBootstrap = { load: async () => undefined, isLocal: { value: true }, isRust: { value: false }, has: () => false, state: { value: { version: '1' } } }
+const localBootstrap = { load: async () => undefined, isLocal: { value: true }, isManaged: { value: false }, has: () => false, state: { value: { version: '1' } } }
 
 const readyRegistry = {
   status: 'ready' as const,
@@ -305,7 +305,7 @@ describe('site detail', () => {
     vi.stubGlobal('definePageMeta', vi.fn())
     vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
     vi.stubGlobal('useApi', () => ({ get, post }))
-    vi.stubGlobal('useBootstrap', () => goBootstrap)
+    vi.stubGlobal('useBootstrap', () => localBootstrap)
     vi.stubGlobal('useActivity', () => ({
       subscribe: (_kind: string, _id: string, listener: (event: unknown) => void) => {
         jobListener = listener
@@ -358,7 +358,7 @@ describe('site detail', () => {
     vi.stubGlobal('definePageMeta', vi.fn())
     vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
     vi.stubGlobal('useApi', () => ({ get, post: vi.fn() }))
-    vi.stubGlobal('useBootstrap', () => goBootstrap)
+    vi.stubGlobal('useBootstrap', () => localBootstrap)
     vi.stubGlobal('useActivity', () => ({ subscribe: vi.fn() }))
     vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn(), trackProcess: vi.fn() }))
 
@@ -403,7 +403,7 @@ describe('site detail', () => {
     vi.stubGlobal('definePageMeta', vi.fn())
     vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
     vi.stubGlobal('useApi', () => ({ get, post }))
-    vi.stubGlobal('useBootstrap', () => goBootstrap)
+    vi.stubGlobal('useBootstrap', () => localBootstrap)
     vi.stubGlobal('useActivity', () => ({ subscribe: vi.fn() }))
     vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn(), trackProcess: vi.fn() }))
 
@@ -449,7 +449,7 @@ describe('site detail', () => {
     vi.stubGlobal('definePageMeta', vi.fn())
     vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
     vi.stubGlobal('useApi', () => ({ get, post }))
-    vi.stubGlobal('useBootstrap', () => goBootstrap)
+    vi.stubGlobal('useBootstrap', () => localBootstrap)
     vi.stubGlobal('useActivity', () => ({ subscribe: vi.fn() }))
     vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn(), trackProcess: vi.fn() }))
 
@@ -494,7 +494,7 @@ describe('site detail', () => {
     vi.stubGlobal('definePageMeta', vi.fn())
     vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
     vi.stubGlobal('useApi', () => ({ get, post: vi.fn() }))
-    vi.stubGlobal('useBootstrap', () => goBootstrap)
+    vi.stubGlobal('useBootstrap', () => localBootstrap)
     vi.stubGlobal('useActivity', () => ({ subscribe: vi.fn() }))
     vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn(), trackProcess: vi.fn() }))
 
@@ -534,7 +534,7 @@ describe('site detail', () => {
     vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
     vi.stubGlobal('useApi', () => ({ get, post }))
     const isLocal = ref(true)
-    vi.stubGlobal('useBootstrap', () => ({ ...goBootstrap, isLocal }))
+    vi.stubGlobal('useBootstrap', () => ({ ...localBootstrap, isLocal }))
     vi.stubGlobal('useActivity', () => ({ subscribe: vi.fn(() => unsubscribe) }))
     vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn(), trackProcess: vi.fn() }))
 
@@ -559,7 +559,7 @@ describe('site detail', () => {
   })
 })
 
-describe('site detail on the Rust control plane', () => {
+describe('site detail on the managed control plane', () => {
   afterEach(() => { vi.unstubAllGlobals() })
 
   it('keeps local component generation closed on failed bootstrap', async () => {
@@ -567,7 +567,7 @@ describe('site detail on the Rust control plane', () => {
     vi.stubGlobal('definePageMeta', vi.fn())
     vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
     vi.stubGlobal('useApi', () => ({ get }))
-    vi.stubGlobal('useBootstrap', () => ({ ...goBootstrap, isLocal: { value: false }, error: { value: 'Could not verify session' } }))
+    vi.stubGlobal('useBootstrap', () => ({ ...localBootstrap, isLocal: { value: false }, error: { value: 'Could not verify session' } }))
     vi.stubGlobal('useActivity', () => ({}))
     vi.stubGlobal('useActivityStore', () => ({}))
     const wrapper = mount(SiteDetailPage)
@@ -577,7 +577,25 @@ describe('site detail on the Rust control plane', () => {
     wrapper.unmount()
   })
 
-  it('shows the dev session, production and components, and skips Go-only routes', async () => {
+  it('only reads site and component details on a managed server without dev or release capabilities', async () => {
+    const get = vi.fn(async (path: string) => path.endsWith('/components') ? readyRegistry : {
+      id: 'demo', name: 'Demo', root: '/srv/demo', modules: [], dependencies: {}, devDependencies: {}, lockfiles: [],
+    })
+    vi.stubGlobal('definePageMeta', vi.fn())
+    vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'demo' } }))
+    vi.stubGlobal('useApi', () => ({ get }))
+    vi.stubGlobal('useBootstrap', () => ({ ...localBootstrap, isLocal: ref(false), isManaged: ref(true) }))
+    vi.stubGlobal('useActivity', () => ({}))
+    vi.stubGlobal('useActivityStore', () => ({}))
+    const wrapper = mount(SiteDetailPage)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Hero')
+    expect(wrapper.text()).not.toContain('Open dev page')
+    expect(get.mock.calls.map(([path]) => path)).toEqual(['/workspaces/w1/sites/demo', '/workspaces/w1/sites/demo/components'])
+    wrapper.unmount()
+  })
+
+  it('shows the dev session, production and components, and skips local-only routes', async () => {
     const get = vi.fn(async (path: string) => {
       if (path.endsWith('/components')) return { status: 'ready', canRebuild: true, components: [{ id: 'network-hero', label: 'Network hero', description: '', source: 'app/components/content/NetworkHero.vue', propCount: 4, allowChildren: false }] }
       if (path.endsWith('/dev')) return { siteId: 'radustanciu', unit: 'cf-dev@radustanciu.service', status: 'ready', url: 'https://hydra1.example.ts.net:9181' }
@@ -587,7 +605,7 @@ describe('site detail on the Rust control plane', () => {
     vi.stubGlobal('definePageMeta', vi.fn())
     vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'hydra1', siteId: 'radustanciu' } }))
     vi.stubGlobal('useApi', () => ({ get, post: vi.fn() }))
-    vi.stubGlobal('useBootstrap', () => ({ load: async () => undefined, isRust: { value: true }, has: (c: string) => c === 'prod-releases', state: { value: { agent: { model: 'gpt-5.6-sol', reasoningEffort: null } } } }))
+    vi.stubGlobal('useBootstrap', () => ({ load: async () => undefined, isManaged: { value: true }, has: (c: string) => c === 'prod-releases' || c === 'dev-sessions', state: { value: { agent: { model: 'gpt-5.6-sol', reasoningEffort: null } } } }))
     vi.stubGlobal('useActivity', () => ({ subscribe: vi.fn() }))
     vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn(), trackProcess: vi.fn() }))
 
@@ -595,7 +613,7 @@ describe('site detail on the Rust control plane', () => {
     await flushPromises()
     const paths = get.mock.calls.map(([path]) => path)
     expect(paths.some((path) => path.endsWith('/tasks') || path.includes('preview-host'))).toBe(false)
-    const view = wrapper.get('[data-testid="site-rust"]')
+    const view = wrapper.get('[data-testid="site-managed"]')
     expect(view.text()).toContain('Open dev page')
     expect(view.text()).toContain('gpt-5.6-sol')
     expect(view.text()).toContain('network-hero')

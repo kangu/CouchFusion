@@ -9,7 +9,7 @@ const loading = ref(true)
 const error = ref('')
 const dialog = ref<'register' | 'initialize' | null>(null)
 const forgetting = ref<WorkspaceSummary | null>(null)
-// The Rust backend serves a fixed, configured workspace: no register/initialize/forget.
+// The managed server serves a fixed, configured workspace: no register/initialize/forget.
 const { bootstrap, effective, error: settingsError, load: reloadSettings } = useConfigResource()
 const managed = computed(() => !bootstrap.isLocal.value)
 const submitting = ref(false)

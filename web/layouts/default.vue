@@ -31,7 +31,7 @@ const serverName = computed(() => {
   if (session.expired.value) return 'Session expired'
   if (bootstrap.error.value) return 'Connection unavailable'
   if (bootstrap.isLocal.value) return 'Local workbench'
-  if (bootstrap.isRust.value) return 'Managed workbench'
+  if (bootstrap.isManaged.value) return 'Managed workbench'
   return bootstrap.state.value ? 'Workbench' : 'Connecting…'
 })
 const base = computed(() => id.value ? `/workspaces/${encodeURIComponent(id.value)}` : '')

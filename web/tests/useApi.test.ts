@@ -6,6 +6,9 @@ describe('useApi', () => {
   it.each([
     [{ version: '1' }, 'local launch link'],
     [{ version: '1', backend: 'rust' }, 'Tailscale'],
+    [{ version: '1', mode: 'managed', backend: 'go' }, 'Tailscale'],
+    [{ version: '1', mode: 'local' }, 'local launch link'],
+    [{ version: '1', mode: 'unknown', backend: 'go' }, 'fresh sign-in link'],
     [undefined, 'fresh sign-in link'],
   ] as const)('uses verified server guidance and blocks local mutations on session loss for %j', async (info, guidance) => {
     const fetcher = vi.fn()

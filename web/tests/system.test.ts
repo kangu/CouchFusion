@@ -49,7 +49,7 @@ describe('agent health card', () => {
     expect(wrapper.get('.agent-health-card').text()).toContain('Codex generation')
   })
 
-  it.each([true, false])('offers no repairs on a managed or unverified control plane (Rust = %s)', async (rust) => {
+  it.each([true, false])('offers no repairs on a managed or unverified control plane (managed = %s)', async (managed) => {
     const down = { available: false, problem: 'not installed' }
     vi.stubGlobal('useApi', () => ({
       get: vi.fn().mockResolvedValue({
@@ -60,7 +60,7 @@ describe('agent health card', () => {
     }))
     vi.stubGlobal('useWorkspace', () => ({ ready: ref(true), activeWorkspaceId: ref('hydra1'), validate: vi.fn() }))
     vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn() }))
-    vi.stubGlobal('useBootstrap', () => ({ isLocal: ref(false), isRust: ref(rust) }))
+    vi.stubGlobal('useBootstrap', () => ({ isLocal: ref(false), isManaged: ref(managed) }))
 
     const wrapper = mount(SystemPage)
     await flushPromises()

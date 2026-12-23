@@ -31,8 +31,8 @@ definePageMeta({ middleware: 'workspace', key: route => route.path })
 const route = useRoute()
 const api = useApi()
 const bootstrap = useBootstrap()
-/** The Rust control plane (VPS) has no curated tasks, preview host or Go agent conversations. */
-const isRust = computed(() => bootstrap.isRust.value)
+/** The managed control plane (VPS) has no curated tasks, preview host or local agent conversations. */
+const isManaged = computed(() => bootstrap.isManaged.value)
 const devView = ref<DevSessionView>()
 const prodView = ref<ProdView>()
 /** Dev slot origin as this browser reaches it (tailnet or SSH tunnel). */
@@ -104,11 +104,11 @@ async function load() {
   error.value = ''
   registryError.value = ''
   await bootstrap.load()
-  if (isRust.value) {
+  if (isManaged.value) {
     const [siteResult, registryResult, devResult, prodResult] = await Promise.allSettled([
       api.get<Site>(base.value),
       api.get<ComponentRegistryResponse>(`${base.value}/components`),
-      api.get<DevSessionView>(`${base.value}/dev`),
+      bootstrap.has('dev-sessions') ? api.get<DevSessionView>(`${base.value}/dev`) : Promise.resolve(undefined),
       bootstrap.has('prod-releases') ? api.get<ProdView>(`${base.value}/prod`) : Promise.resolve(undefined),
     ])
     if (prodResult.status === 'fulfilled' && prodResult.value) prodView.value = prodResult.value
@@ -368,15 +368,15 @@ function message(cause: unknown, fallback: string) {
         <span class="status-lozenge">{{ site.dependenciesInstalled ? 'Ready' : 'Install required' }}</span>
       </header>
 
-      <div v-if="isRust" class="site-detail-grid" data-testid="site-rust">
+      <div v-if="isManaged" class="site-detail-grid" data-testid="site-managed">
         <aside class="site-detail-rail">
-          <DevSessionCard :workspace-id="workspaceId" :site-id="siteId" @update="devView = $event">
+          <DevSessionCard v-if="bootstrap.has('dev-sessions')" :workspace-id="workspaceId" :site-id="siteId" @update="devView = $event">
             <div class="button-row"><NuxtLink class="compact-button" :to="`/workspaces/${workspaceId}/dev/${siteId}`">Open dev page</NuxtLink></div>
-            <p class="site-rust__meta">LLM · {{ modelLabel(bootstrap.state.value?.agent) }}. Builder, New component, LLM request, components, git and the dev log live on the dev page.</p>
+            <p class="site-managed__meta">LLM · {{ modelLabel(bootstrap.state.value?.agent) }}. Builder, New component, LLM request, components, git and the dev log live on the dev page.</p>
           </DevSessionCard>
-          <section class="panel" data-testid="site-links">
+          <section v-if="devSiteUrl || prodView?.previewUrl || prodView?.publicUrl" class="panel" data-testid="site-links">
             <p class="eyebrow">Open the site</p>
-            <ul class="site-rust__links">
+            <ul class="site-managed__links">
               <li v-if="devSiteUrl && devView?.status === 'ready'"><a :href="`${devSiteUrl}/`" target="_blank" rel="noreferrer">Dev site ↗</a><small>nuxt dev, live code</small></li>
               <li v-if="devSiteUrl && devView?.status === 'ready'"><a :href="`${devSiteUrl}/builder/`" target="_blank" rel="noreferrer">Dev builder ↗</a><small>editor on the dev server</small></li>
               <li v-else-if="devSiteUrl"><span>Dev site</span><small>offline while the dev server is stopped</small></li>
@@ -395,7 +395,7 @@ function message(cause: unknown, fallback: string) {
             <div class="chip-row"><span v-for="module in site.modules" :key="module">{{ module }}</span></div>
           </section>
         </aside>
-        <div class="site-rust__main">
+        <div class="site-managed__main">
           <ProductionPanel v-if="bootstrap.has('prod-releases')" :workspace-id="workspaceId" :site-id="siteId" />
           <section class="panel">
             <p class="eyebrow">Content components · {{ registry.status }}</p>
@@ -507,11 +507,11 @@ function message(cause: unknown, fallback: string) {
 </template>
 
 <style scoped>
-.site-rust__main { display: grid; gap: 1rem; min-width: 0; }
-.site-rust__meta { margin: .4rem 0; font: .72rem/1.5 var(--mono); color: #4c5651; }
-.site-rust__links { display: grid; gap: .55rem; margin: .4rem 0 0; padding: 0; list-style: none; font: .76rem/1.4 var(--mono); }
-.site-rust__links a { font-weight: 700; color: var(--ink); }
-.site-rust__links small { display: block; color: #4c5651; font-size: .66rem; }
+.site-managed__main { display: grid; gap: 1rem; min-width: 0; }
+.site-managed__meta { margin: .4rem 0; font: .72rem/1.5 var(--mono); color: #4c5651; }
+.site-managed__links { display: grid; gap: .55rem; margin: .4rem 0 0; padding: 0; list-style: none; font: .76rem/1.4 var(--mono); }
+.site-managed__links a { font-weight: 700; color: var(--ink); }
+.site-managed__links small { display: block; color: #4c5651; font-size: .66rem; }
 .site-detail-grid {
   display: grid;
   grid-template-columns: minmax(15rem, .62fr) minmax(0, 1.38fr);

@@ -374,7 +374,7 @@ export interface JobSnapshot {
   completedAt?: string
   events: ActivityEvent[]
   error?: ApiErrorPayload
-  /** Job-type specific outcome (Rust backend, Phase 1 contract §2.2). */
+  /** Job-type specific outcome (managed server, Phase 1 contract §2.2). */
   result?: Record<string, unknown>
 }
 
@@ -394,7 +394,7 @@ export interface ProcessSnapshot {
 }
 
 // ---------------------------------------------------------------------------
-// Rust control plane, Phase 1 (docs/superpowers/specs/2026-10-29-phase1-mvp-contract.md §2.2)
+// Managed control plane, Phase 1 (docs/superpowers/specs/2026-10-29-phase1-mvp-contract.md §2.2)
 // ---------------------------------------------------------------------------
 
 export type BootstrapCapability =
@@ -413,9 +413,14 @@ export type BootstrapCapability =
   | 'prod-releases'
   // LLM Request (docs/superpowers/specs/2026-11-02-llm-request-contract.md)
   | 'llm-request'
+  | 'system-health'
+
+export type DeploymentMode = 'local' | 'managed'
 
 export interface Bootstrap {
   version: string
+  mode?: DeploymentMode
+  /** Legacy UI discriminator. New clients use mode and capabilities. */
   backend?: 'rust' | 'go'
   capabilities?: BootstrapCapability[]
   devOrigins?: string[]
@@ -655,7 +660,7 @@ export interface ComponentDeleteResult {
 }
 
 // ---------------------------------------------------------------------------
-// Rust control plane, Phase 2 (docs/superpowers/specs/2026-10-30-phase2-workbench-contract.md §1)
+// Managed control plane, Phase 2 (docs/superpowers/specs/2026-10-30-phase2-workbench-contract.md §1)
 // ---------------------------------------------------------------------------
 
 export interface ComponentSource {

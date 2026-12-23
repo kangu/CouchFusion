@@ -1,6 +1,6 @@
 <script setup lang='ts'>
 import ProductionPanel from '../../../../components/prod/ProductionPanel.vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import '../../../../assets/css/dev-session.css'
 import type { ActivityEvent, ComponentDeleteResult, ComponentGenerateResult, ComponentRestoreResult, GitRemoteOp, JobSnapshot, SiteEvent, TrashEntry } from '../../../../types/api'
 import { createBuilderBridge, type BridgeTarget } from '../../../../composables/useBuilderBridge'
@@ -35,12 +35,16 @@ const remove = createComponentDelete(api, workspaceId, siteId)
 const tracker = createJobTracker(api)
 const panel = createComponentsPanel(api, workspaceId, siteId)
 const bootstrap = useBootstrap()
+const canUseDev = computed(() => bootstrap.has('dev-sessions'))
+const canUseGit = computed(() => bootstrap.has('git'))
+const canDelete = computed(() => bootstrap.has('component-delete'))
+const canGenerate = computed(() => bootstrap.has('component-generate'))
 const canViewSource = computed(() => bootstrap.has('component-source'))
 const canUseTrash = computed(() => bootstrap.has('component-trash'))
 const canRebuild = computed(() => bootstrap.has('registry-rebuild'))
 const componentsTab = ref<'registry' | 'trash'>('registry')
 const canRequest = computed(() => bootstrap.has('llm-request'))
-const canUseLlm = computed(() => canRequest.value || bootstrap.has('component-generate'))
+const canUseLlm = computed(() => canRequest.value || canGenerate.value)
 const llmModel = computed(() => modelLabel(bootstrap.state.value?.agent))
 
 const LOG_LIMIT = 800
@@ -115,7 +119,7 @@ function handleSiteEvent(event: SiteEvent) {
   } else if (event.type === 'job' && event.job) {
     tracker.update(event.job)
   } else if (event.type === 'registry.changed') {
-    void git.load()
+    if (canUseGit.value) void git.load()
     if (drawer.value === 'components') void refreshComponents()
   }
 }
@@ -139,7 +143,7 @@ async function restoreComponent(entry: TrashEntry) {
   if (done.status === 'succeeded') {
     const result = done.result as ComponentRestoreResult | undefined
     reloadEverywhere('component.restored', result?.componentId ?? entry.componentId)
-    void git.load()
+    if (canUseGit.value) void git.load()
   }
 }
 
@@ -153,13 +157,17 @@ async function rebuildRegistry() {
 
 /** Delete started from the Components drawer (no builder request to answer). */
 async function openDeleteFromPanel(componentId: string) {
-  if (remove.componentId.value) return
+  if (!canDelete.value || remove.componentId.value) return
   requestOrigin.value = undefined
   await remove.open(componentId)
 }
 
 // ---- delete ----
 async function openDelete(componentId: string, requestId: string, bridge: Bridge) {
+  if (!canDelete.value) {
+    bridge.reply(requestId, 'cancelled', { message: 'Component deletion is unavailable.' })
+    return
+  }
   if (remove.componentId.value) {
     bridge.reply(requestId, 'cancelled', { message: 'Another delete is already open.' })
     return
@@ -190,7 +198,7 @@ async function confirmDelete() {
     const result = done.result as ComponentDeleteResult | undefined
     origin?.bridge.reply(origin.requestId, 'done', { componentId: result?.componentId ?? componentId })
     reloadEverywhere('component.deleted')
-    void git.load()
+    if (canUseGit.value) void git.load()
     if (drawer.value === 'components') void refreshComponents()
   } else {
     const message = done.error?.message ?? `Delete ${done.status}.`
@@ -210,6 +218,10 @@ const agentJob = computed(() => agentJobId.value ? tracker.jobs.value[agentJobId
 watch(prompt, () => { idempotencyKey.value = undefined })
 
 function openAgent(hint: string, requestId?: string, bridge?: Bridge) {
+  if (!canGenerate.value) {
+    if (requestId) bridge?.reply(requestId, 'cancelled', { message: 'Component creation is unavailable.' })
+    return
+  }
   if (hint && !prompt.value.trim()) prompt.value = hint
   if (requestId && bridge) {
     requestOrigin.value = { bridge, requestId }
@@ -238,7 +250,7 @@ async function generate() {
       origin?.bridge.reply(origin.requestId, 'done', { componentId: result.componentId })
       idempotencyKey.value = undefined
       reloadEverywhere('component.generated', result.componentId)
-      void git.load()
+      if (canUseGit.value) void git.load()
     } else {
       origin?.bridge.reply(origin.requestId, 'failed', { message: done.error?.message ?? `Generation ${done.status}.` })
     }
@@ -278,7 +290,7 @@ function afterRequest(done: JobSnapshot | undefined) {
   const result = request.result.value
   if (done?.status === 'succeeded' && done.id === request.jobId.value && result?.changedFiles.length) {
     reloadEverywhere('request.files', result.addedComponents?.[0])
-    void git.load()
+    if (canUseGit.value) void git.load()
   }
 }
 
@@ -313,6 +325,7 @@ const selectedRepo = ref<string>()
 const committing = ref(false)
 
 async function openGit() {
+  if (!canUseGit.value) return
   drawer.value = 'git'
   await git.load()
   const first = git.repos.value.find((repo) => repo.dirty > 0) ?? git.repos.value[0]
@@ -388,44 +401,46 @@ const memory = computed(() => {
 // While dev is starting or stopping, re-read the status every 3 s: the site stream can miss a
 // transition (e.g. while the control plane restarts), and a stale "Starting" looks like a hang.
 const now = ref(Date.now())
-let transitionTimer: ReturnType<typeof setInterval> | undefined
-watch(() => dev.status.value, (status) => {
-  const transitional = status === 'starting' || status === 'stopping'
-  if (transitional && !transitionTimer) {
-    transitionTimer = setInterval(() => {
-      now.value = Date.now()
-      if (Math.floor(now.value / 1000) % 3 === 0) void dev.load()
-    }, 1000)
-  } else if (!transitional && transitionTimer) {
-    clearInterval(transitionTimer)
-    transitionTimer = undefined
-  }
+watch([canUseDev, dev.status], ([enabled, status], _, onCleanup) => {
+  if (!enabled || (status !== 'starting' && status !== 'stopping')) return
+  const timer = setInterval(() => {
+    now.value = Date.now()
+    if (Math.floor(now.value / 1000) % 3 === 0) void dev.load()
+  }, 1000)
+  onCleanup(() => clearInterval(timer))
 }, { immediate: true })
-onBeforeUnmount(() => { if (transitionTimer) clearInterval(transitionTimer) })
 const progress = computed(() => startProgress(dev.view.value, logs.value, now.value))
 
 const statusLabel = computed(() => ({
   stopped: 'Stopped', starting: 'Starting', ready: 'Ready', stopping: 'Stopping', failed: 'Failed',
 }[dev.status.value]))
 
-onMounted(async () => {
+watch(canUseDev, async (enabled, _, onCleanup) => {
+  if (!enabled) return
+  let active = true
   frameBridge.attach()
   tabBridge.attach()
+  onCleanup(() => {
+    active = false
+    events.stop()
+    frameBridge.detach()
+    tabBridge.detach()
+    tracker.stop()
+  })
   await dev.load()
+  if (!active || !canUseDev.value) return
   events.start()
-  void git.load()
-})
-
-onBeforeUnmount(() => {
-  events.stop()
-  frameBridge.detach()
-  tabBridge.detach()
-  tracker.stop()
-})
+  if (canUseGit.value) void git.load()
+}, { immediate: true })
 </script>
 
 <template>
-  <div class="dev-session">
+  <section v-if="!canUseDev" class="empty-state">
+    <h1>Dev sessions</h1>
+    <p role="status">{{ bootstrap.error.value || (bootstrap.state.value ? 'Dev sessions are unavailable for this session.' : 'Checking access…') }}</p>
+    <NuxtLink :to="`/workspaces/${encodeURIComponent(workspaceId)}/sites/${encodeURIComponent(siteId)}`">Back to site</NuxtLink>
+  </section>
+  <div v-else class="dev-session">
     <header class="dev-bar">
       <NuxtLink class="dev-bar__back" :to="`/workspaces/${encodeURIComponent(workspaceId)}/sites/${encodeURIComponent(siteId)}`" :aria-label="`Back to ${siteId}`" :title="`Back to ${siteId}`" data-testid="dev-back">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M19 12H5m6-7-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" /></svg>
@@ -445,10 +460,10 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="dev-bar__group dev-bar__group--end">
-        <button class="dev-btn dev-btn--accent" type="button" :disabled="!dev.ready.value" @click="openAgent('')">New component</button>
+        <button v-if="canGenerate" class="dev-btn dev-btn--accent" type="button" :disabled="!dev.ready.value" @click="openAgent('')">New component</button>
         <button v-if="canRequest" class="dev-btn dev-btn--accent" type="button" :disabled="!dev.ready.value" :aria-pressed="drawer === 'request'" @click="drawer === 'request' ? (drawer = null) : openRequest()">LLM request</button>
         <button class="dev-btn" type="button" :aria-pressed="drawer === 'components'" @click="drawer === 'components' ? (drawer = null) : openComponents()">Components</button>
-        <button class="dev-btn" type="button" :aria-pressed="drawer === 'git'" @click="drawer === 'git' ? (drawer = null) : openGit()">
+        <button v-if="canUseGit" class="dev-btn" type="button" :aria-pressed="drawer === 'git'" @click="drawer === 'git' ? (drawer = null) : openGit()">
           Git <span v-if="git.dirtyCount.value" class="dev-badge">{{ git.dirtyCount.value }}</span>
         </button>
         <button class="dev-btn" type="button" :aria-pressed="drawer === 'logs'" @click="drawer = drawer === 'logs' ? null : 'logs'">
@@ -578,7 +593,7 @@ onBeforeUnmount(() => {
         :busy="panel.busy.value"
         :error="panel.error.value"
         :can-rebuild="canRebuild"
-        :can-delete="dev.ready.value"
+        :can-delete="canDelete && dev.ready.value"
         :can-view-source="canViewSource"
         :can-use-trash="canUseTrash"
         @rebuild="rebuildRegistry"

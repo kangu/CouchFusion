@@ -1,17 +1,29 @@
 import { createGlobalState } from '@vueuse/core'
 import { computed, ref } from 'vue'
-import type { Bootstrap, BootstrapCapability } from '../types/api'
+import type { Bootstrap, BootstrapCapability, DeploymentMode } from '../types/api'
 import { createApiSession, useApiSession } from './useApi'
 
 interface BootstrapApi {
   get<T>(path: string): Promise<T>
 }
 
-/**
- * Loads `GET /bootstrap` once and answers capability questions.
- * The Go backend returns only `{version}`, so every capability check is false there
- * and Rust-only UI (dev sessions, delete, generate, git) stays hidden.
- */
+function deploymentMode(info: Bootstrap): DeploymentMode | undefined {
+  if (!info || typeof info.version !== 'string' || !info.version.trim()) return
+  if (info.capabilities !== undefined && (!Array.isArray(info.capabilities) || info.capabilities.some(c => typeof c !== 'string'))) return
+  if (info.mode === 'managed') return 'managed'
+  if (info.mode === 'local') {
+    // Managed workspace metadata must never unlock local provisioning.
+    if (info.backend !== undefined && info.backend !== 'go') return
+    if ('workspaceId' in info || 'siteId' in info || 'devOrigins' in info || info.capabilities?.length) return
+    return 'local'
+  }
+  if (info.mode !== undefined) return
+  if (info.backend === 'rust') return 'managed'
+  // Only the two known legacy launcher shapes imply local authority.
+  const keys = Object.keys(info)
+  if (keys.length === 1 || (info.backend === 'go' && keys.length === 2)) return 'local'
+}
+
 export function createBootstrap(api: BootstrapApi, session = createApiSession()) {
   const state = ref<Bootstrap>()
   const error = ref('')
@@ -25,8 +37,9 @@ export function createBootstrap(api: BootstrapApi, session = createApiSession())
     error.value = ''
     pending = api.get<Bootstrap>('/bootstrap')
       .then((value) => {
+        session.mode.value = deploymentMode(value)
+        if (!session.mode.value) throw new Error('Unrecognized workbench configuration.')
         state.value = value
-        session.backend.value = localBackend.value ? 'go' : isRust.value ? 'rust' : undefined
         error.value = ''
         return value
       })
@@ -39,21 +52,14 @@ export function createBootstrap(api: BootstrapApi, session = createApiSession())
   }
 
   function has(capability: BootstrapCapability) {
-    return state.value?.capabilities?.includes(capability) ?? false
+    return isManaged.value && (state.value?.capabilities?.includes(capability) ?? false)
   }
 
-  const isRust = computed(() => state.value?.backend === 'rust')
-  const localBackend = computed(() => {
-    const info = state.value
-    if (!info || typeof info.version !== 'string' || !info.version.trim()) return false
-    // Older Go launchers advertise only a version. An unknown backend or a
-    // managed workspace must never acquire local write access by inference.
-    return info.backend === 'go' || Object.keys(info).length === 1
-  })
-
-  const isLocal = computed(() => localBackend.value && !session.expired.value)
-  const localSessionLost = computed(() => localBackend.value && session.expired.value)
-  return { state, error, load, has, isRust, isLocal, localSessionLost }
+  const mode = computed(() => state.value && session.mode.value)
+  const isManaged = computed(() => mode.value === 'managed' && !session.expired.value)
+  const isLocal = computed(() => mode.value === 'local' && !session.expired.value)
+  const localSessionLost = computed(() => mode.value === 'local' && session.expired.value)
+  return { state, error, load, has, isManaged, isLocal, localSessionLost }
 }
 
 const useBootstrapState = createGlobalState(() => createBootstrap(useApi(), useApiSession()))

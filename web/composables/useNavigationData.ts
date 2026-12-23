@@ -26,7 +26,7 @@ export function useNavigationData() {
   const workspace = computed(() => selection.ready.value && !session.expired.value
     ? selection.workspaces.value.find(entry => entry.id === selection.activeWorkspaceId.value)
     : undefined)
-  const id = computed(() => workspace.value?.available !== false && (bootstrap.isLocal.value || bootstrap.isRust.value)
+  const id = computed(() => workspace.value?.available !== false && (bootstrap.isLocal.value || bootstrap.isManaged.value)
     ? workspace.value?.id : undefined)
   const inventory = shallowRef<WorkspaceDetail>()
   const inventoryError = ref(false)

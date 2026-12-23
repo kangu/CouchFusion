@@ -352,5 +352,5 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 @keyframes dev-card-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dev-card__dot { animation: none !important; } }
 .dev-card > .button-row { margin-top: .6rem; }
-.dev-card .site-rust__meta { margin: .5rem 0 0; font: .7rem/1.5 var(--mono); color: #46504b; }
+.dev-card .site-managed__meta { margin: .5rem 0 0; font: .7rem/1.5 var(--mono); color: #46504b; }
 .dev-card h2 { margin: .2rem 0 0; }
