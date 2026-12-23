@@ -40,7 +40,7 @@ const previewHost = ref<ComponentPreviewHost>({ status: 'stopped' })
 const process = ref<ProcessSnapshot>()
 const activeJob = ref<JobSnapshot>()
 const workspaceMode = ref<'initialize' | 'register'>('initialize')
-const busy = ref('')
+const busy = ref('load')
 const error = ref('')
 const announcement = ref('')
 const previewComponent = ref<ContentComponent>()
@@ -569,6 +569,9 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
   <section v-else-if="configuring">
     <p v-if="error" class="notice notice--error" role="alert">{{ error }}</p>
     <ConfigSettings setup-mode :busy="Boolean(busy)" @continue="finishSettings" @pause="pause" />
+  </section>
+  <section v-else-if="busy === 'load' || busy === 'settings'" class="page-sheet" aria-busy="true">
+    <p role="status">Checking local tools and saved progress…</p>
   </section>
   <section v-else class="page-sheet onboarding-page">
     <header class="onboarding-header">

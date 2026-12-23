@@ -20,13 +20,27 @@ test('takes an empty installation through generation, preview, and manual Builde
   await page.locator('[data-section="init"]').click()
   await page.getByRole('textbox', { name: 'Branch', exact: true }).fill('release/base')
   await page.getByRole('button', { name: 'Review changes' }).click()
+  let releaseChecks!: () => void
+  const checksReady = new Promise<void>((resolve) => { releaseChecks = resolve })
+  await page.route('**/api/v1/system/health', async route => {
+    await checksReady
+    await route.continue()
+  }, { times: 1 })
+  const checking = page.waitForRequest('**/api/v1/system/health')
   const global = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/api/v1/config'))
   await page.getByRole('button', { name: 'Save and continue' }).click()
   expect((await global).postDataJSON()).toEqual({
     revision: expect.any(String), agent: { provider: 'codex' },
     workspace: { defaultRoot: '/tmp/My first site' }, repos: { init: { branch: 'release/base' } },
   })
-  await expect(page.getByRole('heading', { name: 'Connect workspace' })).toBeVisible()
+  await checking
+  try {
+    await expect(page.getByText('Checking local tools and saved progress…')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Prepare local tools' })).toHaveCount(0)
+  } finally {
+    releaseChecks()
+  }
+  await expect(page.getByRole('heading', { name: 'Connect workspace' })).toBeFocused()
   await expect(page.getByLabel('Absolute path')).toHaveValue('/tmp/My first site')
 
   await page.getByLabel('Absolute path').fill('/tmp/couchfusion-e2e-new')
