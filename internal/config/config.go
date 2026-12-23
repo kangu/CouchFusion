@@ -90,7 +90,7 @@ func Load(path string) (*Config, bool, error) {
 
 	cfg.normalizeRepoKeys()
 
-	if file.Inherits.Value == "embedded" || cfg.validate() != nil {
+	if file.Inherits.Value == "embedded" {
 		// Global overrides can include all three starter URLs and branches
 		// while still inheriting the catalog, protocols and prompt defaults.
 		// A complete legacy file remains authoritative without the marker.
@@ -100,7 +100,11 @@ func Load(path string) (*Config, bool, error) {
 		}
 		return &effective.Config, false, nil
 	}
-
+	// A typo or an incomplete legacy --config must never fall back to
+	// cloning a built-in repository. Only the marker opts into layering.
+	if err := cfg.validate(); err != nil {
+		return nil, false, err
+	}
 	return cfg, useFallback, nil
 }
 

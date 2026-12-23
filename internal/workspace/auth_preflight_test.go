@@ -121,6 +121,44 @@ func TestAuthReadinessBeforeClone(t *testing.T) {
 	}
 }
 
+func TestAuthUserFailureLeavesNoSiteAndAllowsRetry(t *testing.T) {
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	for _, denied := range []string{http.MethodGet, http.MethodPut} {
+		t.Run(denied, func(t *testing.T) {
+			root := newWorkspaceFixture(t)
+			clone := &fakeClone{scaffoldSite: true}
+			blocked := true
+			http.DefaultTransport = authTransport(func(r *http.Request) (*http.Response, error) {
+				code, body := 200, `"test-secret"`
+				if strings.HasPrefix(r.URL.Path, "/_users/") {
+					if r.Method == http.MethodGet && denied == http.MethodPut {
+						code = 404
+					}
+					if blocked && r.Method == denied {
+						code = 403
+					}
+				}
+				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			request := CreateSiteRequest{Root: root, Name: "studio", DBLoginPrefix: "ac", Modules: []string{"auth", "content"}, Auth: &AuthCredentials{Username: "local", Password: "private-value"}}
+			create := func() error {
+				return CreateSite(t.Context(), testWorkspaceConfig(), request, Dependencies{Clone: clone.Clone})
+			}
+			if err := create(); err == nil || strings.Contains(err.Error(), "private-value") {
+				t.Fatal("missing or unsafe error")
+			}
+			if _, err := os.Stat(filepath.Join(root, "apps", "studio")); !errors.Is(err, os.ErrNotExist) || clone.calls != 0 {
+				t.Fatal("failed Auth left a partially created site")
+			}
+			blocked = false
+			if err := create(); err != nil || clone.calls != 1 {
+				t.Fatalf("cannot retry same path: %v", err)
+			}
+		})
+	}
+}
+
 func TestAuthEnvironmentRejectsLinkedFilesAndKeepsSettingsPrivate(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(dir, "other")

@@ -1,6 +1,6 @@
 import { computed, reactive, watch } from 'vue'
 import type { CodingProvider, ConfigSource, EffectiveConfig, WorkspaceConfigEdit } from '../types/api'
-import { branchError, isAbsolutePath, remoteError, starterLabels, type Section, type SettingValue, type StarterKey } from '../utils/configuration'
+import { branchError, isAbsolutePath, moduleNameError, remoteError, starterLabels, type Section, type SettingValue, type StarterKey } from '../utils/configuration'
 
 export interface Setting<T extends SettingValue = SettingValue> {
   path: string
@@ -93,9 +93,12 @@ export function useConfigDraft(read: () => EffectiveConfig) {
       const path = `modules.${name}`
       const added = additions.has(name)
       const original = added ? undefined : config.modules[name]
-      const base = parent?.modules[name]
-      const removed = edits.get(path) === null
-      const removable = !base && Boolean(inherited)
+      const base = parent && Object.hasOwn(parent.modules, name) ? parent.modules[name] : undefined
+      // Older files can contain names the editor's dot-separated reset
+      // paths cannot represent. Keep their exact IDs for default selection.
+      const readOnly = Boolean(moduleNameError(name, []))
+      const removed = !readOnly && edits.get(path) === null
+      const removable = !readOnly && !base && Boolean(inherited)
       if (removed) {
         field('modules', path, name, name)
       }
@@ -104,7 +107,7 @@ export function useConfigDraft(read: () => EffectiveConfig) {
       const extend = field('modules', path + '.extends', `${name} extends`,
         original?.extends ?? '', base?.extends, value => /[\u0000-\u001f\u007f]/.test(value) ? 'Use a single line.' : '', added,
         added ? `@layers/${name}` : undefined)
-      return { name, description, extend, added, removable, removed, path }
+      return { name, description, extend, added, removable, removed, path, readOnly }
     })
     const selection = field('defaults', 'prompts.defaultLayerSelection', 'Default modules',
       config.prompts.defaultLayerSelection, parent?.prompts.defaultLayerSelection)
@@ -123,6 +126,7 @@ export function useConfigDraft(read: () => EffectiveConfig) {
   }
 
   function removeModule(name: string) {
+    if (moduleNameError(name, [])) return
     const path = `modules.${name}`
     if (additions.delete(name)) {
       edits.delete(path + '.description')
@@ -153,7 +157,9 @@ export function useConfigDraft(read: () => EffectiveConfig) {
       } else if (path === 'prompts.defaultLayerSelection') {
         result.prompts = { defaultLayerSelection: [...value as string[]] }
       } else {
-        const [group, key, field] = path.split('.') as [string, string, string]
+        const parts = path.split('.')
+        if (parts.length !== 3) throw new Error('Unsupported settings path.')
+        const [group, key, field] = parts as [string, string, string]
         const section = group === 'repos' ? (result.repos ??= {}) : (result.modules ??= {})
         const current = Object.hasOwn(section, key) ? section[key] : {}
         section[key] = { ...current, [field]: value }

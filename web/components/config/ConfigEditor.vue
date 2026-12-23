@@ -252,9 +252,16 @@ function cancelDiscard() {
                   @click="expanded = expanded === item.name ? '' : item.name">
                   <strong>{{ item.name }}</strong>
                   <span>{{ item.added ? 'New module' : item.description.value || item.extend.value }}</span>
-                  <span>{{ expanded === item.name ? 'Close' : 'Edit' }}</span>
+                  <span>{{ expanded === item.name ? 'Close' : item.readOnly ? 'View' : 'Edit' }}</span>
                 </button>
-                <div v-if="expanded === item.name" class="module-fields">
+                <div v-if="expanded === item.name && item.readOnly" class="module-fields">
+                  <p class="scope">Read only. This module ID uses characters that require editing the configuration file directly.</p>
+                  <dl class="review-list">
+                    <div><dt>Description</dt><dd>{{ item.description.value || 'Empty' }}</dd></div>
+                    <div><dt>Extends</dt><dd>{{ item.extend.value || 'Empty' }}</dd></div>
+                  </dl>
+                </div>
+                <div v-else-if="expanded === item.name" class="module-fields">
                   <SettingField v-slot="{ attributes }" :field="item.description" label="Description">
                     <textarea v-bind="attributes" v-model="item.description.value" rows="2" />
                   </SettingField>

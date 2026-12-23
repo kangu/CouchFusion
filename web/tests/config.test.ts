@@ -28,6 +28,25 @@ function settings(scope: 'workspace' | 'global' = 'workspace'): EffectiveConfig 
 }
 
 describe('configuration flow', () => {
+  it('keeps unsupported module IDs separate from editable dotted field paths', async () => {
+    const data = settings('global')
+    data.config.modules.search = { description: 'Original', extends: '@layers/search' }
+    data.config.modules['search.description'] = { description: 'Other', extends: '@layers/search.description' }
+    const wrapper = mount(ConfigEditor, { props: { effective: data } })
+    await wrapper.get('[data-section=modules]').trigger('click')
+    const row = wrapper.findAll('.module-entry').find(entry => entry.get('strong').text() === 'search.description')!
+    await row.get('button').trigger('click')
+    expect(row.find('input,textarea,[data-reset]').exists()).toBe(false)
+    expect(row.text()).toContain('Read only')
+    expect(row.text()).toContain('@layers/search.description')
+    const valid = wrapper.findAll('.module-entry').find(entry => entry.get('strong').text() === 'search')!
+    await valid.get('button').trigger('click')
+    await valid.get('[name="modules.search.description"]').setValue('Updated')
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('[data-test=confirm-config]').trigger('click')
+    expect(wrapper.emitted('save')?.[0]).toEqual([{ revision: 'v1', modules: { search: { description: 'Updated' } } }])
+  })
+
   it('allows setup without a provider and never exposes provider selection in workspace files', async () => {
     const data = settings('global')
     data.config.agent = { provider: 'off' }

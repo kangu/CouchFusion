@@ -93,16 +93,11 @@ func writeOverride(globalPath, root string, override Override) error {
 	if scope == SourceGlobal {
 		current = global
 	}
-	data, err := patchLayer(current, override)
+	data, err := patchLayer(current, override, scope == SourceGlobal)
 	if err != nil {
 		return fmt.Errorf("%w: edit %s config: %v", ErrInvalidConfig, scope, err)
 	}
 	if scope == SourceGlobal {
-		if len(current) == 0 && len(data) != 0 {
-			// Distinguish a newly created override file from a complete legacy
-			// CLI configuration even after the last starter is customized.
-			data = append([]byte("inherits: embedded\n"), data...)
-		}
 		global = data
 	} else {
 		workspace = data

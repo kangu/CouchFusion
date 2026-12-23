@@ -38,8 +38,13 @@ func prepareLayerParameters(ctx context.Context, modules []string, allowPrompts 
 	if err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context, targetDir string, _ []string) error {
-		return configureAuthLayer(ctx, targetDir, login, secret)
+	// Cookie access alone does not establish access to _users. Finish
+	// both checks before cloning or writing credentials into the site.
+	if err := ensureCouchDBAdminUser(ctx, login.Username, login.Password); err != nil {
+		return nil, ErrAuthUnavailable
+	}
+	return func(_ context.Context, targetDir string, _ []string) error {
+		return configureAuthLayer(targetDir, login, secret)
 	}, nil
 }
 
@@ -93,7 +98,7 @@ func authLogin(ctx context.Context, allowPrompts bool) (AuthCredentials, error) 
 	return AuthCredentials{Username: username, Password: password}, nil
 }
 
-func configureAuthLayer(ctx context.Context, targetDir string, login AuthCredentials, secret string) error {
+func configureAuthLayer(targetDir string, login AuthCredentials, secret string) error {
 	authHeader := base64.StdEncoding.EncodeToString([]byte(login.Username + ":" + login.Password))
 	envPath := filepath.Join(targetDir, ".env")
 	values := map[string]string{
@@ -102,10 +107,6 @@ func configureAuthLayer(ctx context.Context, targetDir string, login AuthCredent
 	}
 
 	if err := ensureEnvEntries(envPath, values); err != nil {
-		return err
-	}
-
-	if err := ensureCouchDBAdminUser(ctx, login.Username, login.Password); err != nil {
 		return err
 	}
 

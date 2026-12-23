@@ -13,7 +13,7 @@ import (
 
 // Edit the original node tree so unrecognized keys and comments survive.
 // Only the typed patch is encoded from a Go struct.
-func patchLayer(current []byte, override Override) ([]byte, error) {
+func patchLayer(current []byte, override Override, global bool) ([]byte, error) {
 	var doc, patch yaml.Node
 	decoder := yaml.NewDecoder(bytes.NewReader(current))
 	var out bytes.Buffer
@@ -35,6 +35,9 @@ func patchLayer(current []byte, override Override) ([]byte, error) {
 			return nil, err
 		}
 	}
+	// Determine this before merging. Supplying the last missing starter
+	// must not turn a file of overrides into a standalone configuration.
+	inherited := global && !standaloneConfig(&doc)
 	// Patch a legacy-only starter in place. A second "new" entry would
 	// shadow all the fields that were not submitted. Never write an edit
 	// under a legacy key that an explicit "new" would silently ignore.
@@ -66,6 +69,16 @@ func patchLayer(current []byte, override Override) ([]byte, error) {
 	if err != nil || (!changed && len(override.Reset) == 0) {
 		return current, err
 	}
+	if global && (inherited || !standaloneConfig(&doc)) {
+		root := doc.Content[0]
+		if marker := mappingValue(root, "inherits"); marker == nil {
+			root.Content = append(root.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "inherits"},
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "embedded"})
+		} else if marker.Value != "embedded" {
+			return nil, errors.New("unknown configuration inheritance mode")
+		}
+	}
 	encoder := yaml.NewEncoder(&out)
 	encoder.SetIndent(2)
 	if err := encoder.Encode(&doc); err != nil {
@@ -75,6 +88,15 @@ func patchLayer(current []byte, override Override) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+func standaloneConfig(doc *yaml.Node) bool {
+	var cfg Config
+	if err := doc.Decode(&cfg); err != nil {
+		return false
+	}
+	cfg.normalizeRepoKeys()
+	return cfg.validate() == nil
 }
 
 func editableMapping(dst *yaml.Node) error {

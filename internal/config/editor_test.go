@@ -135,7 +135,7 @@ func TestCLILoadsSparseEditorSettings(t *testing.T) {
 	if _, _, err := Load(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("explicit missing file returned %v", err)
 	}
-	writeConfigFixture(t, path, "repos:\n  new: {branch: feature/editor}\nprompts:\n  defaultLayerSelection: []\nworkspace:\n  defaultRoot: /New Sites\n")
+	writeConfigFixture(t, path, "inherits: embedded\nrepos:\n  new: {branch: feature/editor}\nprompts:\n  defaultLayerSelection: []\nworkspace:\n  defaultRoot: /New Sites\n")
 	cfg, fallback, err := Load(path)
 	if err != nil || fallback || cfg.Repos["new"].Branch != "feature/editor" || cfg.Repos["new"].URL == "" || len(cfg.Prompts.DefaultLayerSelection) != 0 || cfg.Workspace.DefaultRoot != "/New Sites" {
 		t.Fatalf("legacy command cannot use settings saved by the editor: %#v %v", cfg, err)
@@ -167,6 +167,46 @@ func TestEditorGlobalInheritsEvenWithAllThreeStarters(t *testing.T) {
 		cfg, _, err := Load(path)
 		if err != nil || len(cfg.DefaultModuleSelection()) != 0 || cfg.Modules["content"].Extends != "" {
 			t.Fatalf("legacy catalog or selection changed: %+v %v", cfg, err)
+		}
+	}
+}
+
+func TestCLILoaderRejectsInvalidExplicitInput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "broken.yaml")
+	for _, data := range []string{
+		"", "# truncated file", "reops: {init: {url: /wrong}}\n",
+		"repos: {init: {url: /base, branch: main}, new: {url: /sites, branch: main}, create_layer: {url: /layers}}\n",
+		"repos: {init: {url: /base, branch: main}, new: {url: /sites, branch: main}}\n",
+		"repos: {new: {brnach: broken}}\n",
+		"repos: {new: {protocol: file}}\n",
+	} {
+		writeConfigFixture(t, path, data)
+		if _, _, err := Load(path); err == nil {
+			t.Errorf("treated invalid explicit input %q as defaults", data)
+		}
+	}
+}
+
+func TestEditingUnmarkedSparseFileKeepsInheritedCatalog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "custom.yaml")
+	for _, contents := range []string{"# existing file\nrepos:\n  new: {branch: dev}\n", "{workspace: {defaultRoot: /apps}, extra: intact}\n", "# settings\n"} {
+		writeConfigFixture(t, path, contents)
+		current, err := LoadEffective(path, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		branch := "main"
+		change := Override{Revision: current.Revision, Repos: map[string]RepoOverride{}}
+		for _, name := range []string{"init", "new", "create_layer"} {
+			url := "/fixtures/" + name
+			change.Repos[name] = RepoOverride{URL: &url, Branch: &branch}
+		}
+		if err := WriteGlobalOverride(path, change); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, err := Load(path)
+		if err != nil || cfg.Modules["content"].Extends == "" || len(cfg.DefaultModuleSelection()) == 0 {
+			t.Errorf("lost inherited defaults for %q: %v", contents, err)
 		}
 	}
 }
