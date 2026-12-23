@@ -195,7 +195,28 @@ for _ in $(seq 1 60); do js=$(curl -s "${TS[@]}" $U/jobs/$JOB | jq -r .data.stat
 expect "delete job" succeeded "$js"
 [ -f "$WORK/state/trash/$JOB/app/components/content/Phil.vue" ] && [ ! -f "$APP/app/components/content/Phil.vue" ] && ok "file moved to trash" || bad "trash"
 curl -s "${TS[@]}" $U/workspaces/hetzner1/sites/demo/components | grep -q '"id":"phil"' && bad "phil still registered" || ok "registry no longer lists phil"
-curl -s "${TS[@]}" -N --max-time 2 "$U/jobs/$JOB/events" | grep -q 'event: job' && ok "job SSE replay" || bad "job SSE"
+# Consume the whole replay. With pipefail, grep -q can close the pipe after
+# the first event and make curl report a write error on later events.
+if curl -fsS "${TS[@]}" "$U/jobs/$JOB" -o "$WORK/job.json" &&
+   curl -fsS "${TS[@]}" -N --max-time 2 "$U/jobs/$JOB/events" -o "$WORK/job.sse" &&
+   python3 - "$WORK/job.json" "$WORK/job.sse" <<'PY'
+import json, sys
+from pathlib import Path
+
+expected = json.loads(Path(sys.argv[1]).read_text())["data"]["events"]
+actual = []
+for block in Path(sys.argv[2]).read_text().strip().split("\n\n"):
+    fields = dict(line.split(": ", 1) for line in block.splitlines())
+    event = json.loads(fields["data"])
+    if fields["event"] != "job" or int(fields["id"]) != event["id"]:
+        sys.exit("Incorrect SSE event type or ID")
+    actual.append(event)
+if not expected or actual != expected:
+    sys.exit("Incomplete or out-of-order SSE replay")
+PY
+then ok "job SSE replay"
+else bad "job SSE"
+fi
 
 waitjob() { local id=$1 st=""; for _ in $(seq 1 80); do st=$(curl -s "${TS[@]}" $U/jobs/$id | jq -r .data.status); [ "$st" = succeeded ] || [ "$st" = failed ] && break; sleep 0.25; done; echo "$st"; }
 C=$U/workspaces/hetzner1/sites/demo/components
