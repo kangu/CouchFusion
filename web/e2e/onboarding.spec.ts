@@ -42,6 +42,17 @@ test('takes an empty installation through generation, preview, and manual Builde
   }
   await expect(page.getByRole('heading', { name: 'Connect workspace' })).toBeFocused()
   await expect(page.getByLabel('Absolute path')).toHaveValue('/tmp/My first site')
+  const initialize = page.getByRole('tab', { name: 'Initialize new' })
+  const register = page.getByRole('tab', { name: 'Register existing' })
+  const ink = await page.getByRole('heading', { name: 'Connect workspace' }).evaluate(el => getComputedStyle(el).color)
+  await expect.soft(register).toHaveCSS('color', ink)
+  await initialize.press('ArrowRight')
+  await expect(register).toBeFocused()
+  await expect(page.getByRole('tabpanel', { name: 'Register existing' })).toBeVisible()
+  await expect(initialize).toHaveCSS('color', ink)
+  await register.press('Home')
+  await expect(initialize).toBeFocused()
+  await expect(page.getByRole('tabpanel', { name: 'Initialize new' })).toBeVisible()
 
   await page.getByLabel('Absolute path').fill('/tmp/couchfusion-e2e-new')
   await page.getByRole('button', { name: 'Review', exact: true }).click()
@@ -66,12 +77,13 @@ test('takes an empty installation through generation, preview, and manual Builde
   await expect(page.getByText('cancelled', { exact: true })).toBeVisible()
   await expect(page.getByText('Final output', { exact: true })).toBeVisible()
 
-  await page.getByRole('tab', { name: 'Register existing' }).click()
+  await register.click()
   await expect(page.getByLabel('Absolute path')).toHaveValue('/tmp/couchfusion-e2e-new')
   await page.getByLabel('Absolute path').fill('/tmp/couchfusion-e2e-workspace')
   await page.getByLabel('Display name').fill('E2E Workspace')
   await page.getByRole('button', { name: 'Register exact path', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Create or select site' })).toBeFocused()
+  await expect(page.getByRole('button', { name: /Shop/ })).toHaveCSS('color', ink)
   await page.getByRole('button', { name: /Shop/ }).click()
 
   await expect(page.getByRole('heading', { name: 'Run locally' })).toBeVisible()

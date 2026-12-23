@@ -39,7 +39,11 @@ const registry = ref<ComponentRegistryResponse>({ status: 'missing', components:
 const previewHost = ref<ComponentPreviewHost>({ status: 'stopped' })
 const process = ref<ProcessSnapshot>()
 const activeJob = ref<JobSnapshot>()
-const workspaceMode = ref<'initialize' | 'register'>('initialize')
+const workspaceMethods = [
+  { id: 'initialize', label: 'Initialize new' },
+  { id: 'register', label: 'Register existing' },
+] as const
+const workspaceMode = ref<typeof workspaceMethods[number]['id']>('initialize')
 const busy = ref('load')
 const error = ref('')
 const announcement = ref('')
@@ -527,6 +531,16 @@ async function reset() {
   await load()
 }
 
+function moveWorkspaceTab(event: KeyboardEvent) {
+  if (event.key === 'Home') workspaceMode.value = 'initialize'
+  else if (event.key === 'End') workspaceMode.value = 'register'
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    workspaceMode.value = workspaceMode.value === 'initialize' ? 'register' : 'initialize'
+  } else return
+  event.preventDefault()
+  document.getElementById(`workspace-tab-${workspaceMode.value}`)?.focus()
+}
+
 async function registerPartialInitialization() {
   const payload = lastInitializePayload.value
   if (!payload) return
@@ -624,15 +638,20 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         </section>
 
         <section v-else-if="currentStep === 2" class="runway-section">
-          <div class="runway-tabs" role="tablist" aria-label="Workspace connection method"><button type="button" role="tab" :aria-selected="workspaceMode === 'initialize'" @click="workspaceMode = 'initialize'">Initialize new</button><button type="button" role="tab" :aria-selected="workspaceMode === 'register'" @click="workspaceMode = 'register'">Register existing</button></div>
-          <div v-if="globalConfig || workspaceMode === 'register'" class="embedded-form">
-            <WorkspaceForm :mode="workspaceMode" :busy="busy === 'workspace' || jobRunning" :default-root="globalConfig?.workspace.defaultRoot"
-              :default-branch="globalConfig?.repos.init?.branch" @submit="submitWorkspace" />
+          <div class="runway-tabs" role="tablist" aria-label="Workspace connection method" @keydown="moveWorkspaceTab">
+            <button v-for="method in workspaceMethods" :id="`workspace-tab-${method.id}`" :key="method.id"
+              type="button" role="tab" aria-controls="workspace-form" :aria-selected="workspaceMode === method.id"
+              :tabindex="workspaceMode === method.id ? 0 : -1" @click="workspaceMode = method.id">{{ method.label }}</button>
           </div>
-          <p v-else-if="globalSettings.error.value" role="alert">{{ globalSettings.error.value }}
-            <button type="button" class="compact-button" @click="globalSettings.load()">Reload settings</button>
-          </p>
-          <p v-else role="status">Loading workspace defaults…</p>
+          <div id="workspace-form" role="tabpanel" :aria-labelledby="`workspace-tab-${workspaceMode}`" class="embedded-form">
+            <WorkspaceForm v-if="globalConfig || workspaceMode === 'register'" :mode="workspaceMode"
+              :busy="busy === 'workspace' || jobRunning" :default-root="globalConfig?.workspace.defaultRoot"
+              :default-branch="globalConfig?.repos.init?.branch" @submit="submitWorkspace" />
+            <p v-else-if="globalSettings.error.value" role="alert">{{ globalSettings.error.value }}
+              <button type="button" class="compact-button" @click="globalSettings.load()">Reload settings</button>
+            </p>
+            <p v-else role="status">Loading workspace defaults…</p>
+          </div>
           <button v-if="activeJob?.type === 'workspace.initialize' && activeJob.status === 'failed' && lastInitializePayload" class="compact-button" type="button" @click="registerPartialInitialization">Register this exact path</button>
           <div v-if="workspaces.length" class="selection-list"><h3>Or select a registered workspace</h3><button v-for="item in workspaces" :key="item.id" type="button" :disabled="!item.available" @click="selectWorkspace(item.id)"><strong>{{ item.name }}</strong><code>{{ item.root }}</code><span>{{ item.available ? 'Select →' : item.problem || 'Unavailable' }}</span></button></div>
         </section>
