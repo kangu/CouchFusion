@@ -16,6 +16,9 @@ import (
 )
 
 func (s *server) registerReads() {
+	s.mux.HandleFunc("GET /api/v1/services", s.services)
+	s.mux.HandleFunc("GET /api/v1/services/{unit}/logs", s.serviceLogs)
+	s.mux.HandleFunc("GET /api/v1/workspaces/{ws}/health", s.health)
 	s.mux.HandleFunc("GET /api/v1/onboarding", s.onboarding)
 	s.mux.HandleFunc("GET /api/v1/workspaces", func(w http.ResponseWriter, _ *http.Request) {
 		controlapi.WriteData(w, 200, []controlapi.WorkspaceSummary{s.summary()})

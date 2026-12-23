@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/nuxt-apps/couchfusion/internal/activity"
+	"github.com/nuxt-apps/couchfusion/internal/logging"
 	"github.com/nuxt-apps/couchfusion/internal/mutationlease"
 )
 
@@ -101,7 +101,7 @@ type Manager struct {
 	order        []string
 	leases       *mutationlease.Manager
 	options      Options
-	redactor     redactor
+	redactor     logging.Redactor
 	rootContext  context.Context
 	rootCancel   context.CancelFunc
 	shuttingDown bool
@@ -146,7 +146,7 @@ func NewManager(options Options) *Manager {
 		jobs:        map[string]*job{},
 		leases:      options.Leases,
 		options:     options,
-		redactor:    newRedactor(options.SecretKeys),
+		redactor:    logging.NewRedactor(options.SecretKeys),
 		rootContext: rootContext,
 		rootCancel:  rootCancel,
 	}
@@ -503,47 +503,4 @@ func randomID() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(value), nil
-}
-
-type redactor struct {
-	userinfo        *regexp.Regexp
-	sensitiveHeader []*regexp.Regexp
-	secrets         []*regexp.Regexp
-}
-
-func newRedactor(extraKeys []string) redactor {
-	keys := append([]string{"password", "token", "authorization", "cookie_secret", "admin_auth"}, extraKeys...)
-	patterns := make([]*regexp.Regexp, 0, len(keys))
-	seen := map[string]struct{}{}
-	for _, key := range keys {
-		key = strings.TrimSpace(key)
-		lower := strings.ToLower(key)
-		if key == "" {
-			continue
-		}
-		if _, exists := seen[lower]; exists {
-			continue
-		}
-		seen[lower] = struct{}{}
-		patterns = append(patterns, regexp.MustCompile(`(?i)(\b`+regexp.QuoteMeta(key)+`\s*[:=]\s*)([^\s,;]+)`))
-	}
-	return redactor{
-		userinfo: regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)([^\s/@]+(?::[^\s/@]*)?@)`),
-		sensitiveHeader: []*regexp.Regexp{
-			regexp.MustCompile(`(?i)(\bauthorization\s*:\s*)[^\r\n]+`),
-			regexp.MustCompile(`(?i)(\b(?:cookie|set-cookie)\s*:\s*)[^\r\n]+`),
-		},
-		secrets: patterns,
-	}
-}
-
-func (r redactor) Text(value string) string {
-	value = r.userinfo.ReplaceAllString(value, `${1}[redacted]@`)
-	for _, pattern := range r.sensitiveHeader {
-		value = pattern.ReplaceAllString(value, `${1}[redacted]`)
-	}
-	for _, pattern := range r.secrets {
-		value = pattern.ReplaceAllString(value, `${1}[redacted]`)
-	}
-	return value
 }

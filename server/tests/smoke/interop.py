@@ -162,7 +162,8 @@ def check_job(port, cookie, job_id):
 
 def comparable(port, cookie):
     values = {}
-    for route in ["/onboarding", "/workspaces", WS, SITE, SITE + "/components"]:
+    for route in ["/onboarding", "/workspaces", WS, SITE, SITE + "/components",
+                  "/services", "/services/kangu.service/logs?lines=2"]:
         data = fetch(port, cookie, route)
         if route == "/onboarding":
             assert data.pop("updatedAt")

@@ -22,16 +22,18 @@ const sessionCookie = "cf_cp_s"
 const sitePrefix = "/api/v1/workspaces/{ws}/sites/{site}"
 
 type server struct {
-	cfg    *config.Config
-	store  *state.Store
-	mux    *http.ServeMux
-	ctx    context.Context
-	cancel context.CancelFunc
+	client   *http.Client
+	couchURL string
+	cfg      *config.Config
+	store    *state.Store
+	mux      *http.ServeMux
+	ctx      context.Context
+	cancel   context.CancelFunc
 }
 
 func newServer(c *config.Config, db *state.Store) *server {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &server{cfg: c, store: db, ctx: ctx, cancel: cancel, mux: http.NewServeMux()}
+	s := &server{client: localClient(), couchURL: "http://127.0.0.1:5984/", cfg: c, store: db, ctx: ctx, cancel: cancel, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /auth/exchange", s.exchange)
 	s.mux.HandleFunc("GET /api/v1/bootstrap", s.bootstrap)
 	s.registerReads()
@@ -40,7 +42,7 @@ func newServer(c *config.Config, db *state.Store) *server {
 	return s
 }
 
-func (s *server) close() { s.cancel() }
+func (s *server) close() { s.cancel(); s.client.CloseIdleConnections() }
 
 type caller struct {
 	host  string
@@ -213,7 +215,7 @@ func (s *server) bootstrap(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg
 	b := controlapi.Bootstrap{
 		Version: "1", Mode: "managed", Backend: "rust",
-		Capabilities: []string{},
+		Capabilities: []string{"services", "system-health"},
 		WorkspaceID:  cfg.Workspace.ID,
 		Agent:        &controlapi.AgentInfo{Model: optional(cfg.Agent.Model), ReasoningEffort: optional(cfg.Agent.ReasoningEffort)},
 	}

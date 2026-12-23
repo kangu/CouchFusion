@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/nuxt-apps/couchfusion/internal/activity"
+	"github.com/nuxt-apps/couchfusion/internal/logging"
 	"github.com/nuxt-apps/couchfusion/internal/project"
 )
 
@@ -98,7 +99,7 @@ type Manager struct {
 	processes    map[string]*managedProcess
 	owners       map[string]string
 	options      Options
-	redactor     redactor
+	redactor     logging.Redactor
 	shuttingDown bool
 	wg           sync.WaitGroup
 }
@@ -113,7 +114,7 @@ type managedProcess struct {
 	nextEventID    uint64
 	subscribers    map[uint64]chan Event
 	nextSubscriber uint64
-	redactor       redactor
+	redactor       logging.Redactor
 }
 
 func NewManager(options Options) *Manager {
@@ -133,7 +134,7 @@ func NewManager(options Options) *Manager {
 		processes: map[string]*managedProcess{},
 		owners:    map[string]string{},
 		options:   options,
-		redactor:  newRedactor(options.SecretKeys),
+		redactor:  logging.NewRedactor(options.SecretKeys),
 	}
 }
 
@@ -241,7 +242,7 @@ func (m *Manager) Start(ctx context.Context, request StartRequest) (Snapshot, er
 		cancel:      cancel,
 		done:        make(chan struct{}),
 		subscribers: map[uint64]chan Event{},
-		redactor:    m.redactor.withValues(request.SecretValues),
+		redactor:    m.redactor.WithValues(request.SecretValues),
 	}
 	m.processes[id] = state
 	m.owners[owner] = id
@@ -602,70 +603,3 @@ func randomID() (string, error) {
 }
 
 var urlPattern = regexp.MustCompile(`(?i)https?://[^\s<>]+`)
-
-type redactor struct {
-	userinfo        *regexp.Regexp
-	sensitiveHeader []*regexp.Regexp
-	secrets         []*regexp.Regexp
-	exactValues     []*regexp.Regexp
-}
-
-func (r redactor) withValues(values []string) redactor {
-	copy := r
-	copy.exactValues = append([]*regexp.Regexp{}, r.exactValues...)
-	seen := map[string]struct{}{}
-	for _, value := range values {
-		if value == "" {
-			continue
-		}
-		if _, exists := seen[value]; exists {
-			continue
-		}
-		seen[value] = struct{}{}
-		copy.exactValues = append(
-			copy.exactValues,
-			regexp.MustCompile(regexp.QuoteMeta(value)),
-		)
-	}
-	return copy
-}
-
-func newRedactor(extraKeys []string) redactor {
-	keys := append([]string{"password", "token", "authorization", "cookie_secret", "admin_auth"}, extraKeys...)
-	patterns := make([]*regexp.Regexp, 0, len(keys))
-	seen := map[string]struct{}{}
-	for _, key := range keys {
-		key = strings.TrimSpace(key)
-		lower := strings.ToLower(key)
-		if key == "" {
-			continue
-		}
-		if _, exists := seen[lower]; exists {
-			continue
-		}
-		seen[lower] = struct{}{}
-		patterns = append(patterns, regexp.MustCompile(`(?i)(\b`+regexp.QuoteMeta(key)+`\s*[:=]\s*)([^\s,;]+)`))
-	}
-	return redactor{
-		userinfo: regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)([^\s/@]+(?::[^\s/@]*)?@)`),
-		sensitiveHeader: []*regexp.Regexp{
-			regexp.MustCompile(`(?i)(\bauthorization\s*:\s*)[^\r\n]+`),
-			regexp.MustCompile(`(?i)(\b(?:cookie|set-cookie)\s*:\s*)[^\r\n]+`),
-		},
-		secrets: patterns,
-	}
-}
-
-func (r redactor) Text(value string) string {
-	value = r.userinfo.ReplaceAllString(value, `${1}[redacted]@`)
-	for _, pattern := range r.sensitiveHeader {
-		value = pattern.ReplaceAllString(value, `${1}[redacted]`)
-	}
-	for _, pattern := range r.secrets {
-		value = pattern.ReplaceAllString(value, `${1}[redacted]`)
-	}
-	for _, pattern := range r.exactValues {
-		value = pattern.ReplaceAllString(value, `[redacted]`)
-	}
-	return value
-}
