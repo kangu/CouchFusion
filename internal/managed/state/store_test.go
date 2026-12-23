@@ -26,6 +26,21 @@ func openStore(t *testing.T, dir string) *Store {
 	return s
 }
 
+func TestStateDirectoryCannotBeASymlink(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(t.TempDir(), "state")
+	if err := os.Symlink(dir, path); err != nil {
+		t.Fatal(err)
+	}
+	if db, err := Open(path); err == nil {
+		db.Close()
+		t.Fatal("opened state through a symlink")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "control.db")); !os.IsNotExist(err) {
+		t.Fatal("created database outside state")
+	}
+}
+
 func TestLoginLinksHaveOneWinnerAcrossConnectionsAndExpire(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

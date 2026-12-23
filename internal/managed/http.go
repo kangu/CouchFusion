@@ -208,7 +208,7 @@ func fail(w http.ResponseWriter, code, message string) {
 }
 
 func unauthorized(w http.ResponseWriter, api, tailnet bool) {
-	message := "Not signed in. Open a single-use login link from couchfusion-server login-url on the VPS."
+	message := "Not signed in. Open a single-use link from couchfusion-server login-url --config /etc/couchfusion/server.toml on the VPS."
 	if tailnet {
 		message = "This tailnet login is not allowed on the CouchFusion control plane."
 	}

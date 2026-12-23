@@ -68,6 +68,8 @@ name="Example workspace"
 root="{root}/ws"
 repos=["apps/blog"]
 [toolchain]
+bun="{sys.executable}"
+codex="{HERE}/fake-codex.sh"
 systemctl="{HERE}/fake-systemctl.sh"
 journalctl="{HERE}/fake-journalctl.sh"
 [services]
@@ -293,6 +295,11 @@ def run(rust, go, root):
         reference = comparable(port, rust_cookie)
         capabilities = set(fetch(port, rust_cookie, "/bootstrap")["capabilities"])
     seed(db, "second")
+    for binary in (rust, go):
+        subprocess.run([binary, "doctor", "--config", config], check=True, stdout=subprocess.DEVNULL)
+        with closing(sqlite3.connect(db)) as conn:
+            assert conn.execute("SELECT status FROM jobs WHERE id='second'").fetchone()[0] == "running"
+    print("PASS  both doctor commands left the running job intact")
     with serve(go, config, port):
         go_cookie = exchange(port, rust_link)
         assert fetch(port, rust_cookie, "/bootstrap")["mode"] == "managed"

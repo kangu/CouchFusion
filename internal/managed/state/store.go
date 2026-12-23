@@ -40,6 +40,9 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
+	if info, err := os.Lstat(filepath.Clean(dir)); err != nil || !info.IsDir() {
+		return nil, errors.New("managed state must be a directory, not a link")
+	}
 	path, err := filepath.Abs(filepath.Join(dir, "control.db"))
 	if err != nil {
 		return nil, err

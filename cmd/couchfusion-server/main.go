@@ -20,6 +20,9 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/managed/state"
 )
 
+// Set by server/release-go.sh so an operator can distinguish the candidate.
+var version = "go-dev"
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -34,7 +37,17 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
-	usage := errors.New("usage: couchfusion-server {serve|login-url} --config PATH | agent-runner --app SITE")
+	usage := errors.New("usage: couchfusion-server {serve|login-url|doctor} --config PATH | agent-runner --app SITE")
+	if len(args) == 1 {
+		switch args[0] {
+		case "--version", "-V":
+			_, err := fmt.Fprintln(out, "couchfusion-server", version)
+			return err
+		case "--help", "-h":
+			_, err := fmt.Fprintln(out, usage)
+			return err
+		}
+	}
 	if len(args) > 0 && args[0] == "agent-runner" {
 		f := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		f.SetOutput(io.Discard)
@@ -47,7 +60,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return managed.RunAgent(ctx, *app, *spec, *workspace, *codex, out)
 	}
-	if len(args) == 0 || (args[0] != "serve" && args[0] != "login-url") {
+	if len(args) == 0 || (args[0] != "serve" && args[0] != "login-url" && args[0] != "doctor") {
 		return usage
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -61,6 +74,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	cfg, err := config.Load(*file)
 	if err != nil {
 		return err
+	}
+	if args[0] == "doctor" {
+		fmt.Fprintln(out, "ok   config", *file)
+		return managed.Doctor(ctx, cfg, out)
 	}
 	db, err := state.Open(cfg.Server.StateDir)
 	if err != nil {

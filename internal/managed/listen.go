@@ -22,7 +22,7 @@ import (
 // Serve runs one configured control plane. The caller owns the database.
 func Serve(ctx context.Context, c *config.Config, db *state.Store) error {
 	s := newServer(c, db)
-	defer s.close()
+	defer s.cancel()
 	return s.serve(ctx)
 }
 
@@ -40,6 +40,9 @@ func (s *server) serve(ctx context.Context) error {
 	defer release()
 	if err = os.MkdirAll(cfg.RunDir, 0700); err != nil {
 		return err
+	}
+	if info, err := os.Lstat(filepath.Clean(cfg.RunDir)); err != nil || !info.IsDir() {
+		return errors.New("invalid managed run directory")
 	}
 
 	var endpoints []endpoint

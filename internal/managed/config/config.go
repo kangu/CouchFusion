@@ -227,6 +227,27 @@ func absolute(path string) bool {
 }
 func validTimeout(seconds int) bool { return seconds > 0 && seconds <= 86400 }
 
+// Keep app-controlled trees, the static asset root and the controller's
+// private data disjoint. A build must never snapshot the database or itself.
+func (c *Config) isolatedPaths() bool {
+	dirs := []string{c.Server.StateDir, c.Server.RunDir, c.Server.SPADir, c.Workspace.Root}
+	for _, site := range c.Sites {
+		if p := site.Prod; p != nil {
+			dirs = append(dirs, p.WWWDir, p.BuildDir)
+		}
+	}
+	for i, dir := range dirs {
+		a := filepath.Clean(dir) + string(filepath.Separator)
+		for _, other := range dirs[:i] {
+			b := filepath.Clean(other) + string(filepath.Separator)
+			if strings.HasPrefix(a, b) || strings.HasPrefix(b, a) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (c *Config) validate() error {
 	s := c.Server
 	if s.Runner != "systemd" && s.Runner != "process_group" {
@@ -316,6 +337,9 @@ func (c *Config) validate() error {
 			}
 		}
 	}
+	if !c.isolatedPaths() {
+		return errors.New("server, workspace and production directories must not overlap")
+	}
 	for name, cmd := range c.ProcessGroup {
 		if !units[name] || len(cmd.Argv) == 0 || cmd.Argv[0] == "" || !absolute(cmd.CWD) {
 			return errors.New("invalid process_group command or unit")
@@ -336,8 +360,8 @@ func (c *Config) validateGit() error {
 	if c.Git.CredentialsDir != "" && !absolute(c.Git.CredentialsDir) {
 		return errors.New("invalid Git credential directory")
 	}
-	for _, repo := range c.Workspace.Repos {
-		if !filepath.IsLocal(repo) || filepath.Clean(repo) != repo || repo == "." || strings.ContainsAny(repo, "\\\r\n\x00") {
+	for i, repo := range c.Workspace.Repos {
+		if slices.Contains(c.Workspace.Repos[:i], repo) || !filepath.IsLocal(repo) || filepath.Clean(repo) != repo || repo == "." || strings.ContainsAny(repo, "\\\r\n\x00") {
 			return errors.New("invalid workspace repository path")
 		}
 	}

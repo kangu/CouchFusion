@@ -91,6 +91,10 @@ func TestRejectUnsafeOrAmbiguousConfiguration(t *testing.T) {
 		{"timeout", "[server]", "[server]\ndev_ready_timeout_secs=0"},
 		{"missing login", "demo@example.com", ""},
 		{"relative state", "/state", "state"},
+		{"untrusted state", "/state", "/workspace/apps/demo/state"},
+		{"serving state", "/web", "/state"},
+		{"run collision", "/run/demo", "/state"},
+		{"duplicate repo", `repos=["apps/demo"]`, `repos=["apps/demo","apps/demo"]`},
 		{"escaping repo", "apps/demo", "apps/../demo"},
 		{"unsafe workspace", "/workspace", "/"},
 		{"collision", "9181", "9180"},
@@ -112,5 +116,21 @@ func TestRejectUnsafeOrAmbiguousConfiguration(t *testing.T) {
 				t.Fatalf("expected a safe rejection, got %v", err)
 			}
 		})
+	}
+}
+
+func TestProductionPathsAreIsolatedFromSourceAndState(t *testing.T) {
+	const prod = `[sites.prod]
+unit="cf-site@demo.service"
+build_unit="cf-build@demo.service"
+port=4501
+www_dir="/www/demo"
+build_dir="/build/demo"
+`
+	for _, bad := range []string{"/workspace/apps/demo/.cache", "/state", "/www/demo/current", "/build/../workspace/layers"} {
+		cfg := strings.Replace(demoConfig, "[process_group.", strings.Replace(prod, "/build/demo", bad, 1)+"[process_group.", 1)
+		if _, err := loadText(t, cfg); err == nil {
+			t.Errorf("accepted overlapping path %q", bad)
+		}
 	}
 }
