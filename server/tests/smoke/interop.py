@@ -222,12 +222,12 @@ def check_runner(rust, go, root):
     print("Agent argv, component and request prompts, and resume matched")
 
 
-def post(port, cookie, route, payload, key=""):
+def mutate(port, cookie, route, payload, key="", *, method="POST"):
     with closing(HTTPConnection("127.0.0.1", port, timeout=8)) as client:
         headers = {"Cookie": cookie, "Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"}
         if key:
             headers["Idempotency-Key"] = key
-        client.request("POST", API + SITE + route, json.dumps(payload), headers=headers)
+        client.request(method, API + SITE + route, json.dumps(payload), headers=headers)
         response = client.getresponse()
         answer = json.loads(response.read())
         assert response.status == 202, (route, response.status, answer.get("error"))
@@ -244,42 +244,60 @@ def completed(port, cookie, job):
     raise AssertionError("Timed out waiting for job")
 
 
-def check_pages(rust, go, root):
+def check_site_jobs(rust, go, root):
     config, port = setup(root)
+    component = root / "ws/apps/blog/app/components/content/Hero.vue"
+    original = component.read_bytes()
+    trashed = None
     pending = None
     for index, binary in enumerate((rust, go, rust)):
         login = link(binary, config)
         with serve(binary, config, port):
             cookie = exchange(port, login)
-            post(port, cookie, "/dev/start", {})
+            mutate(port, cookie, "/dev/start", {})
             try:
                 for _ in range(120):
                     if fetch(port, cookie, SITE + "/dev")["status"] == "ready":
                         break
                     time.sleep(0.1)
                 assert fetch(port, cookie, SITE + "/pages")["pages"][0]["path"] == "/"
+                if trashed:
+                    entries = fetch(port, cookie, SITE + "/components/trash")
+                    assert trashed in entries and not component.exists(), (trashed, entries)
+                    route = f"/components/trash/{trashed['trashId']}/restore"
+                    restored = completed(port, cookie, mutate(port, cookie, route, {}))
+                    assert restored["result"]["componentId"] == "hero"
+                    assert component.read_bytes() == original
                 if pending:
                     history = fetch(port, cookie, SITE + "/requests")["requests"]
                     assert any(row["id"] == pending and row["proposal"] == "pending" for row in history)
                     route = f"/requests/{pending}/apply"
-                    applied = completed(port, cookie, post(port, cookie, route, {}))
+                    applied = completed(port, cookie, mutate(port, cookie, route, {}))
                     assert applied["result"]["applied"][0]["path"] == "/"
-                    assert post(port, cookie, route, {})["id"] == applied["id"]
+                    assert mutate(port, cookie, route, {})["id"] == applied["id"]
                     assert (root / f"state/requests/{pending}.applied.json").is_file()
                 if index < 2:
-                    job = completed(port, cookie, post(port, cookie, "/requests",
+                    job = completed(port, cookie, mutate(port, cookie, "/requests",
                                     {"prompt": "Change home", "currentPath": "/"}, f"run-{index}"))
                     assert job["result"]["applyState"] == "pending" and "Updated body" not in json.dumps(job)
                     assert not (root / "ws/apps/blog/.couchfusion/request").exists()
                     pending = job["id"]
                     image = "data:image/png;base64,iVBORw0KGgo="
-                    shot = completed(port, cookie, post(port, cookie, "/requests",
+                    shot = completed(port, cookie, mutate(port, cookie, "/requests",
                                      {"prompt": "Check layout", "screenshot": image}, f"shot-{index}"))
                     assert shot["result"]["summary"] == "Layout checked." and image not in json.dumps(shot)
                     assert shot["result"]["usage"]["inputTokens"] == 21
+                    usage = fetch(port, cookie, SITE + "/components/hero/usage")
+                    removed = completed(port, cookie, mutate(port, cookie, "/components/hero",
+                                        {"expectedSha256": usage["sha256"], "acknowledgeUsage": True},
+                                        method="DELETE"))
+                    entries = fetch(port, cookie, SITE + "/components/trash")
+                    trashed = next(item for item in entries if item["trashId"] == removed["id"])
+                    assert trashed["restorable"] and not component.exists()
             finally:
-                post(port, cookie, "/dev/stop", {})
+                mutate(port, cookie, "/dev/stop", {})
     print("PASS  reviewed page proposals in both directions and ephemeral image turns")
+    print("PASS  component deletion and byte-identical restore in both directions")
 
 
 def run(rust, go, root):
@@ -311,7 +329,7 @@ def run(rust, go, root):
         for route, expected in reference.items():
             assert candidate[route] == expected, f"response mismatch for {route}: {candidate[route]} vs {expected}"
         print("PASS  managed API and replay of Rust jobs on Go", flush=True)
-        deploy = completed(port, go_cookie, post(port, go_cookie, "/prod/deploy", {"confirm": "blog"}))
+        deploy = completed(port, go_cookie, mutate(port, go_cookie, "/prod/deploy", {"confirm": "blog"}))
         live = fetch(port, go_cookie, SITE + "/prod")
         assert live["current"] == deploy["result"]["release"] and live["releases"][0]["appDirty"]
         assert "diskFreeGib" in live["admission"]
@@ -328,7 +346,7 @@ def run(rust, go, root):
     with closing(sqlite3.connect(db)) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     print("PASS  Rust rollback with Go session and recovered job")
-    check_pages(rust, go, root / "pages")
+    check_site_jobs(rust, go, root / "site-jobs")
 
 
 if __name__ == "__main__":
