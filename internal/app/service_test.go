@@ -185,22 +185,77 @@ func TestProvisioningConflictsExplainHowToKeepExistingWork(t *testing.T) {
 		Registry:    &registryFake{entries: []registry.Entry{{ID: "w1", Root: root, Available: true}}},
 		Provisioner: workspaceProvisioner{},
 	})
-	check := func(job jobs.Snapshot, err error, action string) {
+	check := func(job jobs.Snapshot, err error, message string) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 		failed := waitForJobStatus(t, service, job.ID, jobs.Failed)
-		if failed.Error == nil || !strings.Contains(failed.Error.Message, action) || strings.Contains(failed.Error.Message, "--force") {
+		if failed.Error == nil || failed.Error.Message != message {
 			t.Errorf("%s recovery guidance = %#v", job.Type, failed.Error)
+		}
+		if len(failed.Events) == 0 || failed.Events[len(failed.Events)-1].Text != message {
+			t.Errorf("%s event does not match the job result: %#v", job.Type, failed.Events)
 		}
 	}
 	job, err := service.InitializeWorkspace(t.Context(), InitializeWorkspaceRequest{Root: root}, "browser")
-	check(job, err, "Register existing")
+	check(job, err, "The layers directory contains files. Choose Register existing or a different workspace path.")
 	job, err = service.CreateSite(t.Context(), "w1", CreateSiteRequest{Name: "shop", DBLoginPrefix: "ac"}, "browser")
-	check(job, err, "different site name")
+	check(job, err, "The site directory contains files. Choose a different site name.")
 	job, err = service.CreateLayer(t.Context(), "w1", CreateLayerRequest{Name: "search"}, "browser")
-	check(job, err, "different layer name")
+	check(job, err, "The layer directory contains files. Choose a different layer name.")
+
+	// Legacy scripts consume these messages through the job stream too.
+	job, err = service.InitializeWorkspace(t.Context(), InitializeWorkspaceRequest{Root: root}, "cli")
+	check(job, err, "Workspace provisioning failed")
+	job, err = service.CreateSiteAtRoot(t.Context(), root, CreateSiteRequest{Name: "shop", DBLoginPrefix: "ac"}, "cli")
+	check(job, err, "Site provisioning failed")
+	job, err = service.CreateLayerAtRoot(t.Context(), root, CreateLayerRequest{Name: "search"}, "cli")
+	check(job, err, "Layer provisioning failed")
+}
+
+func TestWebRejectsInteractiveGitPromptsBeforeProvisioning(t *testing.T) {
+	root := t.TempDir()
+	global := filepath.Join(root, "global.yaml")
+	if err := os.WriteFile(global, []byte(`repos:
+  init: {authPrompt: true}
+  create_app: {authPrompt: true}
+  create_layer: {authPrompt: true}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	provisioner := &provisionerFake{}
+	service := newServiceForTest(t, Dependencies{
+		Registry:         &registryFake{entries: []registry.Entry{{ID: "w1", Root: root, Available: true}}},
+		Configs:          configAdapter{},
+		GlobalConfigPath: global,
+		Provisioner:      provisioner,
+	})
+	check := func(job jobs.Snapshot, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		failed := waitForJobStatus(t, service, job.ID, jobs.Failed)
+		if failed.Error == nil || !strings.Contains(failed.Error.Message, "authPrompt") {
+			t.Fatalf("missing configuration guidance for %s: %#v", job.Type, failed.Error)
+		}
+	}
+	check(service.InitializeWorkspace(t.Context(), InitializeWorkspaceRequest{Root: root}, "browser"))
+	site := CreateSiteRequest{Name: "shop", DBLoginPrefix: "ac"}
+	check(service.CreateSite(t.Context(), "w1", site, "browser"))
+	check(service.CreateLayer(t.Context(), "w1", CreateLayerRequest{Name: "search"}, "browser"))
+	if provisioner.initializeCalls+provisioner.siteCalls+provisioner.layerCalls != 0 {
+		t.Fatal("browser reached the interactive provisioner")
+	}
+	job, err := service.CreateSiteAtRoot(t.Context(), root, site, "cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForJobStatus(t, service, job.ID, jobs.Succeeded)
+	if provisioner.siteCalls != 1 {
+		t.Fatal("legacy interactive clone was blocked")
+	}
 }
 
 func TestSiteAndLayerProvisioningRunAsWorkspaceJobs(t *testing.T) {

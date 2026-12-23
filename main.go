@@ -275,7 +275,7 @@ func runInit(ctx context.Context, service *app.Service, args []string) error {
 
 	if workspace.ShouldUseTUI() {
 		target, err := workspace.RunInitTUIWithOperation(ctx, cfg, *targetPath, *layerBranch, *force, func(ctx context.Context, root, branch string, force bool, logs *ui.LogBuffer) error {
-			started, err := service.InitializeWorkspace(ctx, app.InitializeWorkspaceRequest{Root: root, LayerBranch: branch, Force: force, ConfigPath: *configPath}, "cli")
+			started, err := service.InitializeWorkspace(ctx, app.InitializeWorkspaceRequest{Root: root, LayerBranch: branch, Force: force, ConfigPath: *configPath}, app.CLISessionID)
 			if err != nil {
 				return err
 			}
@@ -296,7 +296,7 @@ func runInit(ctx context.Context, service *app.Service, args []string) error {
 
 	started, err := service.InitializeWorkspace(ctx, app.InitializeWorkspaceRequest{
 		Root: *targetPath, LayerBranch: *layerBranch, Force: *force, ConfigPath: *configPath,
-	}, "cli")
+	}, app.CLISessionID)
 	if err != nil {
 		return fmt.Errorf("init failed: %w", err)
 	}
@@ -361,7 +361,7 @@ func runNew(ctx context.Context, service *app.Service, args []string) error {
 			if err != nil {
 				return err
 			}
-			started, err := service.CreateSiteAtRoot(ctx, root, app.CreateSiteRequest{Name: name, Modules: modules, DBLoginPrefix: dbLoginPrefix, Branch: branch, Force: force, Username: username, Password: password, ConfigPath: *configPath}, "cli")
+			started, err := service.CreateSiteAtRoot(ctx, root, app.CreateSiteRequest{Name: name, Modules: modules, DBLoginPrefix: dbLoginPrefix, Branch: branch, Force: force, Username: username, Password: password, ConfigPath: *configPath}, app.CLISessionID)
 			if err != nil {
 				return err
 			}
@@ -391,7 +391,7 @@ func runNew(ctx context.Context, service *app.Service, args []string) error {
 	}
 	started, err := service.CreateSiteAtRoot(ctx, root, app.CreateSiteRequest{
 		Name: appName, Modules: selectedModules, DBLoginPrefix: *dbLoginPrefix, Branch: *branch, Force: *force, ConfigPath: *configPath,
-	}, "cli")
+	}, app.CLISessionID)
 	if err != nil {
 		return fmt.Errorf("new failed: %w", err)
 	}
@@ -449,7 +449,7 @@ func runCreateLayer(ctx context.Context, service *app.Service, args []string) er
 			if err != nil {
 				return err
 			}
-			started, err := service.CreateLayerAtRoot(ctx, root, app.CreateLayerRequest{Name: name, Branch: branch, Force: force, ConfigPath: *configPath}, "cli")
+			started, err := service.CreateLayerAtRoot(ctx, root, app.CreateLayerRequest{Name: name, Branch: branch, Force: force, ConfigPath: *configPath}, app.CLISessionID)
 			if err != nil {
 				return err
 			}
@@ -478,7 +478,7 @@ func runCreateLayer(ctx context.Context, service *app.Service, args []string) er
 	}
 	started, err := service.CreateLayerAtRoot(ctx, root, app.CreateLayerRequest{
 		Name: layerName, Branch: *branch, Force: *force, ConfigPath: *configPath,
-	}, "cli")
+	}, app.CLISessionID)
 	if err != nil {
 		return fmt.Errorf("create_layer failed: %w", err)
 	}

@@ -107,15 +107,13 @@ func (s *Service) InitializeWorkspace(ctx context.Context, request InitializeWor
 		WorkspaceID: request.Root,
 		SessionID:   sessionID,
 		Run: func(jobContext context.Context, reporter jobs.Reporter) error {
-			effective, err := s.dependencies.Configs.Load(s.configPath(request.ConfigPath), "")
+			cfg, err := s.provisioningConfig(request.ConfigPath, "", "init", sessionID)
 			if err != nil {
-				return MapError(err)
+				return err
 			}
-			if err := s.dependencies.Provisioner.Initialize(jobContext, effective.Config, request, reporter); err != nil {
-				if errors.Is(err, workspace.ErrTargetNotEmpty) {
-					return &Error{Code: ErrorConflict, Message: "The layers directory contains files. Choose Register existing or a different workspace path.", cause: err}
-				}
-				return &Error{Code: ErrorGit, Message: "Workspace provisioning failed", cause: err}
+			if err := s.dependencies.Provisioner.Initialize(jobContext, cfg, request, reporter); err != nil {
+				return provisioningError(err, sessionID, "Workspace provisioning failed",
+					"The layers directory contains files. Choose Register existing or a different workspace path.")
 			}
 			if _, err := s.dependencies.Registry.Register(jobContext, request.Root, request.Name); err != nil {
 				return MapError(err)
@@ -331,15 +329,13 @@ func (s *Service) startSiteJob(ctx context.Context, workspaceLock, root string, 
 		SiteID:      request.Name,
 		SessionID:   sessionID,
 		Run: func(jobContext context.Context, reporter jobs.Reporter) error {
-			effective, err := s.dependencies.Configs.Load(s.configPath(request.ConfigPath), root)
+			cfg, err := s.provisioningConfig(request.ConfigPath, root, "new", sessionID)
 			if err != nil {
-				return MapError(err)
+				return err
 			}
-			if err := s.dependencies.Provisioner.CreateSite(jobContext, effective.Config, root, request, reporter); err != nil {
-				if errors.Is(err, workspace.ErrTargetNotEmpty) {
-					return &Error{Code: ErrorConflict, Message: "The site directory contains files. Choose a different site name.", cause: err}
-				}
-				return &Error{Code: ErrorGit, Message: "Site provisioning failed", cause: err}
+			if err := s.dependencies.Provisioner.CreateSite(jobContext, cfg, root, request, reporter); err != nil {
+				return provisioningError(err, sessionID, "Site provisioning failed",
+					"The site directory contains files. Choose a different site name.")
 			}
 			return nil
 		},
@@ -377,15 +373,13 @@ func (s *Service) startLayerJob(ctx context.Context, workspaceLock, root string,
 		WorkspaceID: workspaceLock,
 		SessionID:   sessionID,
 		Run: func(jobContext context.Context, reporter jobs.Reporter) error {
-			effective, err := s.dependencies.Configs.Load(s.configPath(request.ConfigPath), root)
+			cfg, err := s.provisioningConfig(request.ConfigPath, root, "create_layer", sessionID)
 			if err != nil {
-				return MapError(err)
+				return err
 			}
-			if err := s.dependencies.Provisioner.CreateLayer(jobContext, effective.Config, root, request, reporter); err != nil {
-				if errors.Is(err, workspace.ErrTargetNotEmpty) {
-					return &Error{Code: ErrorConflict, Message: "The layer directory contains files. Choose a different layer name.", cause: err}
-				}
-				return &Error{Code: ErrorGit, Message: "Layer provisioning failed", cause: err}
+			if err := s.dependencies.Provisioner.CreateLayer(jobContext, cfg, root, request, reporter); err != nil {
+				return provisioningError(err, sessionID, "Layer provisioning failed",
+					"The layer directory contains files. Choose a different layer name.")
 			}
 			return nil
 		},
@@ -689,11 +683,26 @@ func (s *Service) workspaceEntry(ctx context.Context, workspaceID string) (regis
 	return registry.Entry{}, MapError(registry.ErrNotFound)
 }
 
-func (s *Service) configPath(requestPath string) string {
-	if strings.TrimSpace(requestPath) != "" {
-		return requestPath
+func (s *Service) provisioningConfig(path, root, key, sessionID string) (config.Config, error) {
+	if strings.TrimSpace(path) == "" {
+		path = s.dependencies.GlobalConfigPath
 	}
-	return s.dependencies.GlobalConfigPath
+	effective, err := s.dependencies.Configs.Load(path, root)
+	if err != nil {
+		return config.Config{}, MapError(err)
+	}
+	repo := effective.Config.Repos[key]
+	if sessionID != CLISessionID && repo.Protocol == "https" && repo.AuthPrompt {
+		return config.Config{}, &Error{Code: ErrorConfig, Message: "The starter requires a terminal Git prompt. Configure a Git credential helper and set authPrompt to false before retrying."}
+	}
+	return effective.Config, nil
+}
+
+func provisioningError(err error, sessionID, failure, recovery string) error {
+	if sessionID != CLISessionID && errors.Is(err, workspace.ErrTargetNotEmpty) {
+		return &Error{Code: ErrorConflict, Message: recovery, cause: err}
+	}
+	return &Error{Code: ErrorGit, Message: failure, cause: err}
 }
 
 func (s *Service) resolveTask(ctx context.Context, workspaceID, siteID, taskID string) (project.Site, project.Task, project.Command, error) {

@@ -108,6 +108,10 @@ func isMutationConflict(err error) bool {
 	return errors.As(err, &conflict)
 }
 
+// CLISessionID is reserved for the local terminal commands. The web server
+// assigns its own random session IDs and never takes them from a job payload.
+const CLISessionID = "cli"
+
 type InitializeWorkspaceRequest struct {
 	Root        string
 	Name        string
