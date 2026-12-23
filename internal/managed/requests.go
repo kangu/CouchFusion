@@ -53,6 +53,17 @@ type llmRequest struct {
 }
 
 func (s *server) createRequest(w http.ResponseWriter, r *http.Request, site *config.Site) {
+	// The packaged service has a 256 MiB budget. Bound large request
+	// decoders globally, before the per-site job lease can be acquired.
+	select {
+	case s.uploadSlots <- struct{}{}:
+		defer func() { <-s.uploadSlots }()
+	case <-r.Context().Done():
+		return
+	case <-s.ctx.Done():
+		fail(w, "unavailable", "Server is shutting down.")
+		return
+	}
 	var req llmRequest
 	if !readBody(w, r, &req, 15<<20) {
 		return

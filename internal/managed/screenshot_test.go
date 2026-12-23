@@ -24,9 +24,29 @@ func TestScreenshotFormatsAndLimits(t *testing.T) {
 		}
 	}
 	oversized := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 10<<20)...)
-	for _, data := range []string{"", "https://example.test/a.jpg", "data:image/png;base64,invalid", "data:image/jpeg;base64,iVBORw0KGgo=", "data:image/png;base64," + base64.StdEncoding.EncodeToString(oversized)} {
+	for _, data := range []string{
+		"", "https://example.test/a.jpg", "data:image/png;base64,invalid",
+		"data:image/jpeg;base64,iVBORw0KGgo=", "data:image/png;base64,iVBORw0KGgp=",
+		imageFixture + "AAAA", "data:image/png;base64,iVBORw0KGgoAA",
+		"data:image/png;base64,iVBORw0KGgoA" + strings.Repeat("AAAA", 1024) + "AA!A",
+		"data:image/png;base64," + base64.StdEncoding.EncodeToString(oversized[:maxImageBytes+1]),
+	} {
 		if validScreenshot(data) {
 			t.Fatal("accepted invalid image")
+		}
+	}
+}
+
+func BenchmarkScreenshotValidation(b *testing.B) {
+	raw := make([]byte, maxImageBytes)
+	copy(raw, "\x89PNG\r\n\x1a\n")
+	data := "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw)
+	b.ReportAllocs()
+	b.SetBytes(maxImageBytes)
+	b.ResetTimer()
+	for range b.N {
+		if !validScreenshot(data) {
+			b.Fatal("maximum size screenshot was rejected")
 		}
 	}
 }

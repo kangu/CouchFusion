@@ -3,8 +3,8 @@
 package managed
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -14,26 +14,37 @@ import (
 
 const maxBody = 1 << 20
 
-func readBody(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
+func readBody[T any](w http.ResponseWriter, r *http.Request, dst *T, limit int64) bool {
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(60 * time.Second))
 	defer rc.SetReadDeadline(time.Time{})
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil {
-		fail(w, "request_too_large", "Request body is too large or could not be read.")
+	if r.ContentLength > limit {
+		fail(w, "request_too_large", "Request body is too large.")
 		return false
 	}
-	b = bytes.TrimSpace(b)
-	if len(b) == 0 {
-		b = []byte("{}")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(b))
+	// Decode straight from the bounded stream. Keeping another complete
+	// copy is expensive for requests with base64-encoded screenshots.
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
-	if b[0] != '{' || decoder.Decode(dst) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-		fail(w, "invalid_request", "Expected one valid JSON request object.")
-		return false
+	// Every destination is a request struct. Decode through its pointer so
+	// an explicit JSON null can be distinguished from an empty object.
+	err := decoder.Decode(&dst)
+	if err == io.EOF {
+		return true // an empty body is equivalent to {}
 	}
-	return true
+	if err == nil && dst != nil {
+		_, err = decoder.Token()
+		if err == io.EOF {
+			return true
+		}
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		fail(w, "request_too_large", "Request body is too large.")
+	} else {
+		fail(w, "invalid_request", "Expected one valid JSON request object.")
+	}
+	return false
 }
 
 func problem(code, message string) *controlapi.Error {

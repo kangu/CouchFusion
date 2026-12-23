@@ -191,3 +191,23 @@ func TestBodyRequiresOneBoundedJSONObject(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundedBodyWithoutDeclaredLength(t *testing.T) {
+	for body, want := range map[string]int{
+		"\n  ": 200, "null": 400, `{"n":1}`: 200, `{"n":1,"k":1}`: 400,
+		`{"n":2} {}`: 400, `{"n":123456789}`: 413, `{"n":2}        `: 413,
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		r.ContentLength = -1
+		var dst struct {
+			N int `json:"n"`
+		}
+		if readBody(w, r, &dst, 14) != (want == 200) || w.Code != want {
+			t.Errorf("%q: %v", body, w)
+		}
+		if want == 200 && body[0] == '{' && dst.N != 1 {
+			t.Error("valid fields were not decoded into the supplied value")
+		}
+	}
+}

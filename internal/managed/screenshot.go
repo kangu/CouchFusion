@@ -3,7 +3,6 @@
 package managed
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -21,22 +20,36 @@ const maxImageBytes = 10 << 20
 
 func validScreenshot(data string) bool {
 	kind, encoded, ok := strings.Cut(data, ",")
-	if !ok || len(encoded) > base64.StdEncoding.EncodedLen(maxImageBytes) || strings.ContainsAny(encoded, "\n\r") {
+	if !ok || len(encoded)%4 != 0 || len(encoded) > base64.StdEncoding.EncodedLen(maxImageBytes) || strings.ContainsAny(encoded, "\n\r") {
 		return false
 	}
-	raw, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	if err != nil || len(raw) > maxImageBytes {
+	// Check the signature and the entire encoding without holding another
+	// 10 MiB image in memory. Padding can only occur in the final quartet.
+	if i := strings.IndexByte(encoded, '='); i >= 0 && i < len(encoded)-2 {
 		return false
 	}
+	decoded := base64.NewDecoder(base64.StdEncoding.Strict(), strings.NewReader(encoded))
+	var header [12]byte
+	var signature string
 	switch kind {
 	case "data:image/png;base64":
-		return bytes.HasPrefix(raw, []byte("\x89PNG\r\n\x1a\n"))
+		signature = "\x89PNG\r\n\x1a\n"
 	case "data:image/jpeg;base64":
-		return bytes.HasPrefix(raw, []byte("\xff\xd8\xff"))
+		signature = "\xff\xd8\xff"
 	case "data:image/webp;base64":
-		return len(raw) >= 12 && string(raw[:4]) == "RIFF" && string(raw[8:12]) == "WEBP"
+		signature = "RIFF"
+	default:
+		return false
 	}
-	return false
+	n, err := io.ReadFull(decoded, header[:])
+	if (err != nil && err != io.ErrUnexpectedEOF) || !strings.HasPrefix(string(header[:n]), signature) {
+		return false
+	}
+	if kind == "data:image/webp;base64" && (n < 12 || string(header[8:]) != "WEBP") {
+		return false
+	}
+	rest, err := io.Copy(io.Discard, decoded)
+	return err == nil && int64(n)+rest <= maxImageBytes
 }
 
 type screenshotHandoff struct {

@@ -142,8 +142,12 @@ func (t *task) runAgentUnit(spec runSpec, a *agentOutcome) *controlapi.Error {
 	if err = units.action(ctx, "start", unit); err != nil {
 		return problem("process", "Could not start the agent unit.")
 	}
-	if handoff != nil && handoff.send(ctx, *spec.image) != nil {
-		return problem("process", "The agent did not receive the screenshot.")
+	if handoff != nil {
+		err = handoff.send(ctx, *spec.image)
+		*spec.image = "" // release the upload while the agent runs
+		if err != nil {
+			return problem("process", "The agent did not receive the screenshot.")
+		}
 	}
 	t.info("codex.start", "Codex is working on the request.")
 	for ctx.Err() == nil {

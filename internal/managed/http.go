@@ -29,6 +29,7 @@ type server struct {
 	bg            sync.WaitGroup
 	units         *unitManager
 	queue         *queue
+	uploadSlots   chan struct{}
 	feeds         map[string]*siteFeed
 	client        *http.Client
 	couchURL      string
@@ -41,7 +42,20 @@ type server struct {
 
 func newServer(c *config.Config, db *state.Store) *server {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &server{registryQuiet: 4 * time.Second, units: newUnits(c), queue: newQueue(), feeds: map[string]*siteFeed{}, client: localClient(), couchURL: "http://127.0.0.1:5984/", cfg: c, store: db, ctx: ctx, cancel: cancel, mux: http.NewServeMux()}
+	s := &server{
+		registryQuiet: 4 * time.Second,
+		units:         newUnits(c),
+		queue:         newQueue(),
+		uploadSlots:   make(chan struct{}, 2),
+		feeds:         map[string]*siteFeed{},
+		client:        localClient(),
+		couchURL:      "http://127.0.0.1:5984/",
+		cfg:           c,
+		store:         db,
+		ctx:           ctx,
+		cancel:        cancel,
+		mux:           http.NewServeMux(),
+	}
 	for _, site := range c.Sites {
 		s.feeds[site.ID] = newFeed()
 	}

@@ -149,7 +149,7 @@ def serve(binary, config, port):
                 time.sleep(0.03)
         else:
             raise RuntimeError("server did not start")
-        yield
+        yield proc
     finally:
         proc.terminate()
         try:
