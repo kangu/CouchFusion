@@ -443,5 +443,14 @@ func fixtureSite() project.Site {
 	return project.Site{ID: "shop", Name: "Shop", Root: workspaceRoot + "/apps/shop", PackageName: "@fixture/shop", PackageManager: "bun", Modules: []string{"content", "auth"}, Scripts: map[string]string{"build": "nuxt build", "dev": "nuxt dev", "registry:build": "bun run ../../cli-content/generate-component-registry.mjs"}, Dependencies: map[string]string{"nuxt": "latest"}, DevDependencies: map[string]string{}, DependenciesInstalled: true, Lockfiles: []string{"bun.lock"}, Warnings: []project.Warning{}}
 }
 func fixtureConfig(source config.Source) config.Effective {
-	return config.Effective{Config: config.Config{Repos: map[string]config.RepoConfig{}, Modules: map[string]config.ModuleConfig{}, Workspace: config.WorkspaceConfig{DefaultRoot: workspaceRoot + "/apps"}, Prompts: config.PromptConfig{DefaultLayerSelection: []string{"content"}}}, Sources: config.SourceMap{"workspace.defaultRoot": source}}
+	return config.Effective{
+		Config: config.Config{
+			Repos:     map[string]config.RepoConfig{},
+			Modules:   map[string]config.ModuleConfig{},
+			Workspace: config.WorkspaceConfig{DefaultRoot: workspaceRoot + "/apps"},
+			Prompts:   config.PromptConfig{DefaultLayerSelection: []string{"content"}},
+		},
+		Sources:  config.SourceMap{"workspace.defaultRoot": source},
+		Revision: "fixture-" + string(source),
+	}
 }

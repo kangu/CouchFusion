@@ -110,6 +110,7 @@ export interface ComponentPreviewHost {
 export type ConfigSource = 'embedded' | 'global' | 'workspace'
 
 export interface EffectiveConfig {
+  revision?: string
   config: {
     repos: Record<string, { url: string; branch: string; protocol: string; authPrompt: boolean }>
     modules: Record<string, { description: string; extends: string }>
@@ -117,6 +118,11 @@ export interface EffectiveConfig {
     prompts: { defaultLayerSelection: string[] }
   }
   sources: Record<string, ConfigSource>
+}
+
+export interface WorkspaceConfigEdit {
+  revision?: string
+  workspace: { defaultRoot: string }
 }
 
 export interface DependencyHealth {

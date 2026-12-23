@@ -61,10 +61,26 @@ test('controls an explicit CouchFusion workspace from one local UI', async ({ pa
   await expect(page.getByRole('heading', { name: 'stopped' })).toBeVisible()
 
   await page.getByRole('link', { name: 'Configuration' }).click()
+  await page.getByLabel(/Default project root/).fill('/tmp/unsaved edit')
+  await page.getByRole('button', { name: 'Review changes' }).click()
+  await page.route('**/api/v1/workspaces/*/config', route => route.fulfill({
+    status: 409,
+    json: { error: { code: 'conflict', message: 'Configuration changed since you opened it.' } },
+  }), { times: 1 })
+  const firstSave = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/config'))
+  await page.getByRole('button', { name: 'Save override' }).click()
+  expect((await firstSave).postDataJSON()).toEqual({ revision: 'fixture-global', workspace: { defaultRoot: '/tmp/unsaved edit' } })
+  await expect(page.getByRole('alert')).toContainText('Configuration changed')
+  await expect(page.getByText('/tmp/unsaved edit', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save override' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Reload configuration' }).click()
+  await expect(page.getByLabel(/Default project root/)).toHaveValue('/tmp/couchfusion-e2e-workspace/apps')
   await page.getByLabel(/Default project root/).fill('/tmp/couchfusion-e2e-workspace/apps')
   await page.getByRole('button', { name: 'Review changes' }).click()
   await page.getByRole('button', { name: 'Save override' }).click()
   await expect(page.getByRole('status')).toContainText('saved')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByLabel(/Default project root/)).toBeVisible()
 
   await page.getByRole('link', { name: 'Workspaces' }).click()
   await page.getByRole('button', { name: 'Forget' }).click()
