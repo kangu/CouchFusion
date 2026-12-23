@@ -424,6 +424,8 @@ pub fn code_references(app_dir: &Path, component_id: &str, source: &str) -> Vec<
     walk(&app, &mut files, &|p| {
         matches!(p.extension().and_then(|e| e.to_str()), Some("vue" | "ts" | "js" | "mjs"))
     });
+    // The limit applies to the first 200 hits, so order candidates before scanning.
+    files.sort();
     let mut refs = Vec::new();
     for file in files {
         let r = rel(app_dir, &file);
@@ -780,6 +782,18 @@ mod tests {
             found,
             vec![("app/components/content/Landing.vue", 2), ("app/components/content/Landing.vue", 3), ("app/pages/x.vue", 1), ("app/pages/x.vue", 2)]
         );
+    }
+
+    #[test]
+    fn limits_references_after_sorting_the_candidates() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path();
+        write(d, "app/components/content/A.vue", "<Hero/>");
+        write(d, "app/pages/z.vue", &"<Hero/>\n".repeat(200));
+        let refs = code_references(d, "hero", "app/components/content/Hero.vue");
+        assert_eq!(refs.len(), 200);
+        assert_eq!(refs[0].path, "app/components/content/A.vue");
+        assert_eq!(refs[199].line, 199);
     }
 
     #[test]
