@@ -1,6 +1,7 @@
 package project
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -52,13 +54,20 @@ type componentManifest struct {
 
 type ComponentInspector struct{}
 
-func (ComponentInspector) Inspect(ctx context.Context, siteRoot string) ComponentRegistry {
-	if err := ctx.Err(); err != nil {
-		return invalidComponentRegistry("Component registry inspection was interrupted.")
-	}
-	root, err := existingCanonicalDir(siteRoot)
+func (c ComponentInspector) Inspect(ctx context.Context, siteRoot string) ComponentRegistry {
+	root, err := os.OpenRoot(siteRoot)
 	if err != nil {
 		return invalidComponentRegistry("The site root is unavailable.")
+	}
+	defer root.Close()
+	return c.InspectFS(ctx, root.FS())
+}
+
+// InspectFS shares the manifest contract across deployments. Managed sites
+// supply a directory tree that refuses symlinks at every level.
+func (ComponentInspector) InspectFS(ctx context.Context, root fs.FS) ComponentRegistry {
+	if err := ctx.Err(); err != nil {
+		return invalidComponentRegistry("Component registry inspection was interrupted.")
 	}
 	manifestPath, found, err := findComponentManifest(root)
 	if err != nil {
@@ -68,7 +77,7 @@ func (ComponentInspector) Inspect(ctx context.Context, siteRoot string) Componen
 		return ComponentRegistry{Status: ComponentRegistryMissing, Components: []ComponentDefinition{}}
 	}
 
-	manifest, err := decodeComponentManifest(manifestPath)
+	manifest, err := decodeComponentManifest(root, manifestPath)
 	if err != nil {
 		return invalidComponentRegistry("Component registry JSON is invalid.")
 	}
@@ -76,7 +85,7 @@ func (ComponentInspector) Inspect(ctx context.Context, siteRoot string) Componen
 		return invalidComponentRegistry("Component registry metadata is invalid.")
 	}
 	typeScriptPath := strings.TrimSuffix(manifestPath, ".json") + ".ts"
-	typeScript, err := os.ReadFile(typeScriptPath)
+	typeScript, err := registryFile(root, typeScriptPath)
 	if err != nil {
 		return invalidComponentRegistry("Component registry TypeScript definitions are unavailable.")
 	}
@@ -85,7 +94,7 @@ func (ComponentInspector) Inspect(ctx context.Context, siteRoot string) Componen
 		return invalidComponentRegistry("Component registry does not match its TypeScript definitions.")
 	}
 
-	manifestInfo, err := os.Stat(manifestPath)
+	manifestInfo, err := fs.Stat(root, manifestPath)
 	if err != nil || !manifestInfo.Mode().IsRegular() {
 		return invalidComponentRegistry("Component registry metadata is unavailable.")
 	}
@@ -96,8 +105,8 @@ func (ComponentInspector) Inspect(ctx context.Context, siteRoot string) Componen
 			return invalidComponentRegistry("Component registry metadata is invalid.")
 		}
 		previousID = component.ID
-		_, info, err := resolveComponentFile(root, component.Source)
-		if err != nil {
+		info, err := fs.Stat(root, component.Source)
+		if err != nil || !info.Mode().IsRegular() {
 			return invalidComponentRegistry("A registered component source is unsafe or unavailable.")
 		}
 		if info.ModTime().After(manifestInfo.ModTime()) {
@@ -137,18 +146,17 @@ func (inspector ComponentInspector) ResolveSource(ctx context.Context, siteRoot,
 	return "", ErrComponentNotFound
 }
 
-func findComponentManifest(siteRoot string) (string, bool, error) {
+func findComponentManifest(root fs.FS) (string, bool, error) {
 	for _, relative := range []string{
-		filepath.Join("app", "content-builder", "component-definitions.json"),
-		filepath.Join("content-builder", "component-definitions.json"),
+		"app/content-builder/component-definitions.json",
+		"content-builder/component-definitions.json",
 	} {
-		candidate := filepath.Join(siteRoot, relative)
-		info, err := os.Stat(candidate)
+		info, err := fs.Stat(root, relative)
 		if err == nil {
 			if !info.Mode().IsRegular() {
 				return "", false, errors.New("manifest is not a regular file")
 			}
-			return candidate, true, nil
+			return relative, true, nil
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return "", false, err
@@ -157,13 +165,30 @@ func findComponentManifest(siteRoot string) (string, bool, error) {
 	return "", false, nil
 }
 
-func decodeComponentManifest(filename string) (componentManifest, error) {
-	file, err := os.Open(filename)
+func registryFile(root fs.FS, name string) ([]byte, error) {
+	const maxSize = 8 << 20
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSize {
+		return nil, errors.New("invalid registry file")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxSize+1))
+	if err != nil || len(data) > maxSize {
+		return nil, errors.New("cannot read registry file")
+	}
+	return data, nil
+}
+
+func decodeComponentManifest(root fs.FS, filename string) (componentManifest, error) {
+	data, err := registryFile(root, filename)
 	if err != nil {
 		return componentManifest{}, err
 	}
-	defer file.Close()
-	decoder := json.NewDecoder(file)
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var manifest componentManifest
 	if err := decoder.Decode(&manifest); err != nil {
@@ -184,7 +209,7 @@ func validComponentDefinition(component ComponentDefinition) bool {
 }
 
 func validComponentID(value string) bool {
-	if value == "" || value != strings.TrimSpace(value) || strings.ContainsAny(value, `/\`) {
+	if value == "" || value == "." || value == ".." || len(value) > 256 || value != strings.TrimSpace(value) || strings.ContainsAny(value, `/\`) {
 		return false
 	}
 	for _, item := range value {

@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 // Package managed implements the operator-configured control plane. It does
 // not register the local launcher's setup, shell or workspace editing APIs.
 package managed
@@ -32,6 +34,7 @@ func newServer(c *config.Config, db *state.Store) *server {
 	s := &server{cfg: c, store: db, ctx: ctx, cancel: cancel, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /auth/exchange", s.exchange)
 	s.mux.HandleFunc("GET /api/v1/bootstrap", s.bootstrap)
+	s.registerReads()
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, "not_found", "Unknown API route.") })
 	s.mux.HandleFunc("/", s.spa)
 	return s
