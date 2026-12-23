@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -13,7 +15,10 @@ import (
 
 const WorkspaceConfigName = "couchfusion.yaml"
 
-var ErrInvalidConfig = errors.New("invalid CouchFusion configuration")
+var (
+	ErrInvalidConfig = errors.New("invalid CouchFusion configuration")
+	ErrConfigChanged = errors.New("CouchFusion configuration changed since review")
+)
 
 type Source string
 
@@ -26,11 +31,14 @@ const (
 type SourceMap map[string]Source
 
 type Effective struct {
-	Config  Config    `json:"config"`
-	Sources SourceMap `json:"sources"`
+	Config   Config    `json:"config"`
+	Sources  SourceMap `json:"sources"`
+	Revision string    `json:"revision,omitempty"`
 }
 
 type Override struct {
+	// Revision is an optional edit precondition, never part of a YAML file.
+	Revision  string                    `yaml:"-" json:"revision,omitempty"`
 	Repos     map[string]RepoOverride   `yaml:"repos,omitempty" json:"repos,omitempty"`
 	Modules   map[string]ModuleOverride `yaml:"modules,omitempty" json:"modules,omitempty"`
 	Workspace *WorkspaceOverride        `yaml:"workspace,omitempty" json:"workspace,omitempty"`
@@ -58,34 +66,71 @@ type PromptOverride struct {
 }
 
 func LoadEffective(globalPath, workspaceRoot string) (Effective, error) {
+	global, workspace, err := readLayers(globalPath, workspaceRoot)
+	if err != nil {
+		return Effective{}, err
+	}
+	effective, err := resolveLayers(global, workspace)
+	if err != nil {
+		return Effective{}, err
+	}
+	effective.Revision = configRevision(workspaceRoot, global, workspace)
+	return effective, nil
+}
+
+// Include the target and both input files so a relink, an inherited change
+// or an edit to an unknown YAML key invalidates the review.
+func configRevision(root string, global, workspace []byte) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%q %t %d %t\n", root, global != nil, len(global), workspace != nil)
+	h.Write(global)
+	h.Write(workspace)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func readLayers(globalPath, workspaceRoot string) (global, workspace []byte, err error) {
+	path, err := resolvePath(globalPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	global, err = readOptionalFile(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load global config: %w", err)
+	}
+	if strings.TrimSpace(workspaceRoot) != "" {
+		workspace, err = readOptionalFile(filepath.Join(workspaceRoot, WorkspaceConfigName))
+		if err != nil {
+			return nil, nil, fmt.Errorf("load workspace config: %w", err)
+		}
+	}
+	return global, workspace, nil
+}
+
+func readOptionalFile(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
+}
+
+func resolveLayers(global, workspace []byte) (Effective, error) {
 	base, sources, err := loadEmbeddedConfig()
 	if err != nil {
 		return Effective{}, err
 	}
-
-	if strings.TrimSpace(globalPath) == "" {
-		globalPath, err = resolvePath("")
-		if err != nil {
-			return Effective{}, err
+	for _, layer := range []struct {
+		source Source
+		data   []byte
+	}{{SourceGlobal, global}, {SourceWorkspace, workspace}} {
+		if layer.data == nil {
+			continue
 		}
-	}
-	global, exists, err := loadOverride(globalPath)
-	if err != nil {
-		return Effective{}, fmt.Errorf("load global config: %w", err)
-	}
-	if exists {
-		applyOverride(&base, sources, global, SourceGlobal)
-	}
-
-	if strings.TrimSpace(workspaceRoot) != "" {
-		workspacePath := filepath.Join(workspaceRoot, WorkspaceConfigName)
-		workspace, exists, err := loadOverride(workspacePath)
-		if err != nil {
-			return Effective{}, fmt.Errorf("load workspace config: %w", err)
+		var override Override
+		if err := yaml.Unmarshal(layer.data, &override); err != nil {
+			return Effective{}, fmt.Errorf("%w: parse %s config: %v", ErrInvalidConfig, layer.source, err)
 		}
-		if exists {
-			applyOverride(&base, sources, workspace, SourceWorkspace)
-		}
+		applyOverride(&base, sources, override, layer.source)
 	}
 	if err := validateEffective(&base); err != nil {
 		return Effective{}, err
@@ -105,26 +150,17 @@ func loadEmbeddedConfig() (Config, SourceMap, error) {
 	return cfg, sourcesForConfig(cfg, SourceEmbedded), nil
 }
 
-func loadOverride(path string) (Override, bool, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return Override{}, false, nil
-		}
-		return Override{}, false, err
-	}
-	var override Override
-	if err := yaml.Unmarshal(data, &override); err != nil {
-		return Override{}, false, err
-	}
-	return override, true, nil
-}
-
 func applyOverride(cfg *Config, sources SourceMap, override Override, source Source) {
 	if cfg.Repos == nil {
 		cfg.Repos = map[string]RepoConfig{}
 	}
 	for key, values := range override.Repos {
+		if key == "create_app" {
+			if _, explicit := override.Repos["new"]; explicit {
+				continue
+			}
+			key = "new"
+		}
 		repo := cfg.Repos[key]
 		if values.URL != nil {
 			repo.URL = *values.URL

@@ -2,8 +2,12 @@ package web
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +88,78 @@ func TestConfigHealthAndProvisioningRoutes(t *testing.T) {
 	if application.siteRequest.DBLoginPrefix != "ac" {
 		t.Fatalf("database login prefix = %q, want ac", application.siteRequest.DBLoginPrefix)
 	}
+}
+
+func TestWorkspaceConfigRejectsStaleEdits(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	for _, directory := range []string{"apps", "layers"} {
+		if err := os.Mkdir(filepath.Join(root, directory), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	global := filepath.Join(state, "global.yaml")
+	path := filepath.Join(root, config.WorkspaceConfigName)
+	if err := os.WriteFile(path, []byte("repos: {new: {branch: staging}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service, err := app.NewService(app.Dependencies{
+		Registry:         &registry.Service{Store: registry.Store{Path: filepath.Join(state, "workspaces.json")}},
+		GlobalConfigPath: global,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Shutdown(context.Background())
+	entry, err := service.RegisterWorkspace(t.Context(), root, "Demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, cookie := newAuthenticatedAPIServer(t, service)
+	url := "/api/v1/workspaces/" + entry.ID + "/config"
+	revision := func(response *httptest.ResponseRecorder) string {
+		t.Helper()
+		var payload struct {
+			Data struct {
+				Revision string
+				Config   config.Config
+			}
+		}
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &payload) != nil ||
+			payload.Data.Revision == "" || payload.Data.Config.Repos["new"].Branch != "staging" {
+			t.Fatalf("expected a revision and preserved branch, got %d: %s", response.Code, response.Body)
+		}
+		return payload.Data.Revision
+	}
+	put := func(rev, value string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"revision":%q,"workspace":{"defaultRoot":%q}}`, rev, value)
+		return authenticatedAPIRequest(server, cookie, http.MethodPut, url, body)
+	}
+	first := revision(authenticatedAPIRequest(server, cookie, http.MethodGet, url, ""))
+	second := revision(put(first, "/newer"))
+	if first == second {
+		t.Fatal("successful edit did not change revision")
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(saved), "/newer") || strings.Contains(string(saved), "revision") {
+		t.Fatalf("unexpected saved document: %q, %v", saved, err)
+	}
+	assertConflict := func(rev string) {
+		t.Helper()
+		response := put(rev, "/stale")
+		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"conflict"`) {
+			t.Fatalf("stale edit returned %d: %s", response.Code, response.Body)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != string(saved) {
+			t.Fatalf("stale edit changed file: %q, %v", data, err)
+		}
+	}
+	assertConflict(first)
+	if err := os.WriteFile(global, []byte("repos: {init: {branch: alternate}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertConflict(second)
+	// A browser from before revision support can still safely patch one field.
+	revision(authenticatedAPIRequest(server, cookie, http.MethodPut, url, `{"workspace":{"defaultRoot":"/legacy"}}`))
 }
 
 func TestWebRejectsForcedProvisioning(t *testing.T) {

@@ -78,6 +78,8 @@ func MapError(err error) error {
 		return &Error{Code: ErrorUnavailable, Message: "Component generation is unavailable", cause: err}
 	case errors.Is(err, config.ErrInvalidConfig):
 		return &Error{Code: ErrorConfig, Message: "The CouchFusion configuration is invalid", cause: err}
+	case errors.Is(err, config.ErrConfigChanged):
+		return &Error{Code: ErrorConflict, Message: "Configuration changed since you opened it. Reload and review your changes before saving.", cause: err}
 	case errors.Is(err, processes.ErrAlreadyRunning):
 		return &Error{Code: ErrorProcess, Message: "The managed process conflicts with active state", cause: err}
 	}

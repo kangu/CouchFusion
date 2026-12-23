@@ -4,7 +4,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	yaml "gopkg.in/yaml.v3"
 )
 
 func TestLoadEffectiveUsesEmbeddedDefaultsWhenFilesAreMissing(t *testing.T) {
@@ -177,6 +180,291 @@ func TestWriteWorkspaceValidatesMergedConfiguration(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(root, WorkspaceConfigName)); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("workspace config stat error = %v", statErr)
+	}
+}
+
+func TestWorkspaceEditPreservesOverrides(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, WorkspaceConfigName)
+	global := filepath.Join(t.TempDir(), "global.yaml")
+	writeConfigFixture(t, global, "repos:\n  new:\n    authPrompt: true\n    url: https://example.test/global.git\n")
+	writeConfigFixture(t, path, `# Team settings
+repos:
+  new:
+    branch: staging # Keep this pinned
+    authPrompt: false
+    futureOption: [one, two]
+modules:
+  search:
+    description: Search layer
+    extends: "@layers/search"
+prompts:
+  defaultLayerSelection: []
+workspace:
+  defaultRoot: /old # Local path
+  editor: custom
+extension:
+  enabled: true
+`)
+	value := "/projects/new root"
+	if err := WriteWorkspace(root, global, Override{Workspace: &WorkspaceOverride{DefaultRoot: &value}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadEffective(global, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Config.Workspace.DefaultRoot != value || got.Sources["workspace.defaultRoot"] != SourceWorkspace {
+		t.Fatalf("default root not updated: %#v", got)
+	}
+	if repo := got.Config.Repos["new"]; repo.Branch != "staging" || repo.AuthPrompt || got.Sources["repos.new.url"] != SourceGlobal {
+		t.Errorf("workspace branch or authentication changed: %#v", repo)
+	}
+	if got.Config.Modules["search"].Extends != "@layers/search" || len(got.Config.Prompts.DefaultLayerSelection) != 0 {
+		t.Errorf("module configuration changed: %#v", got.Config)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, preserved := range []string{"# Team settings", "# Keep this pinned", "# Local path", "futureOption: [one, two]", "editor: custom", "enabled: true"} {
+		if !strings.Contains(string(data), preserved) {
+			t.Errorf("lost %q:\n%s", preserved, data)
+		}
+	}
+	if strings.Contains(string(data), "url:") || strings.Contains(string(data), "analytics:") {
+		t.Errorf("inherited settings leaked into workspace overrides:\n%s", data)
+	}
+}
+
+func TestWorkspaceEditMergesNestedFieldsAndReplacesSelections(t *testing.T) {
+	root := t.TempDir()
+	global := filepath.Join(t.TempDir(), "missing.yaml")
+	path := filepath.Join(root, WorkspaceConfigName)
+	writeConfigFixture(t, path, `repos:
+  new: {branch: preview, authPrompt: true}
+modules:
+  search: {description: Original, extends: "@layers/search"}
+prompts:
+  defaultLayerSelection: [content, search]
+`)
+	disabled, description, selection := false, "Updated", []string{"search"}
+	patch := Override{
+		Repos:   map[string]RepoOverride{"new": {AuthPrompt: &disabled}},
+		Modules: map[string]ModuleOverride{"search": {Description: &description}},
+		Prompts: &PromptOverride{DefaultLayerSelection: &selection},
+	}
+	if err := WriteWorkspace(root, global, patch); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persisted Override
+	if err := yaml.Unmarshal(data, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	repo, module := persisted.Repos["new"], persisted.Modules["search"]
+	if repo.Branch == nil || *repo.Branch != "preview" || repo.AuthPrompt == nil || *repo.AuthPrompt {
+		t.Errorf("repo fields were lost: %s", data)
+	}
+	if module.Extends == nil || *module.Extends != "@layers/search" || module.Description == nil || *module.Description != description {
+		t.Errorf("module fields were lost: %s", data)
+	}
+	if persisted.Prompts == nil || persisted.Prompts.DefaultLayerSelection == nil || strings.Join(*persisted.Prompts.DefaultLayerSelection, ",") != "search" {
+		t.Fatalf("selection was not replaced: %s", data)
+	}
+}
+
+func TestWorkspaceEditRejectsUnsafeDocumentsWithoutReplacingThem(t *testing.T) {
+	for name, original := range map[string]string{
+		"malformed":          "workspace: [\n",
+		"nested scalar":      "workspace: invalid\n",
+		"duplicate key":      "workspace: {}\nworkspace: {}\n",
+		"multiple documents": "workspace: {}\n---\nexternal: keep\n",
+		"shared value":       "workspace: &paths {defaultRoot: /old}\ncopy: *paths\n",
+		"inherited mapping":  "defaults: &settings {workspace: {defaultRoot: /old, editor: custom}}\n<<: *settings\n",
+		"invalid selection":  "prompts:\n  defaultLayerSelection: [missing]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, WorkspaceConfigName)
+			writeConfigFixture(t, path, original)
+			value := "/new"
+			err := WriteWorkspace(root, filepath.Join(root, "global.yaml"), Override{Workspace: &WorkspaceOverride{DefaultRoot: &value}})
+			if !errors.Is(err, ErrInvalidConfig) {
+				t.Errorf("expected invalid configuration, got %v", err)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != original {
+				t.Errorf("replaced existing document: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestWorkspaceEditValidatesFullResultBeforeReplacingFile(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, WorkspaceConfigName)
+	original := "modules:\n  search: {description: Custom}\n"
+	writeConfigFixture(t, path, original)
+	bad := []string{"search", "missing"}
+	patch := Override{Prompts: &PromptOverride{DefaultLayerSelection: &bad}}
+	if err := WriteWorkspace(root, filepath.Join(root, "global.yaml"), patch); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("invalid update result: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != original {
+		t.Fatalf("invalid update replaced existing document: %q, %v", data, err)
+	}
+}
+
+func TestUnchangedWorkspaceEditDoesNotRewriteOrCreateFile(t *testing.T) {
+	root := t.TempDir()
+	global, path := filepath.Join(root, "global.yaml"), filepath.Join(root, WorkspaceConfigName)
+	if err := WriteWorkspace(root, global, Override{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("empty update created a file: %v", err)
+	}
+	original := "# custom formatting\nrepos: {new: {branch: 'staging'}}\n"
+	writeConfigFixture(t, path, original)
+	if err := WriteWorkspace(root, global, Override{Workspace: &WorkspaceOverride{}}); err != nil {
+		t.Fatal(err)
+	}
+	branch := "staging"
+	if err := WriteWorkspace(root, global, Override{Repos: map[string]RepoOverride{"new": {Branch: &branch}}}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != original {
+		t.Fatalf("unchanged update rewrote file: %q, %v", data, err)
+	}
+}
+
+func TestConcurrentWorkspaceEdits(t *testing.T) {
+	for _, reviewed := range []bool{false, true} {
+		name := "merge independent legacy edits"
+		if reviewed {
+			name = "only the first reviewed edit commits"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			global := filepath.Join(root, "absent.yaml")
+			initial, err := LoadEffective(global, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			branch, folder := "staging", "/projects"
+			edits := []Override{
+				{Workspace: &WorkspaceOverride{DefaultRoot: &folder}},
+				{Repos: map[string]RepoOverride{"new": {Branch: &branch}}},
+			}
+			start := make(chan struct{})
+			results := make(chan error, len(edits))
+			for _, edit := range edits {
+				if reviewed {
+					edit.Revision = initial.Revision
+				}
+				go func() {
+					<-start
+					results <- WriteWorkspace(root, global, edit)
+				}()
+			}
+			close(start)
+			conflicts := 0
+			for range edits {
+				if err := <-results; errors.Is(err, ErrConfigChanged) {
+					conflicts++
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := LoadEffective(global, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			changedBranch := got.Config.Repos["new"].Branch == branch
+			changedRoot := got.Config.Workspace.DefaultRoot == folder
+			if reviewed {
+				if conflicts != 1 || changedBranch == changedRoot {
+					t.Errorf("expected exactly one write and one conflict, got %d conflicts and %#v", conflicts, got.Config)
+				}
+			} else if conflicts != 0 || !changedBranch || !changedRoot {
+				t.Errorf("expected both writes, got %d conflicts and %#v", conflicts, got.Config)
+			}
+		})
+	}
+}
+
+func TestWorkspaceEditDoesNotReplaceLinkedFile(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(t.TempDir(), "settings.yaml")
+	writeConfigFixture(t, target, "repos: {new: {branch: staging}}\n")
+	path := filepath.Join(root, WorkspaceConfigName)
+	if err := os.Symlink(target, path); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	value := "/new"
+	if err := WriteWorkspace(root, filepath.Join(root, "global.yaml"), Override{Workspace: &WorkspaceOverride{DefaultRoot: &value}}); !errors.Is(err, ErrInvalidConfig) {
+		t.Errorf("expected unsafe file rejection, got %v", err)
+	}
+	if got, err := os.Readlink(path); err != nil || got != target {
+		t.Errorf("link changed: %q, %v", got, err)
+	}
+}
+
+func TestWorkspaceEditPreservesLegacyStarterAndCustomGlobalPath(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	global := "~/custom settings.yaml"
+	writeConfigFixture(t, filepath.Join(home, "custom settings.yaml"), "repos:\n  create_app: {branch: legacy}\n")
+	value := "/new"
+	if err := WriteWorkspace(root, global, Override{Workspace: &WorkspaceOverride{DefaultRoot: &value}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadEffective(global, root)
+	if err != nil || got.Config.Repos["new"].Branch != "legacy" || got.Sources["repos.new.branch"] != SourceGlobal {
+		t.Fatalf("legacy global branch was ignored: %#v, %v", got.Config.Repos["new"], err)
+	}
+	writeConfigFixture(t, filepath.Join(root, WorkspaceConfigName), "repos:\n  create_app: {branch: old}\n  new: {branch: explicit}\n")
+	got, err = LoadEffective(global, root)
+	if err != nil || got.Config.Repos["new"].Branch != "explicit" {
+		t.Fatalf("explicit new branch lost precedence: %#v, %v", got.Config.Repos["new"], err)
+	}
+}
+
+func TestWorkspaceEditOfLegacyStarterKeepsItsOtherFields(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, WorkspaceConfigName)
+	global := filepath.Join(root, "absent.yaml")
+	writeConfigFixture(t, path, "repos:\n  create_app: {url: https://example.test/legacy.git, branch: original}\n")
+	branch := "updated"
+	if err := WriteWorkspace(root, global, Override{Repos: map[string]RepoOverride{"new": {Branch: &branch}}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadEffective(global, root)
+	if err != nil || got.Config.Repos["new"].URL != "https://example.test/legacy.git" || got.Config.Repos["new"].Branch != branch {
+		t.Fatalf("legacy starter overwritten: %#v, %v", got.Config.Repos["new"], err)
+	}
+}
+
+func TestWorkspaceEditKeepsCommentOnlyHeaderAndExplicitEmptySelection(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, WorkspaceConfigName)
+	global := filepath.Join(root, "absent.yaml")
+	writeConfigFixture(t, path, "# Private workspace settings")
+	selection := []string{}
+	if err := WriteWorkspace(root, global, Override{Prompts: &PromptOverride{DefaultLayerSelection: &selection}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.HasPrefix(string(data), "# Private workspace settings\n") {
+		t.Fatalf("header lost: %q, %v", data, err)
+	}
+	got, err := LoadEffective(global, root)
+	if err != nil || got.Config.Prompts.DefaultLayerSelection == nil || len(got.Config.Prompts.DefaultLayerSelection) != 0 {
+		t.Fatalf("expected an empty array, got %#v, %v", got.Config.Prompts.DefaultLayerSelection, err)
 	}
 }
 
