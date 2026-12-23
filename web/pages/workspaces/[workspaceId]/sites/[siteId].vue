@@ -9,6 +9,7 @@ import ProductionPanel from '../../../../components/prod/ProductionPanel.vue'
 import DevSessionCard from '../../../../components/sites/DevSessionCard.vue'
 import { modelLabel } from '../../../../composables/useLlmRequest'
 import { useAgentConversation } from '../../../../composables/useAgentConversation'
+import { LOCAL_SIGN_IN_HINT } from '../../../../composables/useApi'
 import type {
   ActivityEvent,
   AgentConversation,
@@ -74,12 +75,19 @@ const agentConversationsView = computed<AgentConversation[]>(() => agentConversa
 const agentConversationView = computed<AgentConversation | undefined>(() => agentConversation.value as AgentConversation | undefined)
 
 onMounted(load)
-onBeforeUnmount(() => {
-  if (isRust.value) return
+function disconnectLocalActivity() {
   unsubscribe?.()
+  unsubscribe = undefined
   if (previewPoll) clearTimeout(previewPoll)
   if (highlightTimer) clearTimeout(highlightTimer)
   agent.close()
+}
+onBeforeUnmount(disconnectLocalActivity)
+watch(() => bootstrap.isLocal?.value, (local, previous) => {
+  if (local || !previous) return
+  previewingComponent.value = undefined
+  disconnectLocalActivity()
+  error.value = LOCAL_SIGN_IN_HINT
 })
 
 watch(() => ({
@@ -137,7 +145,11 @@ async function load() {
 }
 
 async function createAgentConversation(prompt: string) {
-  await agent.create(prompt)
+  if (bootstrap.isLocal.value) await agent.create(prompt).catch(() => undefined)
+}
+
+async function followUp(prompt: string) {
+  if (bootstrap.isLocal.value) await agent.followUp(prompt).catch(() => undefined)
 }
 
 async function openAgentConversation(conversationId: string) {
@@ -180,6 +192,7 @@ async function loadComponents() {
 }
 
 async function run(taskId: string) {
+  if (!bootstrap.isLocal.value) return
   busyTask.value = taskId
   try {
     const result = await api.post<TaskRunResult>(`${base.value}/tasks/${encodeURIComponent(taskId)}/run`)
@@ -193,6 +206,7 @@ async function run(taskId: string) {
 }
 
 async function start(taskId: string) {
+  if (!bootstrap.isLocal.value) return
   busyTask.value = taskId
   try {
     watchProcess(await api.post<ProcessSnapshot>(`${base.value}/processes/${encodeURIComponent(taskId)}/start`))
@@ -204,6 +218,7 @@ async function start(taskId: string) {
 }
 
 async function rebuildRegistry() {
+  if (!bootstrap.isLocal.value) return
   rebuilding.value = true
   registryError.value = ''
   try {
@@ -220,6 +235,7 @@ async function rebuildRegistry() {
 }
 
 async function openComponent(componentId: string) {
+  if (!bootstrap.isLocal.value) return
   openingId.value = componentId
   registryError.value = ''
   try {
@@ -232,6 +248,7 @@ async function openComponent(componentId: string) {
 }
 
 async function startPreviewHost() {
+  if (!bootstrap.isLocal.value) return
   previewBusy.value = true
   registryError.value = ''
   try {
@@ -245,6 +262,7 @@ async function startPreviewHost() {
 }
 
 async function stopPreviewHost() {
+  if (!bootstrap.isLocal.value) return
   previewBusy.value = true
   registryError.value = ''
   if (previewPoll) clearTimeout(previewPoll)
@@ -261,7 +279,7 @@ async function stopPreviewHost() {
 function schedulePreviewPoll() {
   if (previewPoll) clearTimeout(previewPoll)
   previewPoll = undefined
-  if (previewHost.value.status !== 'starting' && !previewingComponent.value) return
+  if (!bootstrap.isLocal.value || (previewHost.value.status !== 'starting' && !previewingComponent.value)) return
   previewPoll = setTimeout(async () => {
     previewPoll = undefined
     try {
@@ -322,7 +340,7 @@ function watchProcess(process: ProcessSnapshot) {
 }
 
 async function processAction(action: 'stop' | 'restart') {
-  if (!activeProcess.value) return
+  if (!bootstrap.isLocal.value || !activeProcess.value) return
   const snapshot = await api.post<ProcessSnapshot>(`/processes/${activeProcess.value.id}/${action}`)
   activeProcess.value = snapshot
   activity.trackProcess(snapshot)
@@ -437,7 +455,7 @@ function message(cause: unknown, fallback: string) {
               :error="agentError || ''"
               @create="createAgentConversation"
               @open="openAgentConversation"
-              @follow-up="agent.followUp"
+              @follow-up="followUp"
               @answer="answerAgentQuestion"
               @approve="approveAgentAction"
               @consent="grantAgentConsent"
@@ -455,7 +473,7 @@ function message(cause: unknown, fallback: string) {
         </ComponentRegistryPanel>
       </div>
 
-      <section v-if="activeJob || activeProcess" class="panel panel--dark">
+      <section v-if="(activeJob || activeProcess) && bootstrap.isLocal.value" class="panel panel--dark">
         <header class="process-header">
           <div>
             <p class="eyebrow">Current activity</p>
@@ -474,7 +492,7 @@ function message(cause: unknown, fallback: string) {
       </section>
 
       <ComponentPreviewOverlay
-        v-if="previewingComponent"
+        v-if="previewingComponent && bootstrap.isLocal.value"
         :open="true"
         :component="previewingComponent"
         :preview-host="previewHost"

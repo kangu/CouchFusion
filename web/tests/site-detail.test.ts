@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ComponentRegistryPanel from '../components/sites/ComponentRegistryPanel.vue'
 import ComponentPreviewOverlay from '../components/sites/ComponentPreviewOverlay.vue'
@@ -506,7 +507,7 @@ describe('site detail', () => {
     expect(wrapper.get('[data-file-group="conversation"]').text()).toContain('app/components/content/Hero.vue')
   })
 
-  it('closes agent SSE and the active task subscription when the page unmounts', async () => {
+  it.each(['session loss', 'unmount'])('closes agent SSE and the active task subscription on %s', async (reason) => {
     AgentEventSource.sources = []
     vi.stubGlobal('EventSource', AgentEventSource)
     const unsubscribe = vi.fn()
@@ -532,7 +533,8 @@ describe('site detail', () => {
     vi.stubGlobal('definePageMeta', vi.fn())
     vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
     vi.stubGlobal('useApi', () => ({ get, post }))
-    vi.stubGlobal('useBootstrap', () => goBootstrap)
+    const isLocal = ref(true)
+    vi.stubGlobal('useBootstrap', () => ({ ...goBootstrap, isLocal }))
     vi.stubGlobal('useActivity', () => ({ subscribe: vi.fn(() => unsubscribe) }))
     vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn(), trackProcess: vi.fn() }))
 
@@ -541,6 +543,15 @@ describe('site detail', () => {
     await wrapper.get('[data-conversation="c1"] button').trigger('click')
     await wrapper.get('[data-task="script:dev"]').trigger('click')
     await flushPromises()
+    if (reason === 'session loss') {
+      expect(wrapper.text()).toContain('Restart')
+      isLocal.value = false
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('Restart')
+      expect(wrapper.text()).toContain('launch link')
+      expect(AgentEventSource.sources.at(-1)?.closed).toBe(true)
+      expect(unsubscribe).toHaveBeenCalledOnce()
+    }
     wrapper.unmount()
 
     expect(AgentEventSource.sources.at(-1)?.closed).toBe(true)

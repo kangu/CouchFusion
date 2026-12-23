@@ -27,7 +27,6 @@ test('takes an empty installation through generation, preview, and manual Builde
     workspace: { defaultRoot: '/tmp/My first site' }, repos: { init: { branch: 'release/base' } },
   })
   await expect(page.getByRole('heading', { name: 'Connect workspace' })).toBeVisible()
-  await page.reload()
   await expect(page.getByLabel('Absolute path')).toHaveValue('/tmp/My first site')
 
   await page.getByLabel('Absolute path').fill('/tmp/couchfusion-e2e-new')
@@ -65,6 +64,14 @@ test('takes an empty installation through generation, preview, and manual Builde
   await page.getByRole('button', { name: 'Start dev server' }).click()
   await expect(page.getByRole('heading', { name: 'Create and preview' })).toBeVisible()
 
+  await page.getByLabel('Preview an existing component').selectOption({ label: 'Parallax' })
+  await page.getByRole('button', { name: 'Use this component' }).click()
+  await page.getByRole('button', { name: 'Start preview host' }).click()
+  await page.getByRole('button', { name: 'Open fullscreen preview' }).click()
+  await expect(page.getByRole('dialog', { name: 'Preview Parallax' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close component preview' }).click()
+  await expect(page.getByRole('button', { name: 'Confirm preview' })).toBeEnabled()
+
   const generator = page.getByRole('region', { name: 'Create component with Codex' })
   await generator.getByLabel('Describe the component').fill('Create an editorial testimonial rail with useful defaults')
   await generator.getByRole('button', { name: 'Generate' }).click()
@@ -75,7 +82,8 @@ test('takes an empty installation through generation, preview, and manual Builde
   await generator.getByRole('button', { name: 'Approve once' }).click()
 
   await expect(page.locator('.generated-component').getByText('Hero', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Start preview host' }).click()
+  await expect(page.getByRole('button', { name: 'Confirm preview' })).toBeDisabled()
+  expect((await (await page.request.get('/api/v1/onboarding')).json()).data.existingComponent).toBeFalsy()
   await page.getByRole('button', { name: 'Open fullscreen preview' }).click()
   await expect(page.getByRole('dialog', { name: 'Preview Hero' })).toBeVisible()
   await page.getByRole('button', { name: 'Close component preview' }).click()
@@ -92,6 +100,9 @@ test('takes an empty installation through generation, preview, and manual Builde
   await page.getByRole('button', { name: 'Complete getting started' }).click()
   await expect(page.getByText('Your first website is running.')).toBeVisible()
 
+  await page.getByRole('link', { name: 'Open site workbench' }).click()
+  await expect(page).toHaveURL(/\/sites\/shop$/)
+  await page.goBack()
   await page.reload()
   await expect(page).toHaveURL(/\/getting-started$/)
   await expect(page.getByText('Your first website is running.')).toBeVisible()

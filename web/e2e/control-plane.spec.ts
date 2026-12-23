@@ -151,6 +151,37 @@ test('controls an explicit CouchFusion workspace from one local UI', async ({ pa
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Create site' })).toBeFocused()
 
+  await test.step('lock expired provisioning dialogs and keep nonsecret values', async () => {
+    const expired = { status: 401, json: { error: { code: 'unauthorized', message: 'Authentication required' } } }
+    const workspace = '/workspaces/workspace-e2e'
+    for (const kind of ['site', 'layer']) {
+      await page.goto(`${workspace}/${kind}s`)
+      await page.getByRole('button', { name: `Create ${kind}` }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel(/^(?:Site|Layer) name$/).fill('pending-setup')
+      if (kind === 'site') {
+        await dialog.getByLabel('Database login prefix').fill('ac')
+        await dialog.getByRole('button', { name: 'Continue' }).click()
+        await dialog.getByRole('checkbox', { name: 'auth' }).check()
+        await dialog.getByRole('checkbox', { name: 'Enter credentials for this site' }).check()
+        await dialog.getByLabel('Admin username').fill('ephemeral')
+        await dialog.getByLabel('Admin password').fill('test-only')
+        await dialog.getByRole('button', { name: 'Continue' }).click()
+      } else {
+        await dialog.getByRole('button', { name: 'Review' }).click()
+      }
+      await page.route(`**/api/v1${workspace}/${kind}s`, route => route.fulfill(expired), { times: 1 })
+      await dialog.getByRole('button', { name: `Create ${kind}` }).click()
+      await expect(dialog.getByRole('alert')).toContainText('launch link')
+      await expect(dialog).toContainText('pending-setup')
+      await expect(dialog.getByLabel('Admin password')).toHaveCount(0)
+      await expect(dialog.locator('form')).toHaveCount(0)
+      await dialog.getByRole('button', { name: 'Close' }).click()
+      await expect(page.getByRole('button', { name: `Create ${kind}` })).toHaveCount(0)
+    }
+    await page.goto(`${workspace}/sites`)
+  })
+
   await page.getByRole('link', { name: 'Workspaces' }).click()
   await page.getByRole('button', { name: 'Forget' }).click()
   await expect(page.getByText('Files at')).toBeVisible()

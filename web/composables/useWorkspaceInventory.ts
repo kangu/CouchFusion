@@ -1,6 +1,7 @@
 import type { JobSnapshot, WorkspaceDetail } from '../types/api'
 import type { LayerFormValue } from '../components/provision/LayerWizard.vue'
 import type { SiteFormValue } from '../components/provision/SiteProvisionForm.vue'
+import { LOCAL_SIGN_IN_HINT } from './useApi'
 
 export function useWorkspaceInventory(kind: 'sites' | 'layers') {
   const route = useRoute()
@@ -44,7 +45,8 @@ export function useWorkspaceInventory(kind: 'sites' | 'layers') {
 
   onMounted(load)
   return {
-    id, workspace, error, load, local: bootstrap.isLocal,
-    wizard, busy, submitError, create, effective, settingsError, reloadSettings,
+    id, workspace, error, load, local: bootstrap.isLocal, expired: bootstrap.localSessionLost,
+    wizard, busy, submitError: computed(() => bootstrap.localSessionLost.value ? LOCAL_SIGN_IN_HINT : submitError.value),
+    create, effective, settingsError, reloadSettings,
   }
 }

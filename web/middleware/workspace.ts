@@ -2,7 +2,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const workspaceId = String(to.params.workspaceId || '')
   if (!workspaceId) return navigateTo('/')
   const selection = useWorkspace()
-  if (!selection.ready.value) {
+  // Onboarding and other tabs can register a workspace after the shell
+  // first loaded its inventory. Recheck an unknown ID before redirecting.
+  if (!selection.ready.value || !selection.workspaces.value.some(({ id }) => id === workspaceId)) {
     try {
       await selection.validate()
     } catch {

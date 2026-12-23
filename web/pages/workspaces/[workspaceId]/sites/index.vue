@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'workspace', key: route => route.path })
 const {
-  id, workspace, error, load, local,
+  id, workspace, error, load, local, expired,
   wizard, busy, submitError, create, effective, settingsError, reloadSettings,
 } = useWorkspaceInventory('sites')
 </script>
@@ -39,7 +39,7 @@ const {
       <p v-if="local">Create a site from the configured starter.</p>
     </div>
   </section>
-  <SiteWizard v-if="wizard && effective" open :busy="busy" :error="submitError"
+  <SiteWizard v-if="wizard && effective && (local || expired)" open :expired="expired" :busy="busy" :error="submitError"
     :default-branch="effective.config.repos.new?.branch" :modules="Object.keys(effective.config.modules)"
     :default-modules="effective.config.prompts.defaultLayerSelection" @close="wizard = false" @submit="create" />
 </template>

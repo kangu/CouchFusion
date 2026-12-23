@@ -11,7 +11,7 @@ export interface SiteFormValue {
   password?: string
 }
 
-const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: string[]; busy?: boolean; defaultModules?: string[]; defaultBranch?: string | undefined }>(), {
+const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: string[]; busy?: boolean; expired?: boolean; defaultModules?: string[]; defaultBranch?: string | undefined }>(), {
   modules: () => [],
   defaultModules: () => [],
   requiredModules: () => [],
@@ -36,6 +36,12 @@ function clearLogin() {
 }
 watch(auth, enabled => { if (!enabled) siteLogin.value = false })
 watch(siteLogin, enabled => { if (!enabled) clearLogin() })
+watch(() => props.expired, expired => {
+  if (expired) {
+    siteLogin.value = false
+    clearLogin()
+  }
+})
 
 function toggleModule(module: string) {
   form.modules = form.modules.includes(module)
@@ -44,7 +50,7 @@ function toggleModule(module: string) {
 }
 
 function advanceOrSubmit() {
-  if (props.busy) return
+  if (props.busy || props.expired) return
   if (step.value === 1) {
     if (!stepOneValid.value) return
     step.value++
@@ -68,9 +74,13 @@ function advanceOrSubmit() {
 </script>
 
 <template>
-  <p class="eyebrow">Site provisioning · {{ step }}/3</p>
-  <h2>{{ step === 3 ? 'Review site' : 'Create a site' }}</h2>
-  <form autocomplete="off" @submit.prevent="advanceOrSubmit">
+  <p v-if="!expired" class="eyebrow">Site provisioning · {{ step }}/3</p>
+  <h2>{{ expired ? 'Site draft' : step === 3 ? 'Review site' : 'Create a site' }}</h2>
+  <dl v-if="expired" class="review-list">
+    <div><dt>Site</dt><dd>{{ form.name }}</dd></div><div><dt>Database prefix</dt><dd>{{ form.dbLoginPrefix }}</dd></div>
+    <div><dt>Branch</dt><dd>{{ form.branch }}</dd></div><div><dt>Modules</dt><dd>{{ form.modules.join(', ') || 'None' }}</dd></div>
+  </dl>
+  <form v-else autocomplete="off" @submit.prevent="advanceOrSubmit">
     <template v-if="step === 1">
       <label>Site name<input v-model="form.name" name="name" required autocapitalize="off" placeholder="storefront"
         :aria-invalid="Boolean(form.name && projectNameError(form.name))" aria-describedby="site-name-error"></label>

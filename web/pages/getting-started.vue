@@ -44,7 +44,10 @@ const busy = ref('')
 const error = ref('')
 const announcement = ref('')
 const previewComponent = ref<ContentComponent>()
-const previewOpenedThisSession = ref(false)
+const previewed = ref<ContentComponent>()
+const requestedGeneration = ref('')
+const previewOpenedThisSession = computed(() => Boolean(previewed.value && previewed.value === generatedComponent.value
+  && previewHost.value.status === 'ready' && !requestedGeneration.value && !agent.busy.value && !busy.value))
 const placementChecked = ref(false)
 const lastInitializePayload = ref<WorkspaceFormValue>()
 const stepHeading = ref<HTMLElement>()
@@ -106,10 +109,51 @@ watch(currentStep, async (step, previous) => {
   stepHeading.value?.focus({ preventScroll: true })
 })
 
-watch(() => ({ status: agent.conversation.value?.status, component: agent.conversation.value?.generatedComponentId || agent.conversation.value?.registry.generatedComponentId }), async (value, previous) => {
-  if (state.value?.existingComponent || !value.component || value.status !== 'ready' || (previous?.status === 'ready' && previous.component === value.component)) return
-  await loadRegistry()
-  await act('select_component', value.component)
+// A history snapshot must not override a manual selection. Only a turn
+// requested from this step may replace the component being previewed.
+async function generate(prompt: string, followUp = false) {
+  if (!bootstrap.isLocal.value || agent.busy.value || busy.value) return
+  const site = siteBase()
+  try {
+    const turn = await (followUp ? agent.followUp(prompt) : agent.create(prompt))
+    if (site !== siteBase() || closed) return
+    requestedGeneration.value = turn.id
+    previewed.value = undefined
+  } catch {
+    // The conversation client displays the provider or session error.
+  }
+}
+
+watch([requestedGeneration, agent.conversation], async ([requested, turn]) => {
+  if (!requested) return
+  if (turn?.id !== requested || turn.status === 'failed' || turn.status === 'interrupted') {
+    requestedGeneration.value = ''
+    return
+  }
+  if (turn.status !== 'ready') return
+  requestedGeneration.value = ''
+  if (turn.lastTurn?.status !== 'completed' || turn.registry.state !== 'succeeded') return
+  const component = turn.registry.generatedComponentId || turn.generatedComponentId
+  const site = siteBase()
+  busy.value = 'component'
+  try {
+    await loadRegistry()
+    if (!component || closed || site !== siteBase()) return
+    await act('select_component', component)
+    existingComponent.value = ''
+  } catch (cause) {
+    error.value = message(cause, 'Could not refresh the generated component.')
+  } finally {
+    busy.value = ''
+  }
+})
+
+watch(() => [state.value?.workspaceId, state.value?.siteId, state.value?.componentId] as const, (current, previous) => {
+  if (current.every((value, i) => value === previous[i])) return
+  previewed.value = undefined
+  previewComponent.value = undefined
+  placementChecked.value = false
+  if (current[0] !== previous[0] || current[1] !== previous[1]) requestedGeneration.value = ''
 })
 
 async function load() {
@@ -155,7 +199,7 @@ async function selectExistingComponent() {
   busy.value = 'component'
   try {
     await onboarding.dispatch({ action: 'use_existing_component', resourceId: existingComponent.value })
-    previewOpenedThisSession.value = false
+    previewed.value = undefined
     error.value = ''
   } catch (cause) {
     error.value = message(cause, 'Could not select the component.')
@@ -434,7 +478,7 @@ function pollPreviewHost() {
 
 function openPreview(component: ContentComponent) {
   if (previewHost.value.status !== 'ready' || component.id !== state.value?.componentId) return
-  previewOpenedThisSession.value = true
+  previewed.value = component
   previewComponent.value = component
 }
 
@@ -479,7 +523,7 @@ async function reset() {
   process.value = undefined
   registry.value = { status: 'missing', components: [], canRebuild: false }
   placementChecked.value = false
-  previewOpenedThisSession.value = false
+  previewed.value = undefined
   await load()
 }
 
@@ -615,7 +659,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
               <option value="">Choose a component</option>
               <option v-for="component in registry.components" :key="component.id" :value="component.id">{{ component.label }}</option>
             </select>
-            <button class="compact-button" type="submit" :disabled="!existingComponent || Boolean(busy)">Use this component</button>
+            <button class="compact-button" type="submit" :disabled="!existingComponent || Boolean(busy || requestedGeneration) || agent.busy.value">Use this component</button>
           </form>
           <div v-else-if="!agent.readiness.value?.available" class="runway-section">
             <p class="runway-note">Your site is running. You can continue to the site now and resume setup later. To preview a component here, add one to the site and rebuild its registry.</p>
@@ -624,7 +668,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
               <button class="compact-button" type="button" @click="loadRegistry">Refresh components</button>
             </div>
           </div>
-          <ComponentGenerator :readiness="agent.readiness.value || health?.agent!" :conversations="agent.conversations.value as AgentConversation[]" :conversation="agent.conversation.value as AgentConversation | undefined" :busy="agent.busy.value" :error="agent.error.value || ''" @create="agent.create" @open="id => agent.open(state!.workspaceId!, state!.siteId!, id)" @follow-up="agent.followUp" @answer="agent.answer" @approve="agent.approve" @consent="agent.consent" @interrupt="agent.interrupt" />
+          <ComponentGenerator :readiness="agent.readiness.value || health?.agent!" :conversations="agent.conversations.value as AgentConversation[]" :conversation="agent.conversation.value as AgentConversation | undefined" :busy="agent.busy.value || Boolean(busy)" :error="agent.error.value || ''" @create="generate" @open="id => agent.open(state!.workspaceId!, state!.siteId!, id)" @follow-up="prompt => generate(prompt, true)" @answer="agent.answer" @approve="agent.approve" @consent="agent.consent" @interrupt="agent.interrupt" />
           <div v-if="generatedComponent" class="preview-control">
             <div><h3>Preview component</h3><p>Start the preview host to inspect this component in your site.</p></div>
             <button class="compact-button" type="button" :disabled="busy === 'preview' || previewHost.status === 'ready' || previewHost.status === 'starting'" @click="startPreviewHost">{{ previewHost.status === 'starting' ? 'Starting…' : previewHost.status === 'ready' ? 'Preview host ready' : 'Start preview host' }}</button>

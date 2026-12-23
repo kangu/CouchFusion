@@ -4,13 +4,13 @@ import { branchError, projectNameError } from '../../utils/configuration'
 import ProvisionDialog from './ProvisionDialog.vue'
 
 export interface LayerFormValue { name: string; branch: string }
-const props = defineProps<{ open: boolean; busy?: boolean; error?: string; defaultBranch?: string | undefined }>()
+const props = defineProps<{ open: boolean; busy?: boolean; expired?: boolean; error?: string; defaultBranch?: string | undefined }>()
 const emit = defineEmits<{ close: []; submit: [value: LayerFormValue] }>()
 const review = ref(false)
 const form = reactive<LayerFormValue>({ name: '', branch: props.defaultBranch || 'main' })
 
 function submit() {
-  if (props.busy || branchError(form.branch) || projectNameError(form.name)) return
+  if (props.expired || props.busy || branchError(form.branch) || projectNameError(form.name)) return
   if (!review.value) review.value = true
   else emit('submit', { ...form })
 }
@@ -19,8 +19,12 @@ function submit() {
 <template>
   <ProvisionDialog v-if="open" title="Create a layer" :busy="busy" :error="error" @close="emit('close')">
     <p class="eyebrow">Shared Nuxt layer</p>
-    <h2>{{ review ? 'Review layer' : 'Create a layer' }}</h2>
-    <form @submit.prevent="submit">
+    <h2>{{ expired ? 'Layer draft' : review ? 'Review layer' : 'Create a layer' }}</h2>
+    <dl v-if="expired" class="review-list">
+      <div><dt>Name</dt><dd>{{ form.name }}</dd></div>
+      <div><dt>Branch</dt><dd>{{ form.branch }}</dd></div>
+    </dl>
+    <form v-else @submit.prevent="submit">
       <template v-if="!review">
         <label>Layer name<input v-model="form.name" required autocapitalize="off"
           :aria-invalid="Boolean(form.name && projectNameError(form.name))" aria-describedby="layer-name-error"></label>
