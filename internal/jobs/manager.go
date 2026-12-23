@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,16 +35,18 @@ const (
 )
 
 type Event struct {
-	ID    uint64    `json:"id"`
-	Time  time.Time `json:"time"`
-	Level string    `json:"level"`
-	Code  string    `json:"code"`
-	Text  string    `json:"text"`
+	ID     uint64    `json:"id"`
+	Time   time.Time `json:"time"`
+	Level  string    `json:"level,omitempty"`
+	Stream string    `json:"stream,omitempty"`
+	Code   string    `json:"code"`
+	Text   string    `json:"text"`
 }
 
 type SafeError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string          `json:"code"`
+	Message string          `json:"message"`
+	Fields  json.RawMessage `json:"fields,omitempty"`
 }
 
 type Snapshot struct {
@@ -52,10 +56,12 @@ type Snapshot struct {
 	SiteID      string     `json:"siteId,omitempty"`
 	Status      Status     `json:"status"`
 	CreatedAt   time.Time  `json:"createdAt"`
-	StartedAt   time.Time  `json:"startedAt,omitempty"`
-	CompletedAt time.Time  `json:"completedAt,omitempty"`
+	StartedAt   time.Time  `json:"startedAt,omitzero"`
+	CompletedAt time.Time  `json:"completedAt,omitzero"`
 	Events      []Event    `json:"events"`
 	Error       *SafeError `json:"error,omitempty"`
+	// Each managed operation owns its result schema, including saved AI proposals.
+	Result json.RawMessage `json:"result,omitempty"`
 }
 
 type Reporter interface {
@@ -477,9 +483,11 @@ func (m *Manager) pruneCompletedLocked() {
 
 func cloneSnapshot(snapshot Snapshot) Snapshot {
 	copy := snapshot
+	copy.Result = slices.Clone(snapshot.Result)
 	copy.Events = append([]Event{}, snapshot.Events...)
 	if snapshot.Error != nil {
 		errorCopy := *snapshot.Error
+		errorCopy.Fields = slices.Clone(snapshot.Error.Fields)
 		copy.Error = &errorCopy
 	}
 	return copy
