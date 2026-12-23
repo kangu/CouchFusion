@@ -38,13 +38,13 @@ couchfusion ui --port 4400
 couchfusion ui --config ~/.couchfusion/config.yaml
 ```
 
-On first use, CouchFusion opens **Getting Started**, a six-milestone runway for preparing local tools, connecting a workspace, choosing a Content/Auth site, starting it, generating and previewing a component, and placing it in Content Builder. Choose **Initialize new** or **Register existing** with an exact absolute path. Registration remains entirely explicit: the UI never scans your disk, and forgetting a workspace only removes its registry entry.
+On first use, **Getting Started** opens the system settings editor. Choose a default project folder, review the workspace, site and layer starters, and select the modules to offer by default. Keep the built-in choices with **Continue with these settings** or select **Review changes** and **Save and continue**. The editor shows the destination file before writing.
 
-The runway is restart-safe. Provisioning jobs reconnect after a browser reload, while an active journey returns to **Run locally** after a CouchFusion server restart because managed dev processes stop with the server. **Pause** returns to the normal workbench without losing progress; use **Resume setup** in the sidebar to continue. A completed journey stays completed until **Start another journey** resets onboarding state.
+**Component coding is optional.** Leave it **Off** to preview an existing registered component. To generate one, select **Codex** or **Claude Code**, sign in with your subscription using the local tool and select **Check connection**. CouchFusion saves the tool name. You do not enter credentials in the browser. Generation uses the provider’s service and your account. Claude Code proposals show the full Vue file for approval.
 
-Onboarding sites require the Content and Auth modules plus `dev` and `registry:build` scripts. Component generation waits for the local Codex session and `couchfusion-control` database, but Codex does not block the earlier milestones. Preview startup is manual. Final placement is also manual: CouchFusion opens the site's `/builder/` route, and the developer explicitly confirms that the component was added, saved, and verified.
+After setup, check local dependencies and choose **Initialize new** or **Register existing** with an exact absolute path. Select a site with Content, Auth, `dev` and `registry:build`, start its development server, preview a component and confirm placement in Content Builder. The workbench never scans your disk for workspaces. Forgetting a workspace only removes its registry entry.
 
-The UI also provides workspace, site, layer, configuration, activity, and system-health views. When creating a site, enter exactly two lowercase letters for its database login prefix; the review shows the stored form with CouchFusion's trailing `-`. Site tasks run either as finite jobs or managed development processes. Closing a browser tab does not cancel a job, while stopping the UI server stops all UI-managed child processes.
+Choose **Pause setup** or **Pause** to go straight to the workbench, then **Resume setup** to continue. Review system defaults later in **Settings** and workspace overrides in **Configuration**. Provisioning jobs reconnect after a browser reload. Stopping the server stops managed processes, so you may need to start the site again. **Start another journey** resets onboarding progress and keeps your saved configuration and projects.
 
 The server accepts only loopback hosts, exchanges the launch token for an HTTP-only same-site session cookie, and rejects foreign origins. It is a local control plane, not a remotely deployable admin panel.
 
@@ -120,10 +120,13 @@ go build -o couchfusion .
 Add the binary to your PATH or run it directly via `./couchfusion` from the build directory.
 
 ### Configuration File
-The CLI reads configuration from `~/.couchfusion/config.yaml` by default. Override the path with `--config /path/to/config.yaml` on any command.
+The default global file is `~/.couchfusion/config.yaml`. Use `--config /path/to/config.yaml` to choose another file at launch. In the local web workbench, a workspace can override inherited values in `<workspace>/couchfusion.yaml`. The **Reset** action removes an override so the field follows its parent again. Clearing all default modules explicitly saves an empty list.
 
-Sample YAML:
+A global file can contain just the settings you change. This example shows the main sections.
 ```yaml
+inherits: embedded
+agent:
+  provider: "off"
 repos:
   init:
     url: git@github.com:your-org/layers-base.git
@@ -134,7 +137,7 @@ repos:
     url: https://github.com/your-org/nuxt-app-starter.git
     branch: stable
     protocol: https
-    authPrompt: true
+    authPrompt: false
   create_layer:
     url: git@github.com:your-org/nuxt-layer-starter.git
     branch: main
@@ -156,8 +159,9 @@ prompts:
     - auth
 ```
 
-Key notes:
-- `protocol` can be `ssh` or `https`. When `https` and `authPrompt: true`, the CLI requests username/password (or token) interactively for `git clone` and does **not** store credentials.
+- The editor adds `inherits: embedded` to new global files so terminal commands use the same inherited settings. Complete older files keep their own module catalogs.
+- `agent.provider` accepts `"off"`, `codex` and `claude`. Only the global file can select a coding tool. See [local sign-in and recovery](./docs/ui-server.md#connect-a-local-coding-tool).
+- `protocol` can be `ssh` or `https`. With `https` and `authPrompt: true` the legacy CLI prompts interactively. Browser jobs stop before cloning when a terminal prompt is requested. Use a configured Git credential helper or SSH agent, and keep passwords and tokens out of URLs.
 - Add additional modules under `modules` to match the layers in your ecosystem. If `extends` is omitted, it defaults to `@layers/<module>`.
 - Set `workspace.defaultRoot` if you routinely run the CLI outside the workspace root.
 - If no config file exists at `~/.couchfusion/config.yaml` and no `--config` path is provided, the CLI uses the embedded `internal/config/default_config.yaml` and prints a warning.

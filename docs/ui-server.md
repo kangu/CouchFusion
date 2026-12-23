@@ -2,22 +2,13 @@
 
 ## Prerequisites
 
-Component generation uses your locally installed and authenticated Codex session. Verify it before starting CouchFusion:
-
-```bash
-codex --version
-codex login
-```
-
-The login command is only needed when Codex reports that local authentication is missing. CouchFusion does not collect or display Codex credentials.
-
-From an installed release, run:
+Start the local workbench from an installed release. You can configure it before installing a coding tool or connecting CouchDB.
 
 ```bash
 couchfusion ui
 ```
 
-From this source checkout, use UI development mode for Vue and CSS HMR:
+For live Vue and CSS updates in a source checkout, use development mode.
 
 ```bash
 cd web
@@ -30,31 +21,70 @@ The equivalent installed command is `couchfusion ui --dev` when the checkout's `
 
 Register an existing workspace by its exact absolute path, or initialize a new one. CouchFusion never scans the disk for projects. Use `--no-open` to prevent automatic browser launch and `--port 4400` to request a fixed Go server port.
 
-## Complete the first-website runway
+## Configure the system
 
-Fresh installations open **Getting Started** automatically. The runway keeps six milestones visible and focuses one action at a time:
+On a fresh installation, **Getting Started** opens **Set up CouchFusion**. The first screen shows the global file path, project folder and optional coding tool. Use the section list or the **Section** menu on a small screen to edit the other defaults.
 
-1. Confirm Git, Bun, Node, and CouchDB. Codex is reported here but only blocks generation later.
+| Section | Effect |
+|---|---|
+| General | An absolute path prefills **Initialize new**. Leave `.` to pick a path at creation time. **Register existing** always asks for the exact path. |
+| Workspace, site and layer starters | Each has its own Git URL, branch, protocol and terminal prompt flag. Changing a branch affects future clones. Existing checkouts stay in place. |
+| Module catalog | A module ID identifies the layer folder. Description and extends are used in setup notes. Adding an entry does not install a layer. |
+| Default modules | New sites start with these choices. Deselect every item to start with none. Getting Started also selects Content and Auth. |
+
+Select **Continue with these settings** to use existing values without writing a configuration file. For edits, select **Review changes**. Check the target file and compare the old and new values. **Preview YAML changes** shows only the edits, with comments for removals. **Save and continue** writes settings before recording your progress. If you pause, saved settings remain available. Confirming that you want to discard a draft clears unsaved edits.
+
+### Change settings later
+
+- **Settings** edits global defaults in `~/.couchfusion/config.yaml` or the path chosen by `couchfusion ui --config <path>`. The browser cannot redirect writes to another file.
+- New global files include `inherits: embedded`. This keeps the original terminal commands aware of built-in settings even after you customize every starter. Existing complete CLI configurations keep their own catalogs.
+- Open a workspace and choose **Configuration** to edit `couchfusion.yaml` at its root. **Rename** changes the local registration only. It never moves the folder.
+- A field shows whether it came from built-in defaults, the global file or the workspace. **Reset** removes the local key so future changes to its parent apply. **Undo** cancels a draft edit. Saving `false` or an empty list keeps an explicit override.
+- Files are patched by key. Unrelated keys and comments are preserved where possible, though formatting can change. If the file or an inherited setting changes after loading, save stops. Your draft stays visible. Copy any values you need before **Reload configuration**, then reapply and review them. Ambiguous YAML merges or linked targets can require local cleanup.
+- Use credential-free Git URLs. An HTTPS starter with **Prompt in the terminal** enabled blocks browser creation before cloning. Browser jobs use Git without interactive prompts. Set up a credential helper or load your key into the SSH agent, and verify the host in your SSH known hosts file. SSH uses batch mode and strict host checks, so put any host-specific identity settings in your SSH configuration.
+
+### Connect a local coding tool
+
+The local Go workbench supports one coding tool at a time. New installations start with **Off**. Journeys that already selected a workspace before the settings step was introduced retain the previous Codex default unless you choose another option. A checked-in workspace file cannot enable or switch the tool.
+
+1. Install your preferred tool so the process launching CouchFusion can find the executable on `PATH`. Sign in under the same operating system account as CouchFusion. Use `codex login` with ChatGPT or `claude auth login` with your Claude subscription. See the [Codex app server guide](https://developers.openai.com/codex/app-server/) and [Claude Code command reference](https://code.claude.com/docs/en/cli-reference).
+2. Select **Codex** or **Claude Code** in **General**, then **Check connection**. This checks the executable and local sign-in without generating a component. An API-key-only session does not satisfy this check. CouchFusion does not ask for provider passwords, OAuth tokens or API keys. Only the tool name is saved in configuration.
+3. Review and save the selection. **System** also checks access to the CouchDB control database used by component conversations. A successful sign-in check cannot guarantee quota, network access or a successful generation.
+4. To disconnect, finish or interrupt any active generation, choose **Off**, review and save. This stops CouchFusion’s connection without signing you out of the CLI. Reconnect the same tool to resume its retained conversations.
+
+The CLI runs on this computer. Generating a component can send your prompt and code context to the selected provider and use your plan allowance. Avoid secrets in prompts and generated files. For Claude Code, use your own authorized account and follow [Anthropic’s usage guidance](https://code.claude.com/docs/en/legal-and-compliance).
+
+## Complete the first website
+
+After system setup, Getting Started follows six milestones.
+
+1. Confirm Git, Bun, Node and CouchDB. You can leave component coding off.
 2. Initialize a new workspace or register one exact existing path.
-3. Create or select a site with Content, Auth, `dev`, and `registry:build`. Onboarding locks Content and Auth on for new sites.
+3. Create or select a site with Content, Auth, `dev`, and `registry:build`. Onboarding locks Content and Auth on for new sites. Check the CouchDB login under the module choices.
 4. Run dependency installation when required, then explicitly start the managed dev server. Continue once it reports a loopback HTTP(S) URL.
-5. Generate a new component with the locally authenticated Codex session. Start the preview host manually, open the fullscreen desktop/mobile preview, then confirm it.
-6. Open `/builder/`, add the generated component to the homepage, save, verify the live preview, and explicitly confirm completion.
+5. Generate a new component or select **Preview an existing component** and **Use this component**. If the registry is empty and generation is unavailable, choose **Continue to site** to pause setup. Add a component and rebuild the registry when ready. To finish the preview step, select the component, start the preview host, open the fullscreen preview and confirm it.
+6. Open `/builder/`, add the component to the homepage, save, verify the live preview and explicitly confirm completion.
 
-Provisioning job state and selections survive browser reloads. Managed dev processes do not survive a CouchFusion server restart, so an active journey returns to **Run locally**. Select **Pause** to use the normal workbench and **Resume setup** in the sidebar to continue. Completion is permanent until **Start another journey** resets onboarding state only.
+Provisioning job state and selections survive browser reloads. Restarting CouchFusion stops managed dev processes, so an active journey can return to **Run locally**. **Pause** opens the normal workbench. **Resume setup** continues your journey. **Start another journey** resets onboarding progress and keeps the projects and settings you saved.
 
 CouchFusion cannot inspect the cross-origin Builder tab. Builder authentication uses the site's configured CouchDB account, and CouchFusion neither exposes those credentials nor marks placement complete automatically.
 
+### Configure Auth for a new site
+
+Auth uses the local CouchDB admin login from `COUCHDB_ADMIN_AUTH` or `~/.couchfusion/couchdb.env`. For a different login, choose **Enter credentials for this site** in the module step. This applies to one creation request. The browser clears both fields on submission and leaves your global settings unchanged. A successful setup writes `COUCHDB_ADMIN_AUTH` and `COUCHDB_COOKIE_SECRET` to the site's private `.env`. Keep this file out of Git.
+
+Before cloning, CouchFusion checks access to the cookie secret on `127.0.0.1:5984`. On a fresh instance with no secret it attempts one local session login and checks again. If that check fails, verify the database and admin login, then retry with the same site name. For a later failure, inspect the destination before retrying. CouchFusion refuses to replace a non-empty site directory.
+
 ## Generate a content component
 
-1. Open **System** and confirm **Codex generation** reports the binary, app server, local account, `couchfusion-control`, and component skill as ready.
-2. Open a workspace site and find **Create component with Codex** at the top of **Local content components**.
+1. Open **System** and check the selected tool and CouchDB connection.
+2. Open a workspace site and find **Create component with Codex** or **Create component with Claude Code** under **Local content components**.
 3. Describe the component's content, behavior, responsive layout, and visual tone, then select **Generate**.
-4. Answer clarification questions and review each proposed command or file change. **Approve for this generation** applies only to the current turn.
-5. Dependency-file changes and network access always require their own explicit **this generation only** consent before approval.
+4. With Codex, answer clarification questions and review proposed commands or file changes. **Approve for this generation** applies only to the current turn. Dependency changes and network requests have separate consent prompts.
+5. With Claude Code, review the complete proposed source and destination under `app/components/content/`. **Approve once** writes that Vue file. **Decline** leaves the site untouched. The CLI runs in a temporary directory with tools disabled. The workbench performs the write after approval, then runs the site's own registry build.
 6. Review **Already modified before generation** separately from **Changed by this conversation**. CouchFusion automatically rebuilds the component registry after a successful turn.
 7. If that rebuild fails, the generated files remain in place. Select **Retry rebuild** after correcting the reported problem.
-8. Use the follow-up field to continue the retained Codex thread. A follow-up does not inherit approval from the previous turn.
+8. Use the follow-up field to resume a Codex thread or send Claude Code a revision request with the previous approved component. Approvals expire after each turn. Claude Code proposals cannot replace an existing unrelated component or overwrite a detected manual edit. Keep your manual changes and start a new draft with a different name if needed.
 
 CouchFusion allows existing tracked and untracked changes and never reverts them automatically. Agent work is restricted to the registered site. The workflow does not stage, commit, branch, push, reset, clean, or otherwise change Git history. Review and commit all changes yourself.
 
@@ -73,12 +103,12 @@ Component generation never starts the preview host automatically. Start it manua
 
 ## Readiness and repair
 
-- **Missing:** `codex --version` must resolve from the environment that starts CouchFusion.
-- **Unauthenticated:** run `codex login` in a local terminal, then rerun System checks.
-- **Unsupported:** update the local Codex CLI to the version range reported by CouchFusion.
-- **Launch failed:** run `codex app-server --help`. If the launcher exists but its packaged native process cannot start, repair or reinstall that local Codex installation.
-- **Control database unavailable:** restore CouchDB administrative access and rerun checks.
+- If a tool is missing, verify `codex --version` or `claude --version` in the environment that starts CouchFusion. Restart the launcher if you changed its `PATH`.
+- If sign-in is missing, sign in through the local tool and select **Check again**. Choose **Off** to continue setup without an account.
+- This build accepts Codex CLI `0.144.x` and `0.180.x`. Claude Code must support safe mode, disabled tools and structured JSON output. The compatibility check looks for these options in `claude --help`.
+- If the app server cannot launch, check `codex app-server --help` and repair the local installation if necessary.
+- If the control database is unavailable, restore local CouchDB access and reload the site. An expired browser session requires a fresh launch link from `couchfusion ui`.
 
-Conversation associations and recovery summaries live in the dedicated `couchfusion-control` database. Prompts, transcripts, source contents, credentials, and raw approval identifiers are not stored there; the locally installed Codex session remains the transcript authority.
+The `couchfusion-control` database stores conversation metadata, including a title derived from the first line of your request, the provider, site binding, file paths, digests and recovery status. It does not store transcripts, proposed source, provider credentials or pending approvals. Codex manages its own threads. Claude Code runs without session persistence and uses the approved file on disk for follow-ups.
 
 After a CouchFusion or Codex app-server restart, an active turn is recovered as interrupted and pending approvals are discarded. Reopen the retained conversation and send a follow-up when ready. Nothing is replayed or approved automatically.
