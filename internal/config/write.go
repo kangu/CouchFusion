@@ -42,6 +42,13 @@ func WriteWorkspace(workspaceRoot, globalPath string, override Override) error {
 	if err != nil || !info.IsDir() {
 		return fmt.Errorf("%w: workspace root is unavailable", ErrInvalidConfig)
 	}
+	// Each launcher has its own writeMu. Keep other launchers out of the
+	// entire read, validation and rename cycle, including first creation.
+	unlock, err := lockWorkspace(root)
+	if err != nil {
+		return fmt.Errorf("lock workspace configuration: %w", err)
+	}
+	defer unlock()
 
 	path := filepath.Join(root, WorkspaceConfigName)
 	if info, err := os.Lstat(path); err == nil {
