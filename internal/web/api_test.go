@@ -329,6 +329,54 @@ func TestComponentPreviewHostRoutes(t *testing.T) {
 	}
 }
 
+func TestWebWorkspaceRootsMustBeAbsoluteOnLauncher(t *testing.T) {
+	application := newAPIApplicationStub()
+	server, cookie := newAuthenticatedAPIServer(t, application)
+	for _, root := range []string{"relative/path", " /unexpected", "/unexpected\n", `C:\Projects\Site`, `\\server\share\path`, "/unix/path"} {
+		if filepath.IsAbs(root) && root == strings.TrimSpace(root) {
+			continue
+		}
+		body, _ := json.Marshal(map[string]string{"root": root})
+		for _, action := range []string{"initialize", "register", "w1/relink"} {
+			response := authenticatedAPIRequest(server, cookie, http.MethodPost, "/api/v1/workspaces/"+action, string(body))
+			if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), `"root"`) {
+				t.Errorf("accepted %q for %s or no field error: %d", root, action, response.Code)
+			}
+		}
+	}
+	for _, action := range []string{"initialize", "register", "relink"} {
+		if application.calls[action] != 0 {
+			t.Errorf("%s reached application", action)
+		}
+	}
+}
+
+func TestCodingToolPreconditionSentToService(t *testing.T) {
+	application := newAPIApplicationStub()
+	server, cookie := newAuthenticatedAPIServer(t, application)
+	endpoint := "/api/v1/workspaces/w1/sites/shop/agent-conversations"
+	for _, test := range []struct {
+		body, expected string
+		status         int
+	}{
+		{`{"prompt":"Build a hero","expectedProvider":"claude"}`, "claude", http.StatusCreated},
+		{`{"prompt":"Build a hero","expectedProvider":"arbitrary"}`, "", http.StatusUnprocessableEntity},
+		{`{"prompt":"Build a hero"}`, "codex", http.StatusCreated},
+	} {
+		response := authenticatedAPIRequestWithHeaders(server, cookie, http.MethodPost, endpoint, test.body, map[string]string{"Idempotency-Key": "choice"})
+		if response.Code != test.status {
+			t.Errorf("status for %s: %d", test.body, response.Code)
+			continue
+		}
+		if test.expected != "" {
+			raw, _ := json.Marshal(application.agentPrompt)
+			if !strings.Contains(string(raw), test.expected) {
+				t.Errorf("missing provider precondition %s", test.expected)
+			}
+		}
+	}
+}
+
 func TestAgentConversationRoutesUseApplicationService(t *testing.T) {
 	application := newAPIApplicationStub()
 	server, cookie := newAuthenticatedAPIServer(t, application)

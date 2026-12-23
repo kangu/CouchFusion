@@ -82,6 +82,8 @@ export function createAgentConversationClient(options: AgentConversationClientOp
     workspaceId = ''
     siteId = ''
     lastSequence = 0
+    state.readiness.value = undefined
+    state.conversations.value = []
     state.conversation.value = undefined
     state.busy.value = false
     pendingIdempotencyKeys.clear()
@@ -90,8 +92,9 @@ export function createAgentConversationClient(options: AgentConversationClientOp
   async function create(prompt: string) {
     if (!workspaceId || !siteId) throw new Error('Open a site before creating a conversation.')
     return runMutation(async () => {
-      const action = `create:${workspaceId}:${siteId}:${prompt}`
-      const snapshot = await idempotentMutation(action, key => options.api.post<AgentConversation>(siteCollectionPath(), { prompt }, idempotencyOptions(key)))
+      const expectedProvider = state.readiness.value?.provider || 'codex'
+      const action = `create:${workspaceId}:${siteId}:${expectedProvider}:${prompt}`
+      const snapshot = await idempotentMutation(action, key => options.api.post<AgentConversation>(siteCollectionPath(), { prompt, expectedProvider }, idempotencyOptions(key)))
       activate(snapshot, generation)
       state.conversations.value = replaceConversation(state.conversations.value, snapshot)
       return snapshot
@@ -102,7 +105,8 @@ export function createAgentConversationClient(options: AgentConversationClientOp
     const current = requireConversation()
     return runMutation(async () => {
       const action = `turn:${current.id}:${prompt}`
-      const snapshot = await idempotentMutation(action, key => options.api.post<AgentConversation>(`${conversationPath(current.id)}/turns`, { prompt }, idempotencyOptions(key)))
+      const expectedProvider = current.provider || state.readiness.value?.provider || 'codex'
+      const snapshot = await idempotentMutation(action, key => options.api.post<AgentConversation>(`${conversationPath(current.id)}/turns`, { prompt, expectedProvider }, idempotencyOptions(key)))
       activate(snapshot, generation)
       state.conversations.value = replaceConversation(state.conversations.value, snapshot)
       return snapshot

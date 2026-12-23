@@ -17,6 +17,17 @@ function conversation(overrides: Partial<AgentConversation> = {}): AgentConversa
 }
 
 describe('component generator', () => {
+  it('retains the unsent prompt on a provider conflict', async () => {
+    const wrapper = mount(ComponentGenerator, { props: {
+      readiness: { ...ready, provider: 'claude' }, busy: false, error: '', conversations: [],
+    } })
+    await wrapper.get('textarea').setValue('Only send this to Claude Code')
+    await wrapper.get('form').trigger('submit')
+    await wrapper.setProps({ busy: true })
+    await wrapper.setProps({ busy: false, error: 'The coding tool changed. Reload this site.' })
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('Only send this to Claude Code')
+  })
+
   it('displays the local Claude proposal as source and offers one-file approval', async () => {
     const wrapper = mount(ComponentGenerator, { props: {
       readiness: { ...ready, provider: 'claude' }, busy: false, error: '', conversations: [],

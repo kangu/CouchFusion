@@ -68,6 +68,8 @@ func MapError(err error) error {
 		return &Error{Code: ErrorUnavailable, Message: "The requested operation is unavailable", cause: err}
 	case errors.Is(err, registry.ErrDuplicate), isJobConflict(err):
 		return &Error{Code: ErrorConflict, Message: "The requested operation conflicts with active state", cause: err}
+	case errors.Is(err, conversations.ErrProviderChanged):
+		return &Error{Code: ErrorConflict, Message: "The coding tool changed. Your prompt was not sent. Copy it and reload the site to check the selected tool.", cause: err}
 	case errors.Is(err, conversations.ErrConflict), errors.Is(err, conversations.ErrInteractionResolved), errors.Is(err, agentstore.ErrConflict), isMutationConflict(err):
 		return &Error{Code: ErrorConflict, Message: "The requested operation conflicts with active state", cause: err}
 	case errors.Is(err, registry.ErrNotFound), errors.Is(err, project.ErrNotFound), errors.Is(err, project.ErrComponentNotFound), errors.Is(err, jobs.ErrNotFound), errors.Is(err, processes.ErrNotFound), errors.Is(err, conversations.ErrNotFound), errors.Is(err, conversations.ErrInteractionNotFound), errors.Is(err, agentstore.ErrNotFound):
@@ -155,8 +157,9 @@ type Health struct {
 }
 
 type AgentPromptRequest struct {
-	Prompt         string
-	IdempotencyKey string
+	Prompt           string
+	ExpectedProvider string
+	IdempotencyKey   string
 }
 
 type AgentConversationCollection struct {

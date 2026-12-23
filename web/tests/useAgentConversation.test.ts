@@ -52,6 +52,22 @@ function collection(): AgentConversationCollection {
 }
 
 describe('agent conversation client', () => {
+  it('pins a new prompt and a follow-up to the coding tool shown in the composer', async () => {
+    const api = {
+      get: vi.fn().mockResolvedValue({ readiness: { ...readiness, provider: 'claude' }, conversations: [] }),
+      post: vi.fn().mockResolvedValue({ ...conversation(2), provider: 'claude' }),
+    }
+    const client = createAgentConversationClient({ api, createEventSource: url => new FakeEventSource(url) })
+    await client.open('w1', 'shop')
+    await client.create('A banner')
+    await client.followUp('Softer colors')
+    expect(api.post.mock.calls.map(call => call[1])).toEqual([
+      { prompt: 'A banner', expectedProvider: 'claude' }, { prompt: 'Softer colors', expectedProvider: 'claude' },
+    ])
+    client.close()
+    expect(client.readiness.value).toBeUndefined()
+  })
+
   it('loads the site and snapshot before opening the event stream', async () => {
     const sources: FakeEventSource[] = []
     const api = {

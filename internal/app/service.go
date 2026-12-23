@@ -274,9 +274,26 @@ func (s *Service) AgentConversation(ctx context.Context, conversationID string) 
 	return conversation, MapError(err)
 }
 
+func (s *Service) checkPromptProvider(ctx context.Context, expected string) error {
+	if expected == "" {
+		return nil
+	} // trusted in-process callers
+	settings, err := s.GlobalConfig(ctx)
+	if err != nil {
+		return err
+	}
+	if settings.Config.Agent.Provider != expected {
+		return MapError(conversations.ErrProviderChanged)
+	}
+	return nil
+}
+
 func (s *Service) CreateAgentConversation(ctx context.Context, workspaceID, siteID string, request AgentPromptRequest) (model.Conversation, error) {
 	s.providerMu.RLock()
 	defer s.providerMu.RUnlock()
+	if err := s.checkPromptProvider(ctx, request.ExpectedProvider); err != nil {
+		return model.Conversation{}, err
+	}
 	binding, err := s.agentSiteBinding(ctx, workspaceID, siteID)
 	if err != nil {
 		return model.Conversation{}, err
@@ -286,7 +303,7 @@ func (s *Service) CreateAgentConversation(ctx context.Context, workspaceID, site
 	}
 	conversation, err := s.dependencies.AgentConversations.Create(ctx, conversations.CreateRequest{
 		WorkspaceID: workspaceID, SiteID: siteID, AppsRoot: binding.appsRoot, SiteRoot: binding.siteRoot,
-		Prompt: request.Prompt, IdempotencyKey: request.IdempotencyKey,
+		Prompt: request.Prompt, IdempotencyKey: request.IdempotencyKey, ExpectedProvider: request.ExpectedProvider,
 	})
 	return conversation, MapError(err)
 }
@@ -294,8 +311,11 @@ func (s *Service) CreateAgentConversation(ctx context.Context, workspaceID, site
 func (s *Service) StartAgentTurn(ctx context.Context, conversationID string, request AgentPromptRequest) (model.Conversation, error) {
 	s.providerMu.RLock()
 	defer s.providerMu.RUnlock()
+	if err := s.checkPromptProvider(ctx, request.ExpectedProvider); err != nil {
+		return model.Conversation{}, err
+	}
 	conversation, err := s.dependencies.AgentConversations.StartTurn(ctx, conversationID, conversations.TurnRequest{
-		Prompt: request.Prompt, IdempotencyKey: request.IdempotencyKey,
+		Prompt: request.Prompt, IdempotencyKey: request.IdempotencyKey, ExpectedProvider: request.ExpectedProvider,
 	})
 	return conversation, MapError(err)
 }

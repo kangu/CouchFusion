@@ -32,10 +32,11 @@ const (
 )
 
 var (
-	ErrNotFound       = errors.New("agent conversation was not found")
-	ErrConflict       = errors.New("agent conversation has an active turn")
-	ErrBindingChanged = errors.New("agent conversation site binding changed")
-	ErrUnavailable    = errors.New("agent conversation service is unavailable")
+	ErrNotFound        = errors.New("agent conversation was not found")
+	ErrConflict        = errors.New("agent conversation has an active turn")
+	ErrBindingChanged  = errors.New("agent conversation site binding changed")
+	ErrProviderChanged = errors.New("component coding tool changed")
+	ErrUnavailable     = errors.New("agent conversation service is unavailable")
 )
 
 type RPCClient interface {
@@ -90,17 +91,19 @@ func (m *Manager) Readiness(ctx context.Context) model.AgentReadiness {
 }
 
 type CreateRequest struct {
-	WorkspaceID    string
-	SiteID         string
-	AppsRoot       string
-	SiteRoot       string
-	Prompt         string
-	IdempotencyKey string
+	ExpectedProvider string
+	WorkspaceID      string
+	SiteID           string
+	AppsRoot         string
+	SiteRoot         string
+	Prompt           string
+	IdempotencyKey   string
 }
 
 type TurnRequest struct {
-	Prompt         string
-	IdempotencyKey string
+	ExpectedProvider string
+	Prompt           string
+	IdempotencyKey   string
 }
 
 type RecoveryBinding struct {
@@ -203,6 +206,9 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (model.Conv
 		return model.Conversation{}, fmt.Errorf("%w: trusted site binding is incomplete", ErrBindingChanged)
 	}
 	provider := m.options.Provider()
+	if request.ExpectedProvider != "" && request.ExpectedProvider != provider {
+		return model.Conversation{}, ErrProviderChanged
+	}
 	if !m.supportsProvider(provider) || m.options.Repository == nil {
 		return model.Conversation{}, ErrUnavailable
 	}
@@ -325,6 +331,9 @@ func (m *Manager) StartTurn(ctx context.Context, conversationID string, request 
 	state.opMu.Lock()
 	defer state.opMu.Unlock()
 	current := state.snapshot()
+	if request.ExpectedProvider != "" && request.ExpectedProvider != current.Provider {
+		return model.Conversation{}, ErrProviderChanged
+	}
 	if !m.supportsProvider(current.Provider) || current.Provider != m.options.Provider() {
 		return model.Conversation{}, ErrUnavailable
 	}

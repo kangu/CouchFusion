@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { toolLabels } from '../../utils/configuration'
 import AgentChangedFiles from './AgentChangedFiles.vue'
 import AgentInteractionCard from './AgentInteractionCard.vue'
@@ -31,6 +31,15 @@ const emit = defineEmits<{
 
 const prompt = ref('')
 const followUpPrompt = ref('')
+// Keep the draft after a rejected request, including a provider change
+// in another tab. Clear only when a turn is actually accepted.
+watch(() => props.conversation?.id, (id) => {
+  if (id) prompt.value = ''
+  followUpPrompt.value = ''
+})
+watch(() => props.conversation?.activeTurn?.id, id => {
+  if (id) followUpPrompt.value = ''
+})
 const availableDecisions = computed<AgentApprovalDecision[]>(() => props.conversation?.pendingInteraction?.proposedSource
   ? ['approve_once', 'decline']
   : ['approve_once', 'approve_generation', 'decline', 'cancel'])
@@ -82,14 +91,12 @@ function submitCreate() {
   const value = prompt.value.trim()
   if (!value) return
   emit('create', value)
-  prompt.value = ''
 }
 
 function submitFollowUp() {
   const value = followUpPrompt.value.trim()
   if (!value) return
   emit('follow-up', value)
-  followUpPrompt.value = ''
 }
 
 function itemRole(item: AgentConversationItem) {

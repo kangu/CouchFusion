@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -50,6 +51,31 @@ func TestCodingToolChangeWaitsForOutstandingApprovals(t *testing.T) {
 	next, err := service.WriteGlobalConfig(t.Context(), config.Override{Revision: updated.Revision, Agent: &config.AgentOverride{Provider: &tool}})
 	if err != nil || next.Config.Agent.Provider != tool || next.Config.Workspace.DefaultRoot != root {
 		t.Fatalf("could not retry provider change: %v", err)
+	}
+}
+
+func TestStaleComposerStopsBeforeRecoveryOrDispatch(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "settings.yaml")
+	if err := os.WriteFile(path, []byte("agent: {provider: codex}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	site := filepath.Join(root, "apps", "shop")
+	if err := os.MkdirAll(site, 0755); err != nil {
+		t.Fatal(err)
+	}
+	agent := &agentFake{}
+	service := newServiceForTest(t, Dependencies{Configs: LocalConfigs{}, GlobalConfigPath: path, AgentConversations: agent,
+		Registry: &registryFake{entries: []registry.Entry{{ID: "w1", Root: root, Available: true}}},
+		Projects: &projectFake{site: project.Site{ID: "shop", Root: site}}})
+	var request AgentPromptRequest
+	if err := json.Unmarshal([]byte(`{"prompt":"Only for Claude","expectedProvider":"claude"}`), &request); err != nil {
+		t.Fatal(err)
+	}
+	_, createErr := service.CreateAgentConversation(t.Context(), "w1", "shop", request)
+	_, turnErr := service.StartAgentTurn(t.Context(), "c1", request)
+	if errorCode(createErr) != ErrorConflict || errorCode(turnErr) != ErrorConflict || agent.recoverCalls != 0 || agent.createRequest.Prompt != "" {
+		t.Fatalf("server dispatched before checking provider: %v, %v, recovery calls=%d", createErr, turnErr, agent.recoverCalls)
 	}
 }
 

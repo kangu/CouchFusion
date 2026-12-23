@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -176,12 +177,22 @@ func (h apiHandler) patchOnboarding(writer http.ResponseWriter, request *http.Re
 	writeData(writer, http.StatusOK, state)
 }
 
+// Defaults may be portable. An operation must name an absolute path on
+// the launcher's filesystem, independent of the browser's platform.
+func validWorkspaceRoot(writer http.ResponseWriter, root string) bool {
+	if filepath.IsAbs(root) && root == strings.TrimSpace(root) && strings.IndexFunc(root, unicode.IsControl) < 0 {
+		return true
+	}
+	writeApplicationError(writer, app.ValidationError("root", "Enter an absolute path on the computer running CouchFusion."))
+	return false
+}
+
 func (h apiHandler) registerWorkspace(writer http.ResponseWriter, request *http.Request) {
 	var input struct {
 		Root string `json:"root"`
 		Name string `json:"name"`
 	}
-	if !decodeRequest(writer, request, &input) {
+	if !decodeRequest(writer, request, &input) || !validWorkspaceRoot(writer, input.Root) {
 		return
 	}
 	entry, err := h.application.RegisterWorkspace(request.Context(), input.Root, input.Name)
@@ -209,7 +220,7 @@ func (h apiHandler) initializeWorkspace(writer http.ResponseWriter, request *htt
 		LayerBranch string `json:"layerBranch"`
 		Force       bool   `json:"force"`
 	}
-	if !decodeRequest(writer, request, &input) || rejectForcedProvisioning(writer, input.Force) {
+	if !decodeRequest(writer, request, &input) || rejectForcedProvisioning(writer, input.Force) || !validWorkspaceRoot(writer, input.Root) {
 		return
 	}
 	sessionID, _ := SessionID(request.Context())
@@ -273,7 +284,7 @@ func (h apiHandler) relinkWorkspace(writer http.ResponseWriter, request *http.Re
 	var input struct {
 		Root string `json:"root"`
 	}
-	if !decodeRequest(writer, request, &input) {
+	if !decodeRequest(writer, request, &input) || !validWorkspaceRoot(writer, input.Root) {
 		return
 	}
 	entry, err := h.application.RelinkWorkspace(request.Context(), workspaceID, input.Root)
@@ -835,9 +846,20 @@ func (h apiHandler) interruptAgentConversation(writer http.ResponseWriter, reque
 
 func decodeAgentPromptRequest(writer http.ResponseWriter, request *http.Request) (app.AgentPromptRequest, bool) {
 	var input struct {
-		Prompt string `json:"prompt"`
+		Prompt           string `json:"prompt"`
+		ExpectedProvider string `json:"expectedProvider"`
 	}
 	if !decodeRequest(writer, request, &input) {
+		return app.AgentPromptRequest{}, false
+	}
+	// Older workbenches only ever offered Codex. Missing the precondition
+	// cannot grant permission to route their prompts to another provider.
+	switch input.ExpectedProvider {
+	case "":
+		input.ExpectedProvider = model.ProviderCodex
+	case model.ProviderCodex, model.ProviderClaude:
+	default:
+		writeApplicationError(writer, app.ValidationError("expectedProvider", "Unknown coding tool"))
 		return app.AgentPromptRequest{}, false
 	}
 	input.Prompt = strings.TrimSpace(input.Prompt)
@@ -850,7 +872,7 @@ func decodeAgentPromptRequest(writer http.ResponseWriter, request *http.Request)
 		writeApplicationError(writer, app.ValidationError("idempotencyKey", "Idempotency-Key must contain between 1 and 128 characters"))
 		return app.AgentPromptRequest{}, false
 	}
-	return app.AgentPromptRequest{Prompt: input.Prompt, IdempotencyKey: key}, true
+	return app.AgentPromptRequest{Prompt: input.Prompt, IdempotencyKey: key, ExpectedProvider: input.ExpectedProvider}, true
 }
 
 func conversationRequestIDs(writer http.ResponseWriter, request *http.Request) (string, string, bool) {

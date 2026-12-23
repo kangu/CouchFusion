@@ -14,6 +14,17 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 )
 
+func TestProviderChangeAfterRecoveryCannotRedirectAPrompt(t *testing.T) {
+	manager, repo, client, _, _ := newTestManager(t, Options{})
+	req := testCreateRequest("w", "site")
+	if err := json.Unmarshal([]byte(`{"expectedProvider":"claude"}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Create(t.Context(), req); err == nil || client.called("thread/start") || repo.count() != 0 {
+		t.Fatal("sent a Claude request to Codex")
+	}
+}
+
 func TestCodexReconnectResumesBeforeFollowUp(t *testing.T) {
 	var generation uint64 = 1
 	manager, repo, client, events, _ := newTestManager(t, Options{RuntimeGeneration: func() uint64 { return generation }})
