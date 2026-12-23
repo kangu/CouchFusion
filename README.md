@@ -48,7 +48,7 @@ Choose **Pause setup** or **Pause** to go straight to the workbench, then **Resu
 
 The server accepts only loopback hosts, exchanges the launch token for an HTTP-only same-site session cookie, and rejects foreign origins. It is a local control plane, not a remotely deployable admin panel.
 
-See the concise [UI server guide](./docs/ui-server.md) for the component preview workflow and troubleshooting.
+Use the sidebar to switch workspaces and open a site. Press `/` or `Ctrl+K` (`⌘K` on macOS) to search by page, site or running port. The [UI server guide](./docs/ui-server.md#navigate-the-workbench) covers activity, component preview and troubleshooting.
 
 #### Develop the workbench UI with HMR
 

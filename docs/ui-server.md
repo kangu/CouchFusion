@@ -21,6 +21,20 @@ The equivalent installed command is `couchfusion ui --dev` when the checkout's `
 
 Register an existing workspace by its exact absolute path, or initialize a new one. CouchFusion never scans the disk for projects. Use `--no-open` to prevent automatic browser launch and `--port 4400` to request a fixed Go server port.
 
+## Navigate the workbench
+
+Select the workspace name under the illustration to switch workspaces. Choose **All workspaces** to register, initialize or manage one. The browser remembers the last workspace you opened and checks that it is still registered. Cancelling a switch with unsaved edits keeps both your draft and your selection.
+
+- Expand **Sites** to open a project, or choose **Sites** itself to filter by **Running** or **Idle**. These states refer to development servers managed by this launcher. A green dot can appear before the server reports a local port.
+- Press `/`, `Ctrl+K` or `⌘K` outside a text field to search pages and sites in the current workspace. Search also matches a running port. Use the arrow keys to move through results, Enter to open and Escape to dismiss.
+- Use the panel button to collapse the sidebar or open the mobile menu. The browser remembers the desktop layout, sidebar color scheme and activity range. The gear opens global **Settings**. **Configuration** applies to the selected workspace.
+
+The activity chart shows retained job and process events in the last 30 or 60 minutes. Hover over the chart or focus it and use the arrow keys to inspect an interval. Home and End jump to the earliest and latest intervals.
+
+The local launcher refreshes the selected workspace summary every ten seconds while the tab is visible. The summary contains counts and running site IDs with local ports. Log text, command arguments and full URLs stay out of it. History is limited by the launcher's event buffers and resets on restart. Without a selected workspace the chart uses events observed in this tab. Choose **Activity** to inspect the jobs and processes tracked in this tab, which can differ from the workspace summary.
+
+On the managed Rust server, **Activity** remains a navigation link. The local chart, running filters, setup wizard and configuration controls are hidden. **Services** appears when the server supports it.
+
 ## Configure the system
 
 On a fresh installation, **Getting Started** opens **Set up CouchFusion**. The first screen shows the global file path, project folder and optional coding tool. Use the section list or the **Section** menu on a small screen to edit the other defaults.
