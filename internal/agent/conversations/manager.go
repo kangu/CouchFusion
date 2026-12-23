@@ -202,12 +202,15 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (model.Conv
 		strings.TrimSpace(request.AppsRoot) == "" || strings.TrimSpace(request.SiteRoot) == "" {
 		return model.Conversation{}, fmt.Errorf("%w: trusted site binding is incomplete", ErrBindingChanged)
 	}
-	if existing, ok := m.idempotentConversation(request); ok {
-		return existing, nil
-	}
 	provider := m.options.Provider()
 	if !m.supportsProvider(provider) || m.options.Repository == nil {
 		return model.Conversation{}, ErrUnavailable
+	}
+	if existing, ok := m.idempotentConversation(request); ok {
+		if existing.Provider != provider {
+			return model.Conversation{}, ErrUnavailable
+		}
+		return existing, nil
 	}
 	conversationID := m.options.ID()
 	if strings.TrimSpace(conversationID) == "" {
@@ -274,6 +277,7 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (model.Conv
 		err := m.startDraft(ctx, state, request.Prompt)
 		state.opMu.Unlock()
 		if err != nil {
+			m.releaseStateLease(state)
 			return model.Conversation{}, err
 		}
 		releaseOnError = false
@@ -318,14 +322,14 @@ func (m *Manager) StartTurn(ctx context.Context, conversationID string, request 
 	if !ok {
 		return model.Conversation{}, ErrNotFound
 	}
-	if existing, ok := m.idempotentTurn(conversationID, request.IdempotencyKey); ok {
-		return existing, nil
-	}
 	state.opMu.Lock()
 	defer state.opMu.Unlock()
 	current := state.snapshot()
 	if !m.supportsProvider(current.Provider) || current.Provider != m.options.Provider() {
 		return model.Conversation{}, ErrUnavailable
+	}
+	if existing, ok := m.idempotentTurn(conversationID, request.IdempotencyKey); ok {
+		return existing, nil
 	}
 	if current.ReadOnly || !current.BindingValid {
 		return model.Conversation{}, ErrBindingChanged
@@ -354,8 +358,15 @@ func (m *Manager) StartTurn(ctx context.Context, conversationID string, request 
 		return model.Conversation{}, err
 	}
 	state.mu.RLock()
-	threadID, siteRoot := state.codexThreadID, state.siteRoot
+	threadID, siteRoot, generation := state.codexThreadID, state.siteRoot, state.runtimeGeneration
 	state.mu.RUnlock()
+	if generation != m.runtimeGeneration() {
+		var resumed protocol.ThreadResponse
+		if err := client.Call(ctx, "thread/resume", resumeParams(threadID, siteRoot), &resumed); err != nil {
+			release()
+			return model.Conversation{}, ErrUnavailable
+		}
+	}
 	var response protocol.TurnStartResponse
 	if err := client.Call(ctx, "turn/start", turnStartParams(threadID, siteRoot, input), &response); err != nil {
 		release()
@@ -484,6 +495,14 @@ func (m *Manager) Subscribe(ctx context.Context, conversationID string, after ui
 	return channel, nil
 }
 
+func resumeParams(threadID, siteRoot string) protocol.ThreadResumeParams {
+	return protocol.ThreadResumeParams{
+		ThreadID: threadID, CWD: siteRoot,
+		ApprovalPolicy: "on-request", ApprovalsReviewer: "user", Sandbox: "workspace-write",
+		RuntimeWorkspaceRoots: []string{siteRoot},
+	}
+}
+
 func (m *Manager) Recover(ctx context.Context, bindings []RecoveryBinding) error {
 	m.recoveryMu.Lock()
 	defer m.recoveryMu.Unlock()
@@ -532,16 +551,13 @@ func (m *Manager) Recover(ctx context.Context, bindings []RecoveryBinding) error
 				return err
 			}
 			var response protocol.ThreadResponse
-			resume := protocol.ThreadResumeParams{
-				ThreadID: document.CodexThreadID, CWD: binding.SiteRoot,
-				ApprovalPolicy: "on-request", ApprovalsReviewer: "user", Sandbox: "workspace-write",
-				RuntimeWorkspaceRoots: []string{binding.SiteRoot},
-			}
+			resume := resumeParams(document.CodexThreadID, binding.SiteRoot)
 			if err := client.Call(ctx, "thread/resume", resume, &response); err != nil {
 				state.conversation.ReadOnly = true
 				m.addState(state)
 				continue
 			}
+			state.runtimeGeneration = m.runtimeGeneration()
 			for _, turn := range response.Thread.Turns {
 				for _, raw := range turn.Items {
 					if item, ok := normalizeItem(raw, turn.ID); ok {
@@ -558,15 +574,31 @@ func (m *Manager) Recover(ctx context.Context, bindings []RecoveryBinding) error
 	return nil
 }
 
-func (m *Manager) Shutdown(ctx context.Context) error {
-	m.cancel()
+func (m *Manager) allStates() []*conversationState {
 	m.mu.RLock()
+	defer m.mu.RUnlock()
 	states := make([]*conversationState, 0, len(m.states))
 	for _, state := range m.states {
 		states = append(states, state)
 	}
-	m.mu.RUnlock()
-	for _, state := range states {
+	return states
+}
+
+func (m *Manager) Busy() bool {
+	for _, state := range m.allStates() {
+		state.mu.RLock()
+		busy := state.release != nil
+		state.mu.RUnlock()
+		if busy {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) Shutdown(ctx context.Context) error {
+	m.cancel()
+	for _, state := range m.allStates() {
 		m.releaseStateLease(state)
 	}
 	done := make(chan struct{})

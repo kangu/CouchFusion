@@ -92,13 +92,17 @@ func (s *Supervisor) CheckSubscription(ctx context.Context) model.AgentReadiness
 }
 
 func (s *Supervisor) EnsureReady(ctx context.Context) (model.AgentReadiness, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ensureReadyLocked(ctx)
+}
+
+func (s *Supervisor) ensureReadyLocked(ctx context.Context) (model.AgentReadiness, error) {
 	if err := ctx.Err(); err != nil {
 		return model.AgentReadiness{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.shutting {
-		return s.readiness, ErrUnavailable
+		return model.AgentReadiness{Status: model.AgentDisabled}, ErrUnavailable
 	}
 	if s.client != nil {
 		select {
@@ -153,14 +157,31 @@ func (s *Supervisor) Generation() uint64 {
 	return s.generation
 }
 
+// Disconnect closes this launcher's idle app-server, without signing out of
+// Codex or closing the event channels used by future connections.
+func (s *Supervisor) Disconnect() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = s.stop(ctx, false)
+}
+
 func (s *Supervisor) Shutdown(ctx context.Context) error {
+	return s.stop(ctx, true)
+}
+
+func (s *Supervisor) stop(ctx context.Context, shutdown bool) error {
 	s.mu.Lock()
 	if s.shutting {
 		s.mu.Unlock()
 		return nil
 	}
-	s.shutting = true
-	s.rootCancel()
+	s.shutting = shutdown
+	if shutdown {
+		s.rootCancel()
+	} else {
+		s.generation++ // also invalidate pending automatic restarts
+		s.readiness = model.AgentReadiness{}
+	}
 	client := s.client
 	command := s.command
 	processDone := s.processDone
@@ -176,6 +197,7 @@ func (s *Supervisor) Shutdown(ctx context.Context) error {
 	}
 	select {
 	case <-ctx.Done():
+		_ = command.Process.Kill()
 		return ctx.Err()
 	case <-processDone:
 		return nil
@@ -291,7 +313,11 @@ func (s *Supervisor) handleExit(generation uint64, client *protocol.Client) {
 	case <-s.rootCtx.Done():
 		return
 	case <-timer.C:
-		_, _ = s.EnsureReady(s.rootCtx)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if generation == s.generation && s.client == nil && !s.shutting {
+			_, _ = s.ensureReadyLocked(s.rootCtx)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ import (
 type Service struct {
 	dependencies Dependencies
 	onboardingMu sync.Mutex
+	providerMu   sync.RWMutex
 }
 
 func NewService(dependencies Dependencies) (*Service, error) {
@@ -179,8 +181,21 @@ func (s *Service) GlobalConfig(context.Context) (config.Effective, error) {
 }
 
 func (s *Service) WriteGlobalConfig(ctx context.Context, override config.Override) (config.Effective, error) {
+	changingTool := override.Agent != nil || slices.Contains(override.Reset, "agent.provider")
+	if changingTool {
+		// Avoid hiding a pending approval (and its workspace lease) on a
+		// tool switch. New turns must also wait for the checked write.
+		s.providerMu.Lock()
+		defer s.providerMu.Unlock()
+		if s.dependencies.AgentConversations.Busy() {
+			return config.Effective{}, ValidationError("agent.provider", "Finish or interrupt the active component generation before changing coding tools, then save again.")
+		}
+	}
 	if err := s.dependencies.Configs.WriteGlobalOverride(s.dependencies.GlobalConfigPath, override); err != nil {
 		return config.Effective{}, MapError(err)
+	}
+	if changingTool && s.dependencies.DisconnectCodingTool != nil {
+		s.dependencies.DisconnectCodingTool()
 	}
 	return s.GlobalConfig(ctx)
 }
@@ -216,11 +231,15 @@ func (s *Service) Health(ctx context.Context, workspaceID string) (Health, error
 		root = entry.Root
 	}
 	health, err := s.dependencies.Health.Check(ctx, root)
+	s.providerMu.RLock()
+	defer s.providerMu.RUnlock()
 	health.Agent = s.dependencies.AgentConversations.Readiness(ctx)
 	return health, MapError(err)
 }
 
 func (s *Service) AgentConversationList(ctx context.Context, workspaceID, siteID string) (AgentConversationCollection, error) {
+	s.providerMu.RLock()
+	defer s.providerMu.RUnlock()
 	binding, err := s.agentSiteBinding(ctx, workspaceID, siteID)
 	if err != nil {
 		return AgentConversationCollection{}, err
@@ -257,6 +276,8 @@ func (s *Service) AgentConversation(ctx context.Context, conversationID string) 
 }
 
 func (s *Service) CreateAgentConversation(ctx context.Context, workspaceID, siteID string, request AgentPromptRequest) (model.Conversation, error) {
+	s.providerMu.RLock()
+	defer s.providerMu.RUnlock()
 	binding, err := s.agentSiteBinding(ctx, workspaceID, siteID)
 	if err != nil {
 		return model.Conversation{}, err
@@ -272,6 +293,8 @@ func (s *Service) CreateAgentConversation(ctx context.Context, workspaceID, site
 }
 
 func (s *Service) StartAgentTurn(ctx context.Context, conversationID string, request AgentPromptRequest) (model.Conversation, error) {
+	s.providerMu.RLock()
+	defer s.providerMu.RUnlock()
 	conversation, err := s.dependencies.AgentConversations.StartTurn(ctx, conversationID, conversations.TurnRequest{
 		Prompt: request.Prompt, IdempotencyKey: request.IdempotencyKey,
 	})
@@ -822,6 +845,8 @@ func generatedComponentID(changes []model.ChangedFile) string {
 }
 
 type unavailableAgentConversations struct{}
+
+func (unavailableAgentConversations) Busy() bool { return false }
 
 func (unavailableAgentConversations) Readiness(context.Context) model.AgentReadiness {
 	return model.AgentReadiness{Status: model.AgentMissing, Problem: "Codex component generation is unavailable"}

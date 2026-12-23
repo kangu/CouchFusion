@@ -258,6 +258,7 @@ type ComponentPreviewHosts interface {
 
 type AgentConversationService interface {
 	Readiness(context.Context) model.AgentReadiness
+	Busy() bool
 	ListSite(context.Context, string, string) ([]model.Conversation, error)
 	Get(context.Context, string) (model.Conversation, error)
 	Create(context.Context, conversations.CreateRequest) (model.Conversation, error)
@@ -272,21 +273,22 @@ type AgentConversationService interface {
 }
 
 type Dependencies struct {
-	Registry           Registry
-	Configs            ConfigService
-	Projects           ProjectService
-	Tasks              TaskCatalog
-	Components         ContentComponentService
-	Files              FileOpener
-	Provisioner        Provisioner
-	Health             HealthChecker
-	Installer          DependencyInstaller
-	Commands           CommandRunner
-	Jobs               JobManager
-	Processes          ProcessManager
-	PreviewHosts       ComponentPreviewHosts
-	AgentConversations AgentConversationService
-	CheckCodingTool    func(context.Context, string) model.AgentReadiness
-	Onboarding         OnboardingStore
-	GlobalConfigPath   string
+	Registry             Registry
+	Configs              ConfigService
+	Projects             ProjectService
+	Tasks                TaskCatalog
+	Components           ContentComponentService
+	Files                FileOpener
+	Provisioner          Provisioner
+	Health               HealthChecker
+	Installer            DependencyInstaller
+	Commands             CommandRunner
+	Jobs                 JobManager
+	Processes            ProcessManager
+	PreviewHosts         ComponentPreviewHosts
+	AgentConversations   AgentConversationService
+	CheckCodingTool      func(context.Context, string) model.AgentReadiness
+	DisconnectCodingTool func()
+	Onboarding           OnboardingStore
+	GlobalConfigPath     string
 }

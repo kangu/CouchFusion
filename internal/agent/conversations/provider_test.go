@@ -14,6 +14,22 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 )
 
+func TestCodexReconnectResumesBeforeFollowUp(t *testing.T) {
+	var generation uint64 = 1
+	manager, repo, client, events, _ := newTestManager(t, Options{RuntimeGeneration: func() uint64 { return generation }})
+	first := createTestConversation(t, manager, "w", "site")
+	thread := repo.document(first.ID).CodexThreadID
+	completeTurn(events, thread, first.ActiveTurn.ID, "completed")
+	waitForStatus(t, manager, first.ID, model.ConversationReady)
+	generation++
+	if _, err := manager.StartTurn(t.Context(), first.ID, TurnRequest{Prompt: "Revise after reconnect"}); err != nil {
+		t.Fatal(err)
+	}
+	if !client.called("thread/resume") || client.lastTurnThread() != thread {
+		t.Fatal("sent a follow-up to a disconnected thread")
+	}
+}
+
 func TestClaudeDraftUsesConversationReviewAndRegistry(t *testing.T) {
 	site := t.TempDir()
 	provider := "claude"
@@ -44,6 +60,9 @@ func TestClaudeDraftUsesConversationReviewAndRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	waiting := waitForStatus(t, manager, created.ID, model.ConversationWaiting)
+	if !manager.Busy() {
+		t.Fatal("provider can change with a pending approval")
+	}
 	interaction := waiting.PendingInteraction
 	if waiting.Provider != "claude" || interaction == nil || interaction.Action != model.ApprovalFileChange || !strings.Contains(interaction.ProposedSource, "Reviewable result") {
 		t.Fatalf("missing proposal: %#v", waiting)
@@ -77,10 +96,16 @@ func TestClaudeDraftUsesConversationReviewAndRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForStatus(t, manager, created.ID, model.ConversationReady)
+	if manager.Busy() {
+		t.Fatal("declining the proposal left the coding tool busy")
+	}
 	if hook.calls != 1 {
 		t.Fatal("decline ran registry")
 	}
 	provider = "codex"
+	if _, err := manager.Create(t.Context(), request); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("replayed a request across providers: %v", err)
+	}
 	listed, err := manager.ListSite(t.Context(), request.WorkspaceID, request.SiteID)
 	if err != nil || len(listed) != 0 {
 		t.Fatalf("Claude conversation offered to Codex: %#v, %v", listed, err)
@@ -92,6 +117,9 @@ func TestClaudeDraftUsesConversationReviewAndRegistry(t *testing.T) {
 		t.Fatal("sent Claude context to Codex")
 	}
 	provider = "off"
+	if _, err := manager.Create(t.Context(), request); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("replayed a request after disconnect: %v", err)
+	}
 	request.IdempotencyKey = "other"
 	if _, err := manager.Create(t.Context(), request); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("disabled provider created a thread: %v", err)

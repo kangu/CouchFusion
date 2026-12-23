@@ -162,7 +162,8 @@ func newUIService(configPath string) (*app.Service, error) {
 	if err != nil {
 		return app.NewService(dependencies)
 	}
-	supervisor := appserver.NewSupervisor(appserver.Options{SkillRoot: skill.Root, Version: version})
+	options := appserver.Options{SkillRoot: skill.Root, Version: version}
+	supervisor := appserver.NewSupervisor(options)
 	journey, _ := onboardingStore.Load(context.Background())
 	settings := app.LocalConfigs{LegacyCodex: journey.WorkspaceID != "" && journey.SettingsReviewedAt == nil}
 	dependencies.Configs = settings
@@ -189,7 +190,17 @@ func newUIService(configPath string) (*app.Service, error) {
 			return model.AgentReadiness{Provider: model.ProviderOff, Status: model.AgentDisabled}
 		}
 	}
-	dependencies.CheckCodingTool = check
+	dependencies.CheckCodingTool = func(ctx context.Context, tool string) model.AgentReadiness {
+		if tool != model.ProviderCodex {
+			return check(ctx, tool)
+		}
+		// Unsaved checks must never leave a new app-server running. A
+		// separate probe also keeps an active conversation undisturbed.
+		probe := appserver.NewSupervisor(options)
+		defer probe.Shutdown(ctx)
+		return probe.CheckSubscription(ctx)
+	}
+	dependencies.DisconnectCodingTool = supervisor.Disconnect
 	repository := agentstore.NewCouchDBRepository(agentstore.CouchDBOptions{
 		Credentials: credentials, CredentialFallbacks: credentialFallbacks,
 	})

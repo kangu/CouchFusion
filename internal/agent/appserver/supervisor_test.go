@@ -64,6 +64,32 @@ func TestSupervisorVerifiesInstalledCodexSubscription(t *testing.T) {
 	}
 }
 
+func TestSupervisorDisconnectStopsOnlyTheCurrentConnection(t *testing.T) {
+	binary := buildFakeServer(t)
+	supervisor := NewSupervisor(Options{
+		Command:        func(ctx context.Context) *exec.Cmd { return exec.CommandContext(ctx, binary) },
+		VersionCommand: func(ctx context.Context) *exec.Cmd { return exec.CommandContext(ctx, binary, "--version") },
+	})
+	t.Cleanup(func() { _ = supervisor.Shutdown(context.Background()) })
+	if !supervisor.CheckSubscription(t.Context()).Available {
+		t.Fatal("could not connect")
+	}
+	first := supervisor.Generation()
+	supervisor.mu.Lock()
+	done := supervisor.processDone
+	supervisor.mu.Unlock()
+	supervisor.Disconnect()
+	supervisor.Disconnect()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Codex was still running after disconnect")
+	}
+	if !supervisor.CheckSubscription(t.Context()).Available || supervisor.Generation() <= first {
+		t.Fatal("reconnecting did not start a fresh Codex instance")
+	}
+}
+
 func TestSupervisorRejectsUnsupportedMinorVersion(t *testing.T) {
 	binary := buildFakeServer(t)
 	supervisor := NewSupervisor(Options{

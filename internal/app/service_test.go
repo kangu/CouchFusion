@@ -22,6 +22,36 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/registry"
 )
 
+func TestCodingToolChangeWaitsForOutstandingApprovals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	agent := &agentFake{busy: true}
+	service := newServiceForTest(t, Dependencies{AgentConversations: agent, Configs: LocalConfigs{}, GlobalConfigPath: path})
+	initial, err := service.GlobalConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, tool := "/projects", "claude"
+	updated, err := service.WriteGlobalConfig(t.Context(), config.Override{Revision: initial.Revision, Workspace: &config.WorkspaceOverride{DefaultRoot: &root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range []config.Override{
+		{Revision: updated.Revision, Agent: &config.AgentOverride{Provider: &tool}},
+		{Revision: updated.Revision, Reset: []string{"agent.provider"}},
+	} {
+		_, err := service.WriteGlobalConfig(t.Context(), edit)
+		var failure *Error
+		if !errors.As(err, &failure) || failure.Fields["agent.provider"] == "" {
+			t.Fatalf("provider change while busy: %v", err)
+		}
+	}
+	agent.busy = false
+	next, err := service.WriteGlobalConfig(t.Context(), config.Override{Revision: updated.Revision, Agent: &config.AgentOverride{Provider: &tool}})
+	if err != nil || next.Config.Agent.Provider != tool || next.Config.Workspace.DefaultRoot != root {
+		t.Fatalf("could not retry provider change: %v", err)
+	}
+}
+
 func TestAgentCreateResolvesTrustedSiteBinding(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	siteRoot := filepath.Join(workspaceRoot, "apps", "shop")
@@ -799,6 +829,7 @@ func (f *taskFake) Resolve(_ project.Site, id string) (project.Command, error) {
 }
 
 type agentFake struct {
+	busy          bool
 	readiness     model.AgentReadiness
 	conversations []model.Conversation
 	createRequest conversations.CreateRequest
@@ -809,6 +840,7 @@ type agentFake struct {
 }
 
 func (f *agentFake) Readiness(context.Context) model.AgentReadiness { return f.readiness }
+func (f *agentFake) Busy() bool                                     { return f.busy }
 func (f *agentFake) ListSite(context.Context, string, string) ([]model.Conversation, error) {
 	return append([]model.Conversation{}, f.conversations...), nil
 }
