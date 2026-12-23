@@ -52,6 +52,22 @@ function collection(): AgentConversationCollection {
 }
 
 describe('agent conversation client', () => {
+  it('only uses a site login after consent and reloads the same site without transferring credentials', async () => {
+    const api = {
+      get: vi.fn().mockResolvedValueOnce({ readiness: { status: 'launch_failed', canUseSiteLogin: true, available: false }, conversations: [] })
+        .mockResolvedValueOnce(collection()),
+      post: vi.fn().mockResolvedValue(undefined),
+    }
+    const client = createAgentConversationClient({ api, createEventSource: url => new FakeEventSource(url) })
+    await client.open('w1', 'shop')
+    expect(api.post).not.toHaveBeenCalled()
+    await client.connectDatabase()
+    expect(api.post).toHaveBeenCalledWith('/workspaces/w1/sites/shop/agent-conversations/local-database', { useSiteLogin: true })
+    expect(client.readiness.value?.available).toBe(true)
+    await client.connectDatabase()
+    expect(api.post).toHaveBeenCalledTimes(1)
+  })
+
   it('pins a new prompt and a follow-up to the coding tool shown in the composer', async () => {
     const api = {
       get: vi.fn().mockResolvedValue({ readiness: { ...readiness, provider: 'claude' }, conversations: [] }),

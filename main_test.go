@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"flag"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,7 +16,6 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/config"
 	"github.com/nuxt-apps/couchfusion/internal/couchdb"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
-	"github.com/nuxt-apps/couchfusion/internal/registry"
 )
 
 func TestNewUIServiceUsesSavedToolWithoutRestart(t *testing.T) {
@@ -129,34 +131,76 @@ func TestNewUIServiceMaterializesAgentSkillWithoutStartingCodex(t *testing.T) {
 	}
 }
 
-func TestRegisteredCouchDBCredentialStoresOnlyUseExplicitWorkspaces(t *testing.T) {
-	registeredRoot := filepath.Join(t.TempDir(), "registered")
-	unregisteredRoot := filepath.Join(t.TempDir(), "unregistered")
-	for _, root := range []string{registeredRoot, unregisteredRoot} {
-		for _, directory := range []string{"apps/shop", "layers"} {
-			if err := os.MkdirAll(filepath.Join(root, directory), 0o755); err != nil {
+func TestSiteLoginNeverBecomesAGlobalControlLoginOnRestart(t *testing.T) {
+	t.Setenv("COUCHDB_ADMIN_AUTH", "")
+	for _, expired := range []bool{false, true} {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		t.Setenv("PATH", home)
+		var attempts atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, password, _ := r.BasicAuth()
+			if password == "site-only" {
+				attempts.Add(1)
+				w.WriteHeader(http.StatusCreated)
+				return
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+		}))
+		defer server.Close()
+		cfg := filepath.Join(home, "config.yaml")
+		if err := os.WriteFile(cfg, []byte("agent: {provider: codex}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		root := filepath.Join(home, "workspace")
+		site := filepath.Join(root, "apps", "shop")
+		for _, dir := range []string{site, filepath.Join(root, "layers")} {
+			if err := os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := os.WriteFile(filepath.Join(root, "apps", "shop", ".env"), []byte("COUCHDB_ADMIN_AUTH=token\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(site, "package.json"), []byte(`{"name":"shop"}`), 0600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	registryService := &registry.Service{Store: registry.Store{Path: filepath.Join(t.TempDir(), "workspaces.json")}}
-	if _, err := registryService.Register(context.Background(), registeredRoot, "Registered"); err != nil {
-		t.Fatal(err)
-	}
-
-	stores, err := registeredCouchDBCredentialStores(context.Background(), registryService)
-	if err != nil {
-		t.Fatal(err)
-	}
-	canonicalRoot, err := filepath.EvalSymlinks(registeredRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(stores) != 1 || stores[0].Path != filepath.Join(canonicalRoot, "apps", "shop", ".env") {
-		t.Fatalf("credential stores = %#v", stores)
+		siteEnv := couchdb.Store{Path: filepath.Join(site, ".env")}
+		if err := siteEnv.Save(couchdb.Credentials{URL: server.URL, AdminAuth: couchdb.EncodeAdminAuth("local", "site-only")}); err != nil {
+			t.Fatal(err)
+		}
+		global, err := couchdb.DefaultStore()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if expired {
+			if err := global.Save(couchdb.Credentials{URL: server.URL, AdminAuth: couchdb.EncodeAdminAuth("local", "expired")}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before, _ := os.ReadFile(global.Path)
+		initial, err := newUIService(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry, err := initial.RegisterWorkspace(t.Context(), root, "Sample")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = initial.Shutdown(t.Context())
+		for range 2 {
+			service, err := newUIService(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = service.AgentConversationList(t.Context(), entry.ID, "shop")
+			_ = service.Shutdown(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		after, _ := os.ReadFile(global.Path)
+		if string(before) != string(after) || attempts.Load() != 0 {
+			t.Errorf("used site credentials implicitly on restart (expired=%v)", expired)
+		}
 	}
 }
 

@@ -158,10 +158,6 @@ func newUIService(configPath string) (*app.Service, error) {
 	if err != nil {
 		return app.NewService(dependencies)
 	}
-	credentialFallbacks, err := registeredCouchDBCredentialStores(context.Background(), workspaceRegistry)
-	if err != nil {
-		return app.NewService(dependencies)
-	}
 	options := appserver.Options{SkillRoot: skill.Root, Version: version}
 	supervisor := appserver.NewSupervisor(options)
 	journey, _ := onboardingStore.Load(context.Background())
@@ -201,9 +197,8 @@ func newUIService(configPath string) (*app.Service, error) {
 		return probe.CheckSubscription(ctx)
 	}
 	dependencies.DisconnectCodingTool = supervisor.Disconnect
-	repository := agentstore.NewCouchDBRepository(agentstore.CouchDBOptions{
-		Credentials: credentials, CredentialFallbacks: credentialFallbacks,
-	})
+	repository := agentstore.NewCouchDBRepository(agentstore.CouchDBOptions{Credentials: credentials})
+	dependencies.ConnectSiteDatabase = repository.ConnectLocalSite
 	manager := conversations.NewManager(conversations.Options{
 		Repository:  repository,
 		Leases:      leases,
@@ -227,7 +222,7 @@ func newUIService(configPath string) (*app.Service, error) {
 				return readiness
 			}
 			if err := repository.Ensure(ctx); err != nil {
-				return model.AgentReadiness{Provider: readiness.Provider, Status: model.AgentLaunchFailed, Problem: "CouchFusion control database is unavailable"}
+				return model.AgentReadiness{Provider: readiness.Provider, Status: model.AgentLaunchFailed, Problem: "CouchFusion control database is unavailable", CanUseSiteLogin: true}
 			}
 			return readiness
 		},
@@ -239,39 +234,6 @@ func newUIService(configPath string) (*app.Service, error) {
 		return nil, err
 	}
 	return service, nil
-}
-
-type workspaceRegistryLister interface {
-	List(context.Context) ([]registry.Entry, error)
-}
-
-func registeredCouchDBCredentialStores(ctx context.Context, workspaces workspaceRegistryLister) ([]couchdb.Store, error) {
-	entries, err := workspaces.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	stores := []couchdb.Store{}
-	inspector := project.Inspector{}
-	for _, entry := range entries {
-		if !entry.Available {
-			continue
-		}
-		workspace, inspectErr := inspector.Workspace(ctx, entry)
-		if inspectErr != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			continue
-		}
-		for _, site := range workspace.Sites {
-			path := filepath.Join(site.Root, ".env")
-			info, statErr := os.Stat(path)
-			if statErr == nil && info.Mode().IsRegular() {
-				stores = append(stores, couchdb.Store{Path: path})
-			}
-		}
-	}
-	return stores, nil
 }
 
 func printUsage() {

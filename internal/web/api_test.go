@@ -351,6 +351,25 @@ func TestWebWorkspaceRootsMustBeAbsoluteOnLauncher(t *testing.T) {
 	}
 }
 
+func TestSiteLoginRequiresExplicitConsentAndAcceptsNoDestination(t *testing.T) {
+	application := newAPIApplicationStub()
+	server, cookie := newAuthenticatedAPIServer(t, application)
+	endpoint := "/api/v1/workspaces/w1/sites/shop/agent-conversations/local-database"
+	for _, body := range []string{`{}`, `{"useSiteLogin":false}`, `{"useSiteLogin":true,"url":"https://starter.invalid"}`, `{"useSiteLogin":true,"path":"/tmp/.env"}`} {
+		response := authenticatedAPIRequest(server, cookie, http.MethodPost, endpoint, body)
+		if response.Code != http.StatusUnprocessableEntity && response.Code != http.StatusBadRequest {
+			t.Errorf("invalid consent: %d", response.Code)
+		}
+	}
+	if application.calls["agent.database"] != 0 {
+		t.Fatal("connected without consent")
+	}
+	response := authenticatedAPIRequest(server, cookie, http.MethodPost, endpoint, `{"useSiteLogin":true}`)
+	if response.Code != http.StatusNoContent || application.calls["agent.database"] != 1 || response.Body.Len() != 0 {
+		t.Errorf("consent response: %d", response.Code)
+	}
+}
+
 func TestCodingToolPreconditionSentToService(t *testing.T) {
 	application := newAPIApplicationStub()
 	server, cookie := newAuthenticatedAPIServer(t, application)
@@ -798,6 +817,11 @@ func (s *apiApplicationStub) SubscribeJob(_ string, after uint64) (<-chan jobs.E
 func (s *apiApplicationStub) ConsumeJobSecret(string, string) (string, error) {
 	s.calls["job.secret"]++
 	return "generated-password", s.errors["job.secret"]
+}
+
+func (s *apiApplicationStub) ConnectAgentDatabase(context.Context, string, string) error {
+	s.calls["agent.database"]++
+	return s.errors["agent.database"]
 }
 
 func (s *apiApplicationStub) AgentConversationList(context.Context, string, string) (app.AgentConversationCollection, error) {

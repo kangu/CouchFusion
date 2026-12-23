@@ -340,6 +340,9 @@ func (f *fixtureApplication) ConsumeJobSecret(string, string) (string, error) {
 	return "", jobs.ErrSecretUnavailable
 }
 
+func (f *fixtureApplication) ConnectAgentDatabase(context.Context, string, string) error {
+	return conversations.ErrUnavailable
+}
 func (f *fixtureApplication) AgentConversationList(ctx context.Context, _, _ string) (app.AgentConversationCollection, error) {
 	if os.Getenv("COUCHFUSION_ONBOARDING_E2E") == "1" {
 		settings, err := f.GlobalConfig(ctx)

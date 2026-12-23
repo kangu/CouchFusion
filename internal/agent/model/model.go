@@ -21,12 +21,13 @@ const (
 )
 
 type AgentReadiness struct {
-	Provider    string               `json:"provider,omitempty"`
-	Status      AgentReadinessStatus `json:"status"`
-	Available   bool                 `json:"available"`
-	Version     string               `json:"version,omitempty"`
-	AccountType string               `json:"accountType,omitempty"`
-	Problem     string               `json:"problem,omitempty"`
+	CanUseSiteLogin bool                 `json:"canUseSiteLogin,omitempty"`
+	Provider        string               `json:"provider,omitempty"`
+	Status          AgentReadinessStatus `json:"status"`
+	Available       bool                 `json:"available"`
+	Version         string               `json:"version,omitempty"`
+	AccountType     string               `json:"accountType,omitempty"`
+	Problem         string               `json:"problem,omitempty"`
 }
 
 type ChangeKind string

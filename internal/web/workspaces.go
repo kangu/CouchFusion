@@ -62,6 +62,7 @@ type Application interface {
 	SubscribeJob(string, uint64) (<-chan jobs.Event, func(), error)
 	ConsumeJobSecret(string, string) (string, error)
 	AgentConversationList(context.Context, string, string) (app.AgentConversationCollection, error)
+	ConnectAgentDatabase(context.Context, string, string) error
 	AgentConversation(context.Context, string) (model.Conversation, error)
 	CreateAgentConversation(context.Context, string, string, app.AgentPromptRequest) (model.Conversation, error)
 	StartAgentTurn(context.Context, string, app.AgentPromptRequest) (model.Conversation, error)
@@ -129,6 +130,7 @@ func newAPIHandler(application Application) http.Handler {
 	mux.HandleFunc("GET /api/v1/processes/{processId}/events", handler.processEvents)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/sites/{siteId}/agent-conversations", handler.listAgentConversations)
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/sites/{siteId}/agent-conversations", handler.createAgentConversation)
+	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/sites/{siteId}/agent-conversations/local-database", handler.connectAgentDatabase)
 	mux.HandleFunc("GET /api/v1/agent-conversations/{conversationId}", handler.getAgentConversation)
 	mux.HandleFunc("POST /api/v1/agent-conversations/{conversationId}/turns", handler.startAgentTurn)
 	mux.HandleFunc("POST /api/v1/agent-conversations/{conversationId}/approvals/{requestId}", handler.resolveAgentApproval)
@@ -692,6 +694,28 @@ func (h apiHandler) restartProcess(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	writeData(writer, http.StatusAccepted, process)
+}
+
+func (h apiHandler) connectAgentDatabase(writer http.ResponseWriter, request *http.Request) {
+	workspaceID, siteID, ok := workspaceSiteIDs(writer, request)
+	if !ok {
+		return
+	}
+	var consent struct {
+		UseSiteLogin bool `json:"useSiteLogin"`
+	}
+	if !decodeRequest(writer, request, &consent) {
+		return
+	}
+	if !consent.UseSiteLogin {
+		writeApplicationError(writer, app.ValidationError("useSiteLogin", "Confirm the use of this site's local login"))
+		return
+	}
+	if err := h.application.ConnectAgentDatabase(request.Context(), workspaceID, siteID); err != nil {
+		writeApplicationError(writer, err)
+		return
+	}
+	writer.WriteHeader(http.StatusNoContent)
 }
 
 func (h apiHandler) listAgentConversations(writer http.ResponseWriter, request *http.Request) {

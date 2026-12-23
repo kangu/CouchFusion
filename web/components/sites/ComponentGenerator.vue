@@ -20,6 +20,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'connect-database': []
   create: [prompt: string]
   open: [conversationId: string]
   'follow-up': [prompt: string]
@@ -72,6 +73,7 @@ const activityState = computed(() => {
 })
 const unavailableGuidance = computed(() => {
   if (props.readiness.available) return ''
+  if (props.readiness.canUseSiteLogin) return ''
   if (props.readiness.problem?.toLowerCase().includes('control')) {
     return 'The CouchFusion control database is unavailable. Check CouchDB, then reload this site.'
   }
@@ -132,6 +134,15 @@ function statusLabel(status: string) {
 
     <p v-if="error" class="notice notice--error" role="alert">{{ error }}</p>
     <p v-if="unavailableGuidance" class="notice notice--error" role="alert">{{ unavailableGuidance }}</p>
+    <div v-if="!readiness.available && readiness.canUseSiteLogin" class="agent-composer">
+      <strong>Connect the local conversation database</strong>
+      <p>The stored login could not connect. You can use this site’s <code>.env</code> login for all component conversations at <code>127.0.0.1:5984</code> until you close CouchFusion. Your saved login stays unchanged.</p>
+      <div>
+        <button type="button" class="compact-button" :disabled="busy" data-test="connect-database" @click="emit('connect-database')">
+          {{ busy ? 'Connecting…' : 'Use site login for this session' }}
+        </button>
+      </div>
+    </div>
     <p v-if="disconnected">Coding is off. <a href="/settings">Connect a local coding tool in Settings</a> to generate new components.</p>
 
     <form v-if="readiness.available && !conversation" class="agent-composer" @submit.prevent="submitCreate">

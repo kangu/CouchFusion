@@ -216,6 +216,7 @@ export type AgentReadinessStatus =
 
 export interface AgentReadiness {
 	provider?: CodingProvider
+	canUseSiteLogin?: boolean
 	status: AgentReadinessStatus
 	available: boolean
 	version?: string

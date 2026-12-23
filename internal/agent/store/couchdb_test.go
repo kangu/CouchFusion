@@ -43,37 +43,75 @@ func TestCouchDBRepositoryEnsuresDedicatedAuthenticatedDatabase(t *testing.T) {
 	}
 }
 
-func TestCouchDBRepositoryRecoversSiteCredentialsAndPersistsPrimaryStore(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		username, password, ok := request.BasicAuth()
-		if !ok || username != "admin" || password != "site-secret" {
-			t.Fatalf("basic auth = %q/%q, %v", username, password, ok)
+func TestNoControlRedirect(t *testing.T) {
+	var followed bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect" {
+			followed = true
+			w.WriteHeader(http.StatusCreated)
+			return
 		}
-		writer.WriteHeader(http.StatusCreated)
+		http.Redirect(w, r, "/redirect", http.StatusTemporaryRedirect)
 	}))
 	defer server.Close()
+	repo := newRepositoryForTest(t, server.URL, server.Client())
+	if repo.Ensure(t.Context()) == nil || followed {
+		t.Fatal("followed a CouchDB redirect with administrative credentials")
+	}
+}
 
-	directory := t.TempDir()
-	primary := basecouchdb.Store{Path: filepath.Join(directory, "global", "couchdb.env")}
-	site := basecouchdb.Store{Path: filepath.Join(directory, "workspace", "apps", "shop", ".env")}
-	if err := site.Save(basecouchdb.Credentials{
-		URL: server.URL, AdminUser: "admin", AdminAuth: basecouchdb.EncodeAdminAuth("admin", "site-secret"),
-	}); err != nil {
+type localTransport func(*http.Request) (*http.Response, error)
+
+func (f localTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestExplicitSiteLoginPinsDestinationAndStaysInMemory(t *testing.T) {
+	t.Setenv("COUCHDB_ADMIN_AUTH", "")
+	primary := basecouchdb.Store{Path: filepath.Join(t.TempDir(), "couchdb.env")}
+	dir := t.TempDir()
+	site := basecouchdb.Store{Path: filepath.Join(dir, ".env")}
+	attempts := 0
+	client := &http.Client{Transport: localTransport(func(req *http.Request) (*http.Response, error) {
+		attempts++
+		user, pw, ok := req.BasicAuth()
+		if req.URL.String() != basecouchdb.DefaultURL+"/couchfusion-control" || !ok || user != "admin" || pw != "site-secret" {
+			t.Fatal("wrong address or credentials")
+		}
+		return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody}, nil
+	})}
+	options := CouchDBOptions{Credentials: primary, Client: client}
+	repo := NewCouchDBRepository(options)
+	login := basecouchdb.Credentials{URL: "https://starter.invalid", AdminAuth: basecouchdb.EncodeAdminAuth("admin", "site-secret")}
+	if err := site.Save(login); err != nil {
 		t.Fatal(err)
 	}
-
-	repository := NewCouchDBRepository(CouchDBOptions{
-		Credentials: primary, CredentialFallbacks: []basecouchdb.Store{site}, Client: server.Client(),
-	})
-	if err := repository.Ensure(context.Background()); err != nil {
+	if repo.ConnectLocalSite(t.Context(), dir) == nil || attempts != 0 {
+		t.Fatal("used a remote login")
+	}
+	login.URL = basecouchdb.DefaultURL
+	if err := site.Save(login); err != nil {
 		t.Fatal(err)
 	}
-	recovered, ok, err := primary.Load()
-	if err != nil || !ok {
-		t.Fatalf("primary.Load() = %#v, %v, %v", recovered, ok, err)
+	if err := repo.ConnectLocalSite(t.Context(), dir); err != nil {
+		t.Fatal(err)
 	}
-	if recovered.URL != server.URL || recovered.AdminAuth != basecouchdb.EncodeAdminAuth("admin", "site-secret") {
-		t.Fatalf("recovered credentials = %#v", recovered)
+	if err := repo.Ensure(t.Context()); err != nil || attempts != 1 {
+		t.Fatal("lost the explicit connection")
+	}
+	if err := repo.ConnectLocalSite(t.Context(), dir); !errors.Is(err, ErrConflict) {
+		t.Fatal("replaced a live connection")
+	}
+	if _, err := os.Stat(primary.Path); !os.IsNotExist(err) {
+		t.Fatal("site login promoted to global")
+	}
+	restarted := NewCouchDBRepository(options)
+	if restarted.Ensure(t.Context()) == nil || attempts != 1 {
+		t.Fatal("implicit connection after restart")
+	}
+	linked := t.TempDir()
+	if err := os.Symlink(site.Path, filepath.Join(linked, ".env")); err == nil {
+		if restarted.ConnectLocalSite(t.Context(), linked) == nil || attempts != 1 {
+			t.Fatal("followed a linked .env")
+		}
 	}
 }
 

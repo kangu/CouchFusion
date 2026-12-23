@@ -102,6 +102,7 @@ func configureAuthLayer(targetDir string, login AuthCredentials, secret string) 
 	authHeader := base64.StdEncoding.EncodeToString([]byte(login.Username + ":" + login.Password))
 	envPath := filepath.Join(targetDir, ".env")
 	values := map[string]string{
+		"COUCHDB_URL":           couchdb.DefaultURL,
 		"COUCHDB_ADMIN_AUTH":    authHeader,
 		"COUCHDB_COOKIE_SECRET": secret,
 	}
@@ -217,8 +218,14 @@ func ensureEnvEntries(path string, values map[string]string) error {
 			continue
 		}
 
-		key := keyVal[0]
+		key := strings.TrimSpace(keyVal[0])
+		if strings.HasPrefix(key, "export ") || strings.HasPrefix(key, "export\t") {
+			key = strings.TrimSpace(key[len("export"):])
+		}
 		if val, ok := values[key]; ok {
+			if updatedKeys[key] {
+				continue
+			}
 			result = append(result, fmt.Sprintf("%s=%s", key, val))
 			updatedKeys[key] = true
 		} else {

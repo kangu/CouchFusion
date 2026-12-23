@@ -291,6 +291,7 @@ type Dependencies struct {
 	PreviewHosts         ComponentPreviewHosts
 	AgentConversations   AgentConversationService
 	CheckCodingTool      func(context.Context, string) model.AgentReadiness
+	ConnectSiteDatabase  func(context.Context, string) error
 	DisconnectCodingTool func()
 	Onboarding           OnboardingStore
 	GlobalConfigPath     string

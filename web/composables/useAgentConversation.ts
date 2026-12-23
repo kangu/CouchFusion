@@ -101,6 +101,17 @@ export function createAgentConversationClient(options: AgentConversationClientOp
     })
   }
 
+  async function connectDatabase() {
+    if (!workspaceId || !siteId || !state.readiness.value?.canUseSiteLogin || state.busy.value) return
+    const currentGeneration = generation
+    try {
+      await runMutation(() => options.api.post<void>(`${siteCollectionPath()}/local-database`, { useSiteLogin: true }))
+      if (currentGeneration === generation) await open(workspaceId, siteId)
+    } catch {
+      // The mutation error stays visible next to the retry action.
+    }
+  }
+
   async function followUp(prompt: string) {
     const current = requireConversation()
     return runMutation(async () => {
@@ -237,6 +248,7 @@ export function createAgentConversationClient(options: AgentConversationClientOp
     error: readonly(state.error),
     open,
     close,
+    connectDatabase,
     create,
     followUp,
     answer,

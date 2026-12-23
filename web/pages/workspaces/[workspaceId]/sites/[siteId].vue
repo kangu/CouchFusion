@@ -454,6 +454,7 @@ function message(cause: unknown, fallback: string) {
               :busy="agentBusy"
               :error="agentError || ''"
               @create="createAgentConversation"
+              @connect-database="agent.connectDatabase"
               @open="openAgentConversation"
               @follow-up="followUp"
               @answer="answerAgentQuestion"

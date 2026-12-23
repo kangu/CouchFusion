@@ -121,6 +121,21 @@ func TestAuthReadinessBeforeClone(t *testing.T) {
 	}
 }
 
+func TestAuthSitePinsLocalLoginToLocalURL(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".env")
+	if err := os.WriteFile(path, []byte("KEEP=yes\nexport COUCHDB_URL = https://starter.invalid\nCOUCHDB_URL=https://other.invalid\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := configureAuthLayer(root, AuthCredentials{Username: "local", Password: "vm-only"}, "test-secret"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(data), ".invalid") || !strings.Contains(string(data), "COUCHDB_URL="+couchdb.DefaultURL) || !strings.Contains(string(data), "KEEP=yes") {
+		t.Error("left an untrusted destination for a local admin login")
+	}
+}
+
 func TestAuthUserFailureLeavesNoSiteAndAllowsRetry(t *testing.T) {
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })

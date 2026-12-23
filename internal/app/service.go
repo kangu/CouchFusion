@@ -236,6 +236,22 @@ func (s *Service) Health(ctx context.Context, workspaceID string) (Health, error
 	return health, MapError(err)
 }
 
+func (s *Service) ConnectAgentDatabase(ctx context.Context, workspaceID, siteID string) error {
+	s.providerMu.RLock()
+	defer s.providerMu.RUnlock()
+	binding, err := s.agentSiteBinding(ctx, workspaceID, siteID)
+	if err != nil {
+		return err
+	}
+	if s.dependencies.ConnectSiteDatabase == nil || !s.dependencies.AgentConversations.Readiness(ctx).CanUseSiteLogin {
+		return &Error{Code: ErrorConflict, Message: "Refresh the site to check the current coding tool and database connection."}
+	}
+	if err := s.dependencies.ConnectSiteDatabase(ctx, binding.siteRoot); err != nil {
+		return &Error{Code: ErrorUnavailable, Message: "Could not connect. Check the site's local CouchDB login and make sure CouchDB is running."}
+	}
+	return nil
+}
+
 func (s *Service) AgentConversationList(ctx context.Context, workspaceID, siteID string) (AgentConversationCollection, error) {
 	s.providerMu.RLock()
 	defer s.providerMu.RUnlock()
@@ -244,6 +260,11 @@ func (s *Service) AgentConversationList(ctx context.Context, workspaceID, siteID
 		return AgentConversationCollection{}, err
 	}
 	readiness := s.dependencies.AgentConversations.Readiness(ctx)
+	if readiness.CanUseSiteLogin {
+		info, err := os.Lstat(filepath.Join(binding.siteRoot, ".env"))
+		readiness.CanUseSiteLogin = err == nil && info.Mode().IsRegular() && s.dependencies.ConnectSiteDatabase != nil
+		return AgentConversationCollection{Readiness: readiness, Conversations: []model.Conversation{}}, nil
+	}
 	if readiness.Status == model.AgentDisabled {
 		return AgentConversationCollection{Readiness: readiness, Conversations: []model.Conversation{}}, nil
 	}

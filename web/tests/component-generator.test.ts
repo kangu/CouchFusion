@@ -17,6 +17,20 @@ function conversation(overrides: Partial<AgentConversation> = {}): AgentConversa
 }
 
 describe('component generator', () => {
+  it('lets the user opt in to a local control login only when it is needed', async () => {
+    const wrapper = mount(ComponentGenerator, { props: {
+      readiness: { status: 'launch_failed', provider: 'claude', available: false, problem: 'CouchFusion control database is unavailable', canUseSiteLogin: true },
+      busy: false, error: '', conversations: [],
+    } })
+    expect(wrapper.text()).toContain('127.0.0.1:5984')
+    expect(wrapper.text()).toContain('until you close CouchFusion')
+    expect(wrapper.emitted('connect-database')).toBeUndefined()
+    await wrapper.get('[data-test=connect-database]').trigger('click')
+    expect(wrapper.emitted('connect-database')).toEqual([[]])
+    await wrapper.setProps({ readiness: ready })
+    expect(wrapper.find('[data-test=connect-database]').exists()).toBe(false)
+  })
+
   it('retains the unsent prompt on a provider conflict', async () => {
     const wrapper = mount(ComponentGenerator, { props: {
       readiness: { ...ready, provider: 'claude' }, busy: false, error: '', conversations: [],

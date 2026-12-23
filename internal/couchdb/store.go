@@ -52,6 +52,38 @@ func (s Store) Load() (Credentials, bool, error) {
 	}
 	defer f.Close()
 
+	return readCredentials(f)
+}
+
+// LoadLocalSiteLogin is used only after explicit consent for the bound
+// site. Never follow a starter's .env link or use a site-defined address.
+func LoadLocalSiteLogin(siteRoot string) (string, error) {
+	root, err := os.OpenRoot(siteRoot)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	info, err := root.Lstat(".env")
+	if err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("no regular site environment file")
+	}
+	file, err := root.Open(".env")
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	current, err := file.Stat()
+	if err != nil || !os.SameFile(info, current) {
+		return "", errors.New("site environment changed")
+	}
+	login, ok, err := readCredentials(file)
+	if err != nil || !ok || login.URL != DefaultURL || login.AdminAuth == "" {
+		return "", errors.New("no local CouchDB login for this site")
+	}
+	return login.AdminAuth, nil
+}
+
+func readCredentials(f *os.File) (Credentials, bool, error) {
 	values := map[string]string{}
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
@@ -66,7 +98,7 @@ func (s Store) Load() (Credentials, bool, error) {
 		values[strings.TrimSpace(key)] = strings.TrimSpace(value)
 	}
 	if err := scanner.Err(); err != nil {
-		return Credentials{}, false, fmt.Errorf("failed to read %s: %w", s.Path, err)
+		return Credentials{}, false, fmt.Errorf("failed to read %s: %w", f.Name(), err)
 	}
 
 	creds := Credentials{
@@ -84,7 +116,7 @@ func (s Store) Load() (Credentials, bool, error) {
 	if raw := values["COUCHDB_ACCEPTED_AT"]; raw != "" {
 		acceptedAt, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
-			return Credentials{}, false, fmt.Errorf("invalid COUCHDB_ACCEPTED_AT in %s: %w", s.Path, err)
+			return Credentials{}, false, fmt.Errorf("invalid COUCHDB_ACCEPTED_AT in %s: %w", f.Name(), err)
 		}
 		creds.AcceptedAt = acceptedAt
 	}
