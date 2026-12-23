@@ -75,11 +75,6 @@ func (d Dependencies) withDefaults() Dependencies {
 	if d.Clone == nil {
 		d.Clone = gitutil.Clone
 	}
-	if d.ApplyLayerParameters == nil {
-		d.ApplyLayerParameters = func(ctx context.Context, targetDir string, modules []string) error {
-			return applyLayerParameters(ctx, targetDir, modules, false)
-		}
-	}
 	return d
 }
 
@@ -151,6 +146,18 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 	if err := prepareForClone(targetDir, request.Force); err != nil {
 		return err
 	}
+	if request.Auth != nil {
+		ctx = WithAuthCredentials(ctx, request.Auth.Username, request.Auth.Password)
+	}
+	apply := dependencies.ApplyLayerParameters
+	if apply == nil {
+		// Check credentials before cloning and reuse that result when writing
+		// the new site. Interactive CLI adapters supply their own callback.
+		apply, err = prepareLayerParameters(ctx, request.Modules, false)
+		if err != nil {
+			return err
+		}
+	}
 
 	repo := cfg.Repos["new"]
 	branch := repo.Branch
@@ -167,11 +174,10 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 	if err := updateLayerDependencies(targetDir, request.Modules); err != nil {
 		return err
 	}
-	if request.Auth != nil {
-		ctx = WithAuthCredentials(ctx, request.Auth.Username, request.Auth.Password)
-	}
-	if err := dependencies.ApplyLayerParameters(ctx, targetDir, request.Modules); err != nil {
-		return err
+	if apply != nil {
+		if err := apply(ctx, targetDir, request.Modules); err != nil {
+			return err
+		}
 	}
 	if err := updateNuxtExtends(targetDir, request.Modules); err != nil {
 		return err
@@ -290,7 +296,11 @@ func RunNew(ctx context.Context, cfg *config.Config, appName string, modules []s
 	return CreateSite(ctx, cfg, CreateSiteRequest{Root: root, Name: appName, Modules: modules, DBLoginPrefix: dbLoginPrefix, Branch: overrideBranch, Force: force}, Dependencies{
 		Clone: clone,
 		ApplyLayerParameters: func(ctx context.Context, targetDir string, modules []string) error {
-			return applyLayerParameters(ctx, targetDir, modules, true)
+			apply, err := prepareLayerParameters(ctx, modules, true)
+			if err != nil || apply == nil {
+				return err
+			}
+			return apply(ctx, targetDir, modules)
 		},
 	})
 }

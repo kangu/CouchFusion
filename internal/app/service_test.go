@@ -244,6 +244,34 @@ func TestProvisioningConflictsExplainHowToKeepExistingWork(t *testing.T) {
 	check(job, err, "Layer provisioning failed")
 }
 
+func TestWebAuthJobExplainsMissingCredentialsBeforeClone(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("COUCHDB_ADMIN_AUTH", "")
+	t.Setenv("PATH", home)
+	for _, name := range []string{"apps", "layers"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := newServiceForTest(t, Dependencies{
+		Registry:    &registryFake{entries: []registry.Entry{{ID: "w1", Root: root, Available: true}}},
+		Provisioner: workspaceProvisioner{}, Configs: LocalConfigs{},
+	})
+	job, err := service.CreateSite(t.Context(), "w1", CreateSiteRequest{Name: "studio", DBLoginPrefix: "ac", Modules: []string{"auth"}}, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := waitForJobStatus(t, service, job.ID, jobs.Failed)
+	if failed.Error == nil || !strings.Contains(failed.Error.Message, "CouchDB") || !strings.Contains(failed.Error.Message, "credentials") {
+		t.Fatalf("no recovery guidance: %+v", failed.Error)
+	}
+	if _, err := os.Stat(filepath.Join(root, "apps", "studio")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("partial site created")
+	}
+}
+
 func TestWebRejectsInteractiveGitPromptsBeforeProvisioning(t *testing.T) {
 	root := t.TempDir()
 	global := filepath.Join(root, "global.yaml")

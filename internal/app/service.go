@@ -752,6 +752,9 @@ func (s *Service) provisioningConfig(path, root, key, sessionID string) (config.
 }
 
 func provisioningError(err error, sessionID, failure, recovery string) error {
+	if sessionID != CLISessionID && (errors.Is(err, workspace.ErrCredentialsRequired) || errors.Is(err, workspace.ErrAuthUnavailable)) {
+		return &Error{Code: ErrorConfig, Message: "Auth needs local CouchDB admin credentials and a cookie secret. Check CouchDB or enter credentials for this site and try again. No site was cloned.", cause: err}
+	}
 	if sessionID != CLISessionID && errors.Is(err, workspace.ErrTargetNotEmpty) {
 		return &Error{Code: ErrorConflict, Message: recovery, cause: err}
 	}

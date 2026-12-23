@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,33 +21,37 @@ import (
 	"golang.org/x/term"
 )
 
-var ErrCredentialsRequired = errors.New("couchdb admin credentials are required")
+var (
+	ErrCredentialsRequired = errors.New("couchdb admin credentials are required")
+	ErrAuthUnavailable     = errors.New("could not verify local CouchDB access for Auth")
+)
 
-// applyLayerParameters executes post-clone configuration for selected modules.
-func applyLayerParameters(ctx context.Context, targetDir string, modules []string, allowPrompts bool) error {
-	seen := map[string]struct{}{}
-	for _, module := range modules {
-		if _, handled := seen[module]; handled {
-			continue
-		}
-		seen[module] = struct{}{}
-
-		switch module {
-		case "auth":
-			if err := configureAuthLayer(ctx, targetDir, allowPrompts); err != nil {
-				return fmt.Errorf("auth layer configuration failed: %w", err)
-			}
-		}
+func prepareLayerParameters(ctx context.Context, modules []string, allowPrompts bool) (ApplyLayerParametersFunc, error) {
+	if !slices.Contains(modules, "auth") {
+		return nil, nil
 	}
-	return nil
+	login, err := authLogin(ctx, allowPrompts)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := fetchCouchDBCookieSecret(ctx, login.Username, login.Password)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, targetDir string, _ []string) error {
+		return configureAuthLayer(ctx, targetDir, login, secret)
+	}, nil
 }
 
-func configureAuthLayer(ctx context.Context, targetDir string, allowPrompts bool) error {
+func authLogin(ctx context.Context, allowPrompts bool) (AuthCredentials, error) {
 	username := ""
 	password := ""
 	if creds, ok := credentialsFromContext(ctx); ok {
 		username = strings.TrimSpace(creds.Username)
-		password = strings.TrimSpace(creds.Password)
+		password = creds.Password
+		if !allowPrompts && (username == "" || strings.TrimSpace(password) == "" || strings.ContainsAny(username, ":\r\n")) {
+			return AuthCredentials{}, ErrCredentialsRequired
+		}
 	}
 
 	if username == "" || password == "" {
@@ -58,39 +64,37 @@ func configureAuthLayer(ctx context.Context, targetDir string, allowPrompts bool
 	var err error
 	if username == "" {
 		if !allowPrompts {
-			return ErrCredentialsRequired
+			return AuthCredentials{}, ErrCredentialsRequired
 		}
 		username, err = prompt("Enter CouchDB admin username: ")
 		if err != nil {
-			return err
+			return AuthCredentials{}, err
 		}
 		username = strings.TrimSpace(username)
 		if username == "" {
-			return errors.New("couchdb admin username cannot be empty")
+			return AuthCredentials{}, errors.New("couchdb admin username cannot be empty")
 		}
 	}
 
 	if password == "" {
 		if !allowPrompts {
-			return ErrCredentialsRequired
+			return AuthCredentials{}, ErrCredentialsRequired
 		}
 		password, err = promptSecret("Enter CouchDB admin password: ")
 		if err != nil {
-			return err
+			return AuthCredentials{}, err
 		}
 		password = strings.TrimSpace(password)
 		if password == "" {
-			return errors.New("couchdb admin password cannot be empty")
+			return AuthCredentials{}, errors.New("couchdb admin password cannot be empty")
 		}
 	}
 
-	authHeader := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
+	return AuthCredentials{Username: username, Password: password}, nil
+}
 
-	secret, err := fetchCouchDBCookieSecret(ctx, username, password)
-	if err != nil {
-		return err
-	}
-
+func configureAuthLayer(ctx context.Context, targetDir string, login AuthCredentials, secret string) error {
+	authHeader := base64.StdEncoding.EncodeToString([]byte(login.Username + ":" + login.Password))
 	envPath := filepath.Join(targetDir, ".env")
 	values := map[string]string{
 		"COUCHDB_ADMIN_AUTH":    authHeader,
@@ -101,7 +105,7 @@ func configureAuthLayer(ctx context.Context, targetDir string, allowPrompts bool
 		return err
 	}
 
-	if err := ensureCouchDBAdminUser(ctx, username, password); err != nil {
+	if err := ensureCouchDBAdminUser(ctx, login.Username, login.Password); err != nil {
 		return err
 	}
 
@@ -125,38 +129,71 @@ func storedCouchDBCredentials() (string, string, bool) {
 	return username, password, true
 }
 
-func fetchCouchDBCookieSecret(ctx context.Context, username, password string) (string, error) {
-	client := &http.Client{Timeout: 5 * time.Second}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, couchdb.DefaultURL+"/_node/_local/_config/chttpd_auth/secret", nil)
-	if err != nil {
-		return "", fmt.Errorf("failed to build couchdb config request: %w", err)
+func localAuthClient() *http.Client {
+	return &http.Client{
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	req.SetBasicAuth(username, password)
+}
 
-	resp, err := client.Do(req)
+func fetchCouchDBCookieSecret(ctx context.Context, username, password string) (string, error) {
+	client := localAuthClient()
+	read := func() (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, couchdb.DefaultURL+"/_node/_local/_config/chttpd_auth/secret", nil)
+		if err != nil {
+			return nil, err
+		}
+		req.SetBasicAuth(username, password)
+		return client.Do(req)
+	}
+	resp, err := read()
 	if err != nil {
-		return "", fmt.Errorf("failed to fetch couchdb cookie secret: %w", err)
+		return "", ErrAuthUnavailable
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		resp.Body.Close()
+		// A new standalone CouchDB can create this setting on its first
+		// successful cookie login. Never replace an existing secret.
+		body, err := json.Marshal(map[string]string{"name": username, "password": password})
+		if err != nil {
+			return "", ErrAuthUnavailable
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, couchdb.DefaultURL+"/_session", bytes.NewReader(body))
+		if err != nil {
+			return "", ErrAuthUnavailable
+		}
+		req.Header.Set("Content-Type", "application/json")
+		login, err := client.Do(req)
+		if err != nil {
+			return "", ErrAuthUnavailable
+		}
+		login.Body.Close()
+		if login.StatusCode != http.StatusOK {
+			return "", ErrAuthUnavailable
+		}
+		resp, err = read()
+		if err != nil {
+			return "", ErrAuthUnavailable
+		}
 	}
 	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("failed to read couchdb response body: %w", err)
+	if resp.StatusCode != http.StatusOK {
+		return "", ErrAuthUnavailable
 	}
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("couchdb returned status %s: %s", resp.Status, strings.TrimSpace(string(body)))
-	}
-
-	secret := strings.TrimSpace(string(body))
-	secret = strings.Trim(secret, "\"")
-	if secret == "" {
-		return "", errors.New("couchdb cookie secret response was empty")
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
+	var secret string
+	if err != nil || len(data) > 4096 || json.Unmarshal(data, &secret) != nil || strings.TrimSpace(secret) == "" || strings.ContainsAny(secret, "\x00\r\n") {
+		return "", ErrAuthUnavailable
 	}
 	return secret, nil
 }
 
 func ensureEnvEntries(path string, values map[string]string) error {
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return errors.New("site environment must be a regular file")
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	existing := []string{}
 	if data, err := os.ReadFile(path); err == nil {
 		existing = strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
@@ -200,11 +237,21 @@ func ensureEnvEntries(path string, values map[string]string) error {
 		content += "\n"
 	}
 
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		return fmt.Errorf("failed to write %s: %w", path, err)
+	// Replacing a private temporary file avoids following links, writing
+	// through hard links, or inheriting a starter's broad permissions.
+	temp, err := os.CreateTemp(filepath.Dir(path), ".env-*")
+	if err != nil {
+		return err
 	}
-
-	return nil
+	defer os.Remove(temp.Name())
+	if _, err := temp.WriteString(content); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), path)
 }
 
 func promptSecret(message string) (string, error) {
@@ -219,11 +266,11 @@ func promptSecret(message string) (string, error) {
 
 func ensureCouchDBAdminUser(ctx context.Context, username, password string) error {
 	userID := fmt.Sprintf("org.couchdb.user:%s", username)
-	url := fmt.Sprintf("%s/_users/%s", couchdb.DefaultURL, userID)
+	userURL := couchdb.DefaultURL + "/_users/" + url.PathEscape(userID)
 
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := localAuthClient()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, userURL, nil)
 	if err != nil {
 		return fmt.Errorf("failed to build user lookup request: %w", err)
 	}
@@ -237,13 +284,12 @@ func ensureCouchDBAdminUser(ctx context.Context, username, password string) erro
 
 	switch resp.StatusCode {
 	case http.StatusOK:
-		logging.Infof("CouchDB admin user '%s' already exists.", username)
+		logging.Infof("CouchDB admin user already exists.")
 		return nil
 	case http.StatusNotFound:
 		// proceed to creation
 	default:
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("unexpected response checking user '%s': %s %s", username, resp.Status, strings.TrimSpace(string(body)))
+		return fmt.Errorf("unexpected response checking CouchDB user: %d", resp.StatusCode)
 	}
 
 	payload := map[string]any{
@@ -259,7 +305,7 @@ func ensureCouchDBAdminUser(ctx context.Context, username, password string) erro
 		return fmt.Errorf("failed to marshal couchdb user payload: %w", err)
 	}
 
-	putReq, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(body))
+	putReq, err := http.NewRequestWithContext(ctx, http.MethodPut, userURL, bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("failed to build user creation request: %w", err)
 	}
@@ -272,15 +318,10 @@ func ensureCouchDBAdminUser(ctx context.Context, username, password string) erro
 	}
 	defer putResp.Body.Close()
 
-	respBody, err := io.ReadAll(putResp.Body)
-	if err != nil {
-		return fmt.Errorf("failed to read couchdb user creation response: %w", err)
-	}
-
 	if putResp.StatusCode < 200 || putResp.StatusCode >= 300 {
-		return fmt.Errorf("couchdb user creation failed (%s): %s", putResp.Status, strings.TrimSpace(string(respBody)))
+		return fmt.Errorf("couchdb user creation failed (%d)", putResp.StatusCode)
 	}
 
-	logging.Infof("Created CouchDB admin user '%s'.", username)
+	logging.Infof("Created CouchDB admin user.")
 	return nil
 }
