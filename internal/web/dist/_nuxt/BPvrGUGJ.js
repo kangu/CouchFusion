@@ -1,1 +1,0 @@
-import{Y as i,M as s,Z as c}from"./-2jxUyz8.js";import{u as n}from"./BoHIqe3V.js";import"./DlZCoj43.js";import"./CLjbkP47.js";const f=i(async o=>{let e,a;const r=String(o.params.workspaceId||"");if(!r)return s("/");const t=n();if(t.ready.value||([e,a]=c(()=>t.validate()),e=await e,a()),!t.select(r))return s("/")});export{f as default};
