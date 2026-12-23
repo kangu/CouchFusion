@@ -531,7 +531,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         <section v-else-if="currentStep === 3" class="runway-section">
           <div v-if="workspace?.sites.some(compatibleSite)" class="selection-list"><h3>Select a compatible site</h3><button v-for="item in workspace.sites.filter(compatibleSite)" :key="item.id" type="button" @click="selectSite(item)"><strong>{{ item.name }}</strong><span>Content + Auth · Select →</span></button></div>
           <div v-if="localConfig" class="embedded-form">
-            <SiteProvisionForm :busy="busy === 'site'" :required-modules="['content', 'auth']" :modules="Object.keys(localConfig.modules)"
+            <SiteProvisionForm :busy="busy === 'site' || Boolean(activeJob && !terminal(activeJob.status))" :required-modules="['content', 'auth']" :modules="Object.keys(localConfig.modules)"
               :default-modules="localConfig.prompts.defaultLayerSelection" :default-branch="localConfig.repos.new?.branch" @submit="submitSite" />
           </div>
           <p v-else-if="localSettings.error.value" role="alert">{{ localSettings.error.value }}

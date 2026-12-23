@@ -5,6 +5,52 @@ import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
 import LayerWizard from '../components/provision/LayerWizard.vue'
 
 describe('site provisioning wizard', () => {
+  it('uses a site login only for Auth and clears it after submission', async () => {
+    const wrapper = mount(SiteProvisionForm, { props: { modules: ['auth'], defaultModules: ['auth'] } })
+    const form = wrapper.get('form')
+    await wrapper.get('[name=name]').setValue('studio')
+    await wrapper.get('[name=dbLoginPrefix]').setValue('ac')
+    await form.trigger('submit')
+    expect(wrapper.find('[type=password]').exists()).toBe(false)
+    await wrapper.get('[data-test=site-login]').setValue(true)
+    await form.trigger('submit')
+    expect(wrapper.get('[type=submit]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[autocomplete=username]').setValue('test-admin')
+    await wrapper.get('[type=password]').setValue('sample-secret')
+    await form.trigger('submit')
+    expect(wrapper.text()).toContain('Review site')
+    expect(wrapper.html()).not.toContain('sample-secret')
+    expect(wrapper.html()).not.toContain('test-admin')
+    await form.trigger('submit')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ modules: ['auth'], username: 'test-admin', password: 'sample-secret' })
+    expect(wrapper.get<HTMLInputElement>('[type=password]').element.value).toBe('')
+    expect(wrapper.get<HTMLInputElement>('[autocomplete=username]').element.value).toBe('')
+    expect(wrapper.get('[type=submit]').attributes('disabled')).toBeDefined()
+    await wrapper.get('input[type=checkbox]').setValue(false)
+    expect(wrapper.find('[type=password]').exists()).toBe(false)
+    await form.trigger('submit')
+    await form.trigger('submit')
+    expect(wrapper.emitted('submit')?.[1]?.[0]).toEqual({ name: 'studio', dbLoginPrefix: 'ac', branch: 'main', modules: [] })
+  })
+
+  it('drops the draft login when Auth is removed or the stored login is restored', async () => {
+    const wrapper = mount(SiteProvisionForm, { props: { modules: ['auth'], defaultModules: ['auth'] } })
+    await wrapper.get('[name=name]').setValue('studio')
+    await wrapper.get('[name=dbLoginPrefix]').setValue('ac')
+    await wrapper.get('form').trigger('submit')
+    for (const control of ['[data-test=site-login]', 'input[type=checkbox]']) {
+      await wrapper.get('[data-test=site-login]').setValue(true)
+      expect(wrapper.get<HTMLInputElement>('[type=password]').element.value).toBe('')
+      await wrapper.get('[type=password]').setValue('test-only')
+      await wrapper.get(control).setValue(false)
+      if (control.startsWith('input')) await wrapper.get(control).setValue(true)
+    }
+    expect(wrapper.get<HTMLInputElement>('[data-test=site-login]').element.checked).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({ name: 'studio', dbLoginPrefix: 'ac', branch: 'main', modules: ['auth'] })
+  })
+
   it('only reviews names that match the actual site or layer directory', async () => {
     const site = mount(SiteProvisionForm)
     const layer = mount(LayerWizard, { props: { open: true } })
