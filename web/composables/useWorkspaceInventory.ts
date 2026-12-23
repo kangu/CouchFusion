@@ -6,6 +6,7 @@ import { LOCAL_SIGN_IN_HINT } from './useApi'
 export function useWorkspaceInventory(kind: 'sites' | 'layers') {
   const route = useRoute()
   const api = useApi()
+  const inspect = useWorkspaceReader()
   const activity = useActivityStore()
   const id = computed(() => String(route.params.workspaceId))
   const path = computed(() => `/workspaces/${encodeURIComponent(id.value)}`)
@@ -20,7 +21,7 @@ export function useWorkspaceInventory(kind: 'sites' | 'layers') {
   async function load() {
     error.value = ''
     try {
-      workspace.value = await api.get<WorkspaceDetail>(path.value)
+      workspace.value = await inspect(id.value)
     } catch (cause) {
       error.value = bootstrap.isLocal.value ? describeLocalError(cause)
         : cause instanceof Error ? cause.message : `Could not load ${kind}.`

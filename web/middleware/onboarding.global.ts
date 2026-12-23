@@ -1,6 +1,10 @@
 export default defineNuxtRouteMiddleware(async (to) => {
-  // Defaults are useful before the first workspace is connected.
-  if (to.path === '/getting-started' || to.path === '/settings' || to.name === 'workspaces-workspaceId-config') return
+  // Auto-open on initial launch. Explicit destinations stay reachable from
+  // the sidebar while a journey is in progress.
+  const firstNavigation = useState('first-navigation', () => true)
+  if (!firstNavigation.value) return
+  firstNavigation.value = false
+  if (to.path !== '/') return
   const onboarding = useOnboarding()
   const bootstrap = useBootstrap()
   try {

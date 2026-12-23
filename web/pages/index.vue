@@ -19,7 +19,11 @@ watch(dialog, () => { submitError.value = '' })
 onMounted(load)
 async function load() {
   loading.value = true
-  try { workspaces.value = await api.get<WorkspaceSummary[]>('/workspaces'); error.value = '' }
+  try {
+    workspaces.value = await api.get<WorkspaceSummary[]>('/workspaces')
+    selection.syncRegistry(workspaces.value)
+    error.value = ''
+  }
   catch (cause) { error.value = cause instanceof Error ? cause.message : 'Could not load workspaces.' }
   finally { loading.value = false }
 }
@@ -30,7 +34,7 @@ async function submit(payload: WorkspaceFormValue) {
   try {
     if (dialog.value === 'register') {
       const workspace = await api.post<WorkspaceSummary>('/workspaces/register', payload)
-      await selection.validate(); selection.select(workspace.id); dialog.value = null; await navigateTo(`/workspaces/${workspace.id}`)
+      await selection.validate(); dialog.value = null; await navigateTo(`/workspaces/${encodeURIComponent(workspace.id)}`)
     } else {
       const job = await api.post<JobSnapshot>('/workspaces/initialize', payload)
       activity.trackJob(job); dialog.value = null; await navigateTo('/activity')
@@ -46,7 +50,7 @@ async function forget() {
 }
 async function openWorkspace(workspace: WorkspaceSummary) {
   await selection.validate()
-  if (selection.select(workspace.id)) await navigateTo(`/workspaces/${workspace.id}`)
+  await navigateTo(`/workspaces/${encodeURIComponent(workspace.id)}`)
 }
 function date(value: string) { return value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : 'Never' }
 </script>

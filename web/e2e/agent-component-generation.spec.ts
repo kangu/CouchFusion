@@ -9,7 +9,7 @@ test('generates a component through explicit questions, approvals, consent, and 
   await page.getByLabel('Display name').fill('Agent E2E Workspace')
   await page.getByRole('button', { name: 'Register exact path' }).click()
   await page.getByRole('link', { name: 'Sites', exact: true }).click()
-  await page.getByRole('link', { name: /Shop/ }).click()
+  await page.getByRole('main').getByRole('link', { name: /Shop/ }).click()
 
   const registry = page.getByRole('region', { name: 'Local content components' })
   const generator = page.getByRole('region', { name: 'Create component with Codex' })

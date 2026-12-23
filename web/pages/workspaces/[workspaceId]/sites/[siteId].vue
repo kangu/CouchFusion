@@ -26,7 +26,7 @@ import type {
   TaskRunResult,
 } from '../../../../types/api'
 
-definePageMeta({ middleware: 'workspace' })
+definePageMeta({ middleware: 'workspace', key: route => route.path })
 
 const route = useRoute()
 const api = useApi()

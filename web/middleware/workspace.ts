@@ -13,5 +13,5 @@ export default defineNuxtRouteMiddleware(async (to) => {
       return navigateTo('/')
     }
   }
-  if (!selection.select(workspaceId)) return navigateTo('/')
+  if (!selection.workspaces.value.some(({ id }) => id === workspaceId)) return navigateTo('/')
 })

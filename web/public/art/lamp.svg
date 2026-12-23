@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 216" preserveAspectRatio="xMidYMid slice" class="art" aria-hidden="true">
+<defs>
+<filter id="grainpage2">
+<feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/>
+<feColorMatrix type="saturate" values="0"/>
+</filter>
+</defs>
+<rect width="360" height="216" fill="#e8aa73"/>
+<rect y="170" width="360" height="50" fill="#c77749"/>
+<path d="M86 200 227 171l140 8v22Z" fill="#a6502f"/>
+<ellipse cx="176" cy="194" rx="72" ry="10" fill="#712b1d"/>
+<path d="M153 99h44l28 88c2 10-97 10-96 0Z" fill="#f0d7b4"/>
+<path d="M176 101h21l28 86q-4 6-37 6Z" fill="#b88261"/>
+<path d="M68 116A107 95 0 0 1 282 116Z" fill="#f3e8cd"/>
+<path d="M175 21Q229 34 224 116h58A107 95 0 0 0 175 21" fill="#d9baa0"/>
+<ellipse cx="175" cy="116" rx="107" ry="12" fill="#ac6240"/>
+<ellipse cx="175" cy="114" rx="94" ry="6" fill="#fff1d3"/>
+<path d="M238 121v44" fill="none" stroke="#3b291c" stroke-width="1.3"/>
+<circle cx="238" cy="165" r="3" fill="#201914"/>
+<rect width="360" height="216" opacity=".23" filter="url(#grainpage2)" style="mix-blend-mode:multiply"/>
+</svg>

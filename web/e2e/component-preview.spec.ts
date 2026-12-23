@@ -12,7 +12,7 @@ test('previews a real site component fullscreen with viewport switching and CSS 
   await page.getByLabel('Display name').fill('E2E Workspace')
   await page.getByRole('button', { name: 'Register exact path' }).click()
   await page.getByRole('link', { name: 'Sites', exact: true }).click()
-  await page.getByRole('link', { name: /Shop/ }).click()
+  await page.getByRole('main').getByRole('link', { name: /Shop/ }).click()
   await page.waitForURL('**/workspaces/workspace-e2e/sites/shop')
   await expect(page.getByRole('heading', { name: 'Shop' })).toBeVisible()
 

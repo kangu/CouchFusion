@@ -30,6 +30,8 @@ const api = useApi()
 const onboarding = useOnboarding()
 const bootstrap = useBootstrap()
 const activity = useActivityStore()
+const selection = useWorkspace()
+const inspectWorkspace = useWorkspaceReader()
 const agent = useAgentConversation()
 const health = ref<SystemHealth>()
 const workspaces = ref<WorkspaceSummary[]>([])
@@ -175,6 +177,7 @@ async function load() {
     ])
     health.value = healthResult
     workspaces.value = workspacesResult
+    selection.syncRegistry(workspacesResult)
     await recoverSelections()
   } catch (cause) {
     error.value = message(cause, 'Could not prepare the getting-started journey.')
@@ -221,7 +224,8 @@ async function recoverSelections() {
       if (intent.status !== 'completed') await act('reset')
       return
     }
-    workspace.value = await api.get<WorkspaceDetail>(`/workspaces/${encodeURIComponent(intent.workspaceId)}`)
+    selection.select(intent.workspaceId)
+    workspace.value = await inspectWorkspace(intent.workspaceId)
   }
   if (intent.siteId && workspace.value) {
     const site = workspace.value.sites.find(item => item.id === intent.siteId && compatibleSite(item))
@@ -294,7 +298,9 @@ async function submitWorkspace(payload: WorkspaceFormValue) {
 async function selectWorkspace(id: string) {
   if (state.value?.workspaceId && state.value.workspaceId !== id && !window.confirm('Changing workspace clears site and component progress. Continue?')) return
   await act('select_workspace', id)
-  workspace.value = await api.get<WorkspaceDetail>(`/workspaces/${encodeURIComponent(id)}`)
+  selection.syncRegistry(workspaces.value)
+  selection.select(id)
+  workspace.value = await inspectWorkspace(id)
   selectedSite.value = undefined
   existingComponent.value = ''
   registry.value = { status: 'missing', components: [], canRebuild: false }
@@ -438,8 +444,10 @@ async function finishJob(job: JobSnapshot) {
 
 async function refreshInventory(job?: JobSnapshot) {
   workspaces.value = await api.get<WorkspaceSummary[]>('/workspaces')
+  selection.syncRegistry(workspaces.value)
   if (!state.value?.workspaceId) return
-  workspace.value = await api.get<WorkspaceDetail>(`/workspaces/${encodeURIComponent(state.value.workspaceId)}`)
+  selection.select(state.value.workspaceId)
+  workspace.value = await inspectWorkspace(state.value.workspaceId)
   if (job?.siteId) {
     const site = workspace.value.sites.find(item => item.id === job.siteId)
     if (site && compatibleSite(site)) await selectSite(site)
