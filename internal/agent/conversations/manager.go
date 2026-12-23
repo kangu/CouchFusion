@@ -419,7 +419,11 @@ func (m *Manager) ListSite(ctx context.Context, workspaceID, siteID string) ([]m
 		return nil, err
 	}
 	result := make([]model.Conversation, 0, len(documents))
+	provider := m.options.Provider()
 	for _, document := range documents {
+		if documentProvider(document) != provider {
+			continue
+		}
 		if state, ok := m.state(document.ConversationID); ok {
 			result = append(result, state.snapshot())
 		} else {

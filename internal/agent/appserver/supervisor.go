@@ -110,7 +110,8 @@ func (s *Supervisor) EnsureReady(ctx context.Context) (model.AgentReadiness, err
 		}
 	}
 
-	versionOutput, err := s.options.VersionCommand(ctx).CombinedOutput()
+	// Codex can warn on stderr about optional helpers even on a successful probe.
+	versionOutput, err := s.options.VersionCommand(ctx).Output()
 	if err != nil {
 		status := model.AgentLaunchFailed
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {

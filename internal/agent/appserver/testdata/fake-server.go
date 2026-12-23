@@ -37,6 +37,7 @@ func (w *scenarioWriter) later(value any) {
 
 func main() {
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--version=") {
+		fmt.Fprintln(os.Stderr, "WARNING: proceeding without PATH aliases")
 		fmt.Println("codex-cli " + strings.TrimPrefix(os.Args[1], "--version="))
 		return
 	}

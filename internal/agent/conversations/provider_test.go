@@ -81,6 +81,10 @@ func TestClaudeDraftUsesConversationReviewAndRegistry(t *testing.T) {
 		t.Fatal("decline ran registry")
 	}
 	provider = "codex"
+	listed, err := manager.ListSite(t.Context(), request.WorkspaceID, request.SiteID)
+	if err != nil || len(listed) != 0 {
+		t.Fatalf("Claude conversation offered to Codex: %#v, %v", listed, err)
+	}
 	if _, err := manager.StartTurn(t.Context(), created.ID, TurnRequest{Prompt: "Keep the thread"}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("cross-provider followup accepted: %v", err)
 	}
@@ -91,6 +95,11 @@ func TestClaudeDraftUsesConversationReviewAndRegistry(t *testing.T) {
 	request.IdempotencyKey = "other"
 	if _, err := manager.Create(t.Context(), request); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("disabled provider created a thread: %v", err)
+	}
+	provider = "claude"
+	listed, err = manager.ListSite(t.Context(), request.WorkspaceID, request.SiteID)
+	if err != nil || len(listed) != 1 || listed[0].ID != created.ID {
+		t.Fatalf("switching back lost the Claude conversation: %#v, %v", listed, err)
 	}
 }
 
