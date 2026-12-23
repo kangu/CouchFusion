@@ -163,3 +163,26 @@ func TestRejectsUnsafeProposals(t *testing.T) {
 		t.Fatal("wrote outside application")
 	}
 }
+
+func TestApprovedComponentPublishIsIndependentOfWorkingDirectory(t *testing.T) {
+	root, cwd := t.TempDir(), t.TempDir()
+	t.Chdir(cwd)
+	if err := os.Mkdir("content", 0755); err != nil {
+		t.Fatal(err)
+	}
+	first := Proposal{Name: "Hero", Source: "<template>First</template>"}
+	prior, err := first.Apply(root, Component{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := Proposal{Name: "Hero", Source: "<template>Second</template>"}
+	if _, err = next.Apply(root, prior); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, first.Path())); err != nil || string(data) != next.Source {
+		t.Fatal("did not update selected site", err)
+	}
+	if entries, err := os.ReadDir("content"); err != nil || len(entries) != 0 {
+		t.Fatal("wrote to process working directory")
+	}
+}

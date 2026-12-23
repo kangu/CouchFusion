@@ -162,8 +162,17 @@ func (p Proposal) Apply(siteRoot string, prior Component) (Component, error) {
 			err = bounded.Rename(temp, name)
 		}
 	} else {
-		// Go 1.24 lacks Root.Link and Root.Rename.
-		from, to := filepath.Join(root.Name(), temp), filepath.Join(root.Name(), name)
+		// Go 1.24 lacks Root.Link and Root.Rename, and the name of a
+		// nested root can be just "content". Resolve the selected site
+		// explicitly and verify that it still names the opened directory.
+		to := filepath.Join(siteRoot, filepath.FromSlash(p.Path()))
+		dir := filepath.Dir(to)
+		opened, openErr := root.Stat(".")
+		current, statErr := os.Lstat(dir)
+		if openErr != nil || statErr != nil || !os.SameFile(opened, current) {
+			return Component{}, ErrChanged
+		}
+		from := filepath.Join(dir, temp)
 		if prior.Name == "" {
 			err = os.Link(from, to)
 		} else {
