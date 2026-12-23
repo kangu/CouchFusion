@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import SiteWizard from '../components/provision/SiteWizard.vue'
 import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
+import LayerWizard from '../components/provision/LayerWizard.vue'
 
 describe('site provisioning wizard', () => {
   it('requires a blank-by-default two-letter database login prefix and submits it raw', async () => {
@@ -37,9 +38,17 @@ describe('site provisioning wizard', () => {
       modules: [],
       dbLoginPrefix: 'ac',
       branch: 'main',
-      force: false,
     }])
   })
+})
+
+it('submits only the reviewed layer name and branch', async () => {
+  const wrapper = mount(LayerWizard, { props: { open: true } })
+  await wrapper.get('input').setValue('search')
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.emitted('submit')).toBeUndefined()
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.emitted('submit')?.[0]).toEqual([{ name: 'search', branch: 'main' }])
 })
 
 it('locks Content and Auth into onboarding site submissions', async () => {

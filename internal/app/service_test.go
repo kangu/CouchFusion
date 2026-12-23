@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -168,6 +169,38 @@ func TestInitializeRegistersOnlyAfterProvisioningSuccess(t *testing.T) {
 			t.Fatalf("register args = %q, %q", registry.registerRoot, registry.registerName)
 		}
 	})
+}
+
+func TestProvisioningConflictsExplainHowToKeepExistingWork(t *testing.T) {
+	root := t.TempDir()
+	for _, dest := range []string{"apps/shop", "layers/search"} {
+		if err := os.MkdirAll(filepath.Join(root, dest), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, dest, "keep.txt"), []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := newServiceForTest(t, Dependencies{
+		Registry:    &registryFake{entries: []registry.Entry{{ID: "w1", Root: root, Available: true}}},
+		Provisioner: workspaceProvisioner{},
+	})
+	check := func(job jobs.Snapshot, err error, action string) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		failed := waitForJobStatus(t, service, job.ID, jobs.Failed)
+		if failed.Error == nil || !strings.Contains(failed.Error.Message, action) || strings.Contains(failed.Error.Message, "--force") {
+			t.Errorf("%s recovery guidance = %#v", job.Type, failed.Error)
+		}
+	}
+	job, err := service.InitializeWorkspace(t.Context(), InitializeWorkspaceRequest{Root: root}, "browser")
+	check(job, err, "Register existing")
+	job, err = service.CreateSite(t.Context(), "w1", CreateSiteRequest{Name: "shop", DBLoginPrefix: "ac"}, "browser")
+	check(job, err, "different site name")
+	job, err = service.CreateLayer(t.Context(), "w1", CreateLayerRequest{Name: "search"}, "browser")
+	check(job, err, "different layer name")
 }
 
 func TestSiteAndLayerProvisioningRunAsWorkspaceJobs(t *testing.T) {

@@ -14,6 +14,7 @@ describe('workspace flows', () => {
 
   it('reviews initialization before emitting a filesystem operation', async () => {
     const wrapper = mount(WorkspaceDialog, { props: { mode: 'initialize', open: true } })
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
     await wrapper.get('[name="root"]').setValue('/work/new-stack')
     await wrapper.get('[name="name"]').setValue('New stack')
     await wrapper.get('[name="layerBranch"]').setValue('main')
@@ -22,6 +23,17 @@ describe('workspace flows', () => {
     expect(wrapper.text()).toContain('Review initialization')
     expect(wrapper.emitted('submit')).toBeUndefined()
     await wrapper.get('[data-test="confirm-initialize"]').trigger('click')
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{ root: '/work/new-stack', name: 'New stack', layerBranch: 'main', force: false }])
+    expect(wrapper.emitted('submit')?.[0]).toEqual([{ root: '/work/new-stack', name: 'New stack', layerBranch: 'main' }])
+  })
+
+  it('lets someone register the same folder instead of retrying initialization', async () => {
+    const wrapper = mount(WorkspaceDialog, { props: { mode: 'initialize', open: true } })
+    await wrapper.get('[name="root"]').setValue('/work/existing')
+    await wrapper.get('form').trigger('submit')
+
+    await wrapper.setProps({ mode: 'register' })
+    expect(wrapper.find('[data-test="confirm-initialize"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('submit')).toEqual([[{ root: '/work/existing', name: '' }]])
   })
 })

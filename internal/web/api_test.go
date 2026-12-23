@@ -86,6 +86,36 @@ func TestConfigHealthAndProvisioningRoutes(t *testing.T) {
 	}
 }
 
+func TestWebRejectsForcedProvisioning(t *testing.T) {
+	for _, test := range []struct {
+		path string
+		body string
+	}{
+		{"/api/v1/workspaces/initialize", `{"root":"/workspace","force":true}`},
+		{"/api/v1/workspaces/w1/sites", `{"name":"shop","dbLoginPrefix":"ac","force":true}`},
+		{"/api/v1/workspaces/w1/layers", `{"name":"content","force":true}`},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			application := newAPIApplicationStub()
+			server, cookie := newAuthenticatedAPIServer(t, application)
+
+			response := authenticatedAPIRequest(server, cookie, http.MethodPost, test.path, test.body)
+			if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), `"force":`) {
+				t.Errorf("expected a force validation error, got %d: %s", response.Code, response.Body)
+			}
+			if len(application.calls) != 0 {
+				t.Fatalf("forced request reached the application: %v", application.calls)
+			}
+
+			// Older embedded clients explicitly send false on ordinary requests.
+			legacy := strings.Replace(test.body, `"force":true`, `"force":false`, 1)
+			if response := authenticatedAPIRequest(server, cookie, http.MethodPost, test.path, legacy); response.Code != http.StatusAccepted {
+				t.Fatalf("safe legacy request returned %d: %s", response.Code, response.Body)
+			}
+		})
+	}
+}
+
 func TestTaskAndProcessRoutes(t *testing.T) {
 	application := newAPIApplicationStub()
 	server, cookie := newAuthenticatedAPIServer(t, application)

@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 
 export interface WorkspaceFormValue {
   root: string
   name: string
   layerBranch?: string
-  force?: boolean
 }
 
 const props = defineProps<{ mode: 'register' | 'initialize'; busy?: boolean }>()
 const emit = defineEmits<{ submit: [payload: WorkspaceFormValue] }>()
-const form = reactive({ root: '', name: '', layerBranch: 'main', force: false })
+const form = reactive({ root: '', name: '', layerBranch: 'main' })
 const reviewing = ref(false)
 const title = computed(() => props.mode === 'register' ? 'Register workspace' : 'Initialize workspace')
 const error = computed(() => !form.root.startsWith('/') ? 'Enter an absolute filesystem path.' : '')
+
+watch(() => props.mode, () => { reviewing.value = false })
 
 function submit() {
   if (error.value || props.busy) return
@@ -23,7 +24,7 @@ function submit() {
   }
   emit('submit', props.mode === 'register'
     ? { root: form.root.trim(), name: form.name.trim() }
-    : { root: form.root.trim(), name: form.name.trim(), layerBranch: form.layerBranch.trim(), force: form.force })
+    : { root: form.root.trim(), name: form.name.trim(), layerBranch: form.layerBranch.trim() })
 }
 
 defineExpose({ resetReview: () => { reviewing.value = false } })
@@ -38,8 +39,8 @@ defineExpose({ resetReview: () => { reviewing.value = false } })
       <small v-if="error" class="field-error">{{ error }}</small>
       <label>Display name<input name="name" v-model="form.name" autocomplete="off" placeholder="Storefront"></label>
       <label v-if="mode === 'initialize'">Layer branch<input name="layerBranch" v-model="form.layerBranch" autocomplete="off"></label>
-      <label v-if="mode === 'initialize'" class="check-row"><input v-model="form.force" type="checkbox"> Allow an existing empty target</label>
-      <p class="dialog__note">CouchFusion never scans for projects. Only this exact path will be inspected.</p>
+      <p v-if="mode === 'initialize'" class="dialog__note">Choose a folder where <code>layers/</code> is missing or empty. If it already contains files, choose Register existing.</p>
+      <p v-else class="dialog__note">CouchFusion never scans for projects. Only this exact path will be inspected.</p>
       <button class="action-button action-button--primary" type="submit" :disabled="busy || Boolean(error)">{{ mode === 'register' ? 'Register exact path' : 'Review' }}</button>
     </template>
     <template v-else>

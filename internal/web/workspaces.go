@@ -186,6 +186,16 @@ func (h apiHandler) registerWorkspace(writer http.ResponseWriter, request *http.
 	writeData(writer, http.StatusCreated, summarizeWorkspace(entry))
 }
 
+// Older workbenches send force even for ordinary requests. Accept false, but
+// never pass an overwrite option from the browser to the shared provisioner.
+func rejectForcedProvisioning(writer http.ResponseWriter, force bool) bool {
+	if !force {
+		return false
+	}
+	writeApplicationError(writer, app.ValidationError("force", "The workbench cannot overwrite existing files"))
+	return true
+}
+
 func (h apiHandler) initializeWorkspace(writer http.ResponseWriter, request *http.Request) {
 	var input struct {
 		Root        string `json:"root"`
@@ -193,11 +203,11 @@ func (h apiHandler) initializeWorkspace(writer http.ResponseWriter, request *htt
 		LayerBranch string `json:"layerBranch"`
 		Force       bool   `json:"force"`
 	}
-	if !decodeRequest(writer, request, &input) {
+	if !decodeRequest(writer, request, &input) || rejectForcedProvisioning(writer, input.Force) {
 		return
 	}
 	sessionID, _ := SessionID(request.Context())
-	job, err := h.application.InitializeWorkspace(request.Context(), app.InitializeWorkspaceRequest{Root: input.Root, Name: input.Name, LayerBranch: input.LayerBranch, Force: input.Force}, sessionID)
+	job, err := h.application.InitializeWorkspace(request.Context(), app.InitializeWorkspaceRequest{Root: input.Root, Name: input.Name, LayerBranch: input.LayerBranch}, sessionID)
 	if err != nil {
 		writeApplicationError(writer, err)
 		return
@@ -348,11 +358,11 @@ func (h apiHandler) createSite(writer http.ResponseWriter, request *http.Request
 		Username      string   `json:"username"`
 		Password      string   `json:"password"`
 	}
-	if !decodeRequest(writer, request, &input) {
+	if !decodeRequest(writer, request, &input) || rejectForcedProvisioning(writer, input.Force) {
 		return
 	}
 	sessionID, _ := SessionID(request.Context())
-	job, err := h.application.CreateSite(request.Context(), workspaceID, app.CreateSiteRequest{Name: input.Name, Modules: append([]string{}, input.Modules...), DBLoginPrefix: input.DBLoginPrefix, Branch: input.Branch, Force: input.Force, Username: input.Username, Password: input.Password}, sessionID)
+	job, err := h.application.CreateSite(request.Context(), workspaceID, app.CreateSiteRequest{Name: input.Name, Modules: append([]string{}, input.Modules...), DBLoginPrefix: input.DBLoginPrefix, Branch: input.Branch, Username: input.Username, Password: input.Password}, sessionID)
 	if err != nil {
 		writeApplicationError(writer, err)
 		return
@@ -370,11 +380,11 @@ func (h apiHandler) createLayer(writer http.ResponseWriter, request *http.Reques
 		Branch string `json:"branch"`
 		Force  bool   `json:"force"`
 	}
-	if !decodeRequest(writer, request, &input) {
+	if !decodeRequest(writer, request, &input) || rejectForcedProvisioning(writer, input.Force) {
 		return
 	}
 	sessionID, _ := SessionID(request.Context())
-	job, err := h.application.CreateLayer(request.Context(), workspaceID, app.CreateLayerRequest{Name: input.Name, Branch: input.Branch, Force: input.Force}, sessionID)
+	job, err := h.application.CreateLayer(request.Context(), workspaceID, app.CreateLayerRequest{Name: input.Name, Branch: input.Branch}, sessionID)
 	if err != nil {
 		writeApplicationError(writer, err)
 		return

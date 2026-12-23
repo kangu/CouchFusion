@@ -6,7 +6,6 @@ export interface SiteFormValue {
   modules: string[]
   dbLoginPrefix: string
   branch: string
-  force: boolean
 }
 
 const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: string[]; busy?: boolean }>(), {
@@ -15,7 +14,7 @@ const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: s
 })
 const emit = defineEmits<{ submit: [value: SiteFormValue] }>()
 const step = ref(1)
-const form = reactive<SiteFormValue>({ name: '', modules: [...props.requiredModules], dbLoginPrefix: '', branch: 'main', force: false })
+const form = reactive<SiteFormValue>({ name: '', modules: [...props.requiredModules], dbLoginPrefix: '', branch: 'main' })
 const stepOneValid = computed(() => form.name.length > 0 && /^[a-z]{2}$/.test(form.dbLoginPrefix))
 const optionalModules = computed(() => props.modules.filter(module => !props.requiredModules.includes(module)))
 

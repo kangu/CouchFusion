@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { JobSnapshot, WorkspaceSummary } from '../types/api'
+import type { WorkspaceFormValue } from '../components/workspaces/WorkspaceForm.vue'
 const api = useApi()
 const selection = useWorkspace()
 const activity = useActivityStore()
@@ -19,7 +20,7 @@ async function load() {
   catch (cause) { error.value = cause instanceof Error ? cause.message : 'Could not load workspaces.' }
   finally { loading.value = false }
 }
-async function submit(payload: { root: string; name: string; layerBranch?: string; force?: boolean }) {
+async function submit(payload: WorkspaceFormValue) {
   try {
     if (dialog.value === 'register') {
       const workspace = await api.post<WorkspaceSummary>('/workspaces/register', payload)

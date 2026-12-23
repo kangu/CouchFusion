@@ -75,31 +75,43 @@ func TestInitUsesExplicitRoot(t *testing.T) {
 	}
 }
 
-func TestCreateSiteRejectsExistingNonEmptyTargetWithoutCallingClone(t *testing.T) {
-	root := newWorkspaceFixture(t)
-	target := filepath.Join(root, "apps", "alpha")
-	if err := os.MkdirAll(target, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(target, "keep.txt"), []byte("keep"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	clone := &fakeClone{scaffoldSite: true}
-
-	err := CreateSite(context.Background(), testWorkspaceConfig(), CreateSiteRequest{
-		Root:          root,
-		Name:          "alpha",
-		DBLoginPrefix: "ns",
-	}, Dependencies{Clone: clone.Clone})
-
-	if err == nil {
-		t.Fatal("CreateSite() error = nil, want existing target error")
-	}
-	if clone.calls != 0 {
-		t.Fatalf("clone calls = %d, want 0", clone.calls)
-	}
-	if data, readErr := os.ReadFile(filepath.Join(target, "keep.txt")); readErr != nil || string(data) != "keep" {
-		t.Fatalf("existing content changed: data=%q err=%v", data, readErr)
+func TestProvisioningPreservesExistingTargets(t *testing.T) {
+	for _, test := range []struct {
+		target string
+		run    func(string, Dependencies) error
+	}{
+		{"layers", func(root string, deps Dependencies) error {
+			return Init(t.Context(), testWorkspaceConfig(), InitRequest{Root: root}, deps)
+		}},
+		{"apps/alpha", func(root string, deps Dependencies) error {
+			return CreateSite(t.Context(), testWorkspaceConfig(), CreateSiteRequest{Root: root, Name: "alpha", DBLoginPrefix: "ns"}, deps)
+		}},
+		{"layers/search", func(root string, deps Dependencies) error {
+			return CreateLayer(t.Context(), testWorkspaceConfig(), CreateLayerRequest{Root: root, Name: "search"}, deps)
+		}},
+	} {
+		t.Run(test.target, func(t *testing.T) {
+			root := newWorkspaceFixture(t)
+			target := filepath.Join(root, test.target)
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			clone := &fakeClone{scaffoldSite: test.target == "apps/alpha"}
+			deps := Dependencies{Clone: clone.Clone}
+			if err := test.run(root, deps); err != nil || clone.calls != 1 {
+				t.Fatalf("empty target: clone calls = %d, error = %v", clone.calls, err)
+			}
+			file := filepath.Join(target, "keep.txt")
+			if err := os.WriteFile(file, []byte("keep"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := test.run(root, deps); err == nil || clone.calls != 1 {
+				t.Fatalf("retry should stop before a second clone: calls = %d, error = %v", clone.calls, err)
+			}
+			if data, err := os.ReadFile(file); err != nil || string(data) != "keep" {
+				t.Fatalf("existing content changed: data=%q err=%v", data, err)
+			}
+		})
 	}
 }
 

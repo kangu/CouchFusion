@@ -2,7 +2,7 @@
 import WorkspaceForm from './WorkspaceForm.vue'
 import type { WorkspaceFormValue } from './WorkspaceForm.vue'
 const props = defineProps<{ open: boolean; mode: 'register' | 'initialize'; busy?: boolean }>()
-const emit = defineEmits<{ close: []; submit: [payload: { root: string; name: string; layerBranch?: string; force?: boolean }] }>()
+const emit = defineEmits<{ close: []; submit: [payload: WorkspaceFormValue] }>()
 function submit(value: WorkspaceFormValue) { emit('submit', value) }
 </script>
 

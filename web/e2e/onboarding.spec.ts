@@ -7,7 +7,17 @@ test('takes an empty installation through generation, preview, and manual Builde
   await expect(page).toHaveURL(/\/getting-started$/)
   await expect(page.getByRole('heading', { name: 'Connect workspace' })).toBeVisible()
 
+  await page.getByLabel('Absolute path').fill('/tmp/couchfusion-e2e-new')
+  await page.getByRole('button', { name: 'Review', exact: true }).click()
+  const initialized = page.waitForResponse(response => response.url().endsWith('/workspaces/initialize'))
+  await page.getByRole('button', { name: 'Initialize now' }).click()
+  const response = await initialized
+  expect(response.status()).toBe(202)
+  expect(response.request().postDataJSON()).toEqual({ root: '/tmp/couchfusion-e2e-new', name: '', layerBranch: 'main' })
+  await expect(page.getByText('workspace.initialize', { exact: true })).toBeVisible()
+
   await page.getByRole('tab', { name: 'Register existing' }).click()
+  await expect(page.getByLabel('Absolute path')).toHaveValue('/tmp/couchfusion-e2e-new')
   await page.getByLabel('Absolute path').fill('/tmp/couchfusion-e2e-workspace')
   await page.getByLabel('Display name').fill('E2E Workspace')
   await page.getByRole('button', { name: 'Register exact path', exact: true }).click()

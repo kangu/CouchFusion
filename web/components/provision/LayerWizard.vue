@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 defineProps<{ open: boolean; busy?: boolean }>()
-const emit = defineEmits<{ close: []; submit: [value: { name: string; branch: string; force: boolean }] }>()
+export interface LayerFormValue { name: string; branch: string }
+const emit = defineEmits<{ close: []; submit: [value: LayerFormValue] }>()
 const review = ref(false)
-const form = reactive({ name: '', branch: 'main', force: false })
+const form = reactive<LayerFormValue>({ name: '', branch: 'main' })
 function submit() { if (!review.value) review.value = true; else emit('submit', { ...form }) }
 </script>
 

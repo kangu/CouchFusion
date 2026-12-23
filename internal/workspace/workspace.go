@@ -353,6 +353,8 @@ func ensureDir(path string) error {
 	return os.MkdirAll(path, 0o755)
 }
 
+var ErrTargetNotEmpty = errors.New("already exists and is not empty")
+
 func prepareForClone(target string, force bool) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return fmt.Errorf("failed to ensure parent directory for %s: %w", target, err)
@@ -369,7 +371,7 @@ func prepareForClone(target string, force bool) error {
 		}
 		if !empty {
 			if !force {
-				return fmt.Errorf("directory %s already exists and is not empty (use --force to override)", target)
+				return fmt.Errorf("directory %s %w (use --force to override)", target, ErrTargetNotEmpty)
 			}
 			if err := os.RemoveAll(target); err != nil {
 				return fmt.Errorf("failed to clear directory %s: %w", target, err)

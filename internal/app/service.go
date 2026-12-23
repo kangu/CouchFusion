@@ -112,6 +112,9 @@ func (s *Service) InitializeWorkspace(ctx context.Context, request InitializeWor
 				return MapError(err)
 			}
 			if err := s.dependencies.Provisioner.Initialize(jobContext, effective.Config, request, reporter); err != nil {
+				if errors.Is(err, workspace.ErrTargetNotEmpty) {
+					return &Error{Code: ErrorConflict, Message: "The layers directory contains files. Choose Register existing or a different workspace path.", cause: err}
+				}
 				return &Error{Code: ErrorGit, Message: "Workspace provisioning failed", cause: err}
 			}
 			if _, err := s.dependencies.Registry.Register(jobContext, request.Root, request.Name); err != nil {
@@ -333,6 +336,9 @@ func (s *Service) startSiteJob(ctx context.Context, workspaceLock, root string, 
 				return MapError(err)
 			}
 			if err := s.dependencies.Provisioner.CreateSite(jobContext, effective.Config, root, request, reporter); err != nil {
+				if errors.Is(err, workspace.ErrTargetNotEmpty) {
+					return &Error{Code: ErrorConflict, Message: "The site directory contains files. Choose a different site name.", cause: err}
+				}
 				return &Error{Code: ErrorGit, Message: "Site provisioning failed", cause: err}
 			}
 			return nil
@@ -376,6 +382,9 @@ func (s *Service) startLayerJob(ctx context.Context, workspaceLock, root string,
 				return MapError(err)
 			}
 			if err := s.dependencies.Provisioner.CreateLayer(jobContext, effective.Config, root, request, reporter); err != nil {
+				if errors.Is(err, workspace.ErrTargetNotEmpty) {
+					return &Error{Code: ErrorConflict, Message: "The layer directory contains files. Choose a different layer name.", cause: err}
+				}
 				return &Error{Code: ErrorGit, Message: "Layer provisioning failed", cause: err}
 			}
 			return nil
