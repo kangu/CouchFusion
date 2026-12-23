@@ -59,6 +59,7 @@ type componentUsage struct {
 
 func (s *server) registerComponents() {
 	for route, h := range map[string]siteHandler{
+		"POST /generate":            s.generate,
 		"GET /{cid}/source":         s.componentSource,
 		"GET /{cid}/usage":          s.componentUsage,
 		"DELETE /{cid}":             s.deleteComponent,

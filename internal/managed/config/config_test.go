@@ -103,6 +103,7 @@ func TestRejectUnsafeOrAmbiguousConfiguration(t *testing.T) {
 		{"ref", "main", "--all"},
 		{"remote credential", "git-demo", "../secret"},
 		{"missing agent model", "[server]", "[agent]\nmodel='-x'\n[server]"},
+		{"long agent model", "[server]", "[agent]\nmodel='" + strings.Repeat("x", 65) + "'\n[server]"},
 		{"duplicate ID", "slot_port=9181", "slot_port=9181\ndev_port=4402\ndev_unit='cf-dev@demo.service'\nagent_unit='cf-agent@demo.service'\n[[sites]]\nid='demo'\nslot_port=9182"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

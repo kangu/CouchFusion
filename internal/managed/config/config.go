@@ -201,12 +201,16 @@ func Load(path string) (*Config, error) {
 var (
 	slug     = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 	service  = regexp.MustCompile(`^[a-zA-Z0-9@_:.-][a-zA-Z0-9@_:.-]{0,119}\.service$`)
-	model    = regexp.MustCompile(`^[\w.:][\w.:\-]{0,119}$`)
+	model    = regexp.MustCompile(`^[\w.:][\w.:-]{0,63}$`)
 	branch   = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,99}$`)
 	hostname = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,251}[a-zA-Z0-9]$`)
 )
 
-func ValidSlug(id string) bool { return slug.MatchString(id) }
+func ValidSlug(id string) bool    { return slug.MatchString(id) }
+func ValidModel(name string) bool { return model.MatchString(name) }
+func ValidEffort(name string) bool {
+	return slices.Contains([]string{"minimal", "low", "medium", "high", "xhigh"}, name)
+}
 func ValidBranch(name string) bool {
 	if !branch.MatchString(name) || strings.Contains(name, "..") || strings.HasSuffix(name, ".") {
 		return false
@@ -253,10 +257,10 @@ func (c *Config) validate() error {
 			return errors.New("server, toolchain and workspace paths must be absolute and distinct from /")
 		}
 	}
-	if c.Agent.Model != "" && !model.MatchString(c.Agent.Model) {
+	if c.Agent.Model != "" && !ValidModel(c.Agent.Model) {
 		return errors.New("invalid agent.model")
 	}
-	if !slices.Contains([]string{"", "minimal", "low", "medium", "high", "xhigh"}, c.Agent.ReasoningEffort) {
+	if c.Agent.ReasoningEffort != "" && !ValidEffort(c.Agent.ReasoningEffort) {
 		return errors.New("invalid agent.reasoning_effort")
 	}
 	for _, unit := range c.Services.Units {

@@ -244,7 +244,7 @@ func (s *server) bootstrap(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg
 	b := controlapi.Bootstrap{
 		Version: "1", Mode: "managed", Backend: "rust",
-		Capabilities: []string{"component-source", "component-delete", "component-trash", "registry-rebuild", "dev-sessions", "services", "system-health", "git", "git-remote", "git-discard"},
+		Capabilities: []string{"component-source", "component-generate", "component-delete", "component-trash", "registry-rebuild", "dev-sessions", "services", "system-health", "git", "git-remote", "git-discard"},
 		WorkspaceID:  cfg.Workspace.ID,
 		Agent:        &controlapi.AgentInfo{Model: optional(cfg.Agent.Model), ReasoningEffort: optional(cfg.Agent.ReasoningEffort)},
 	}

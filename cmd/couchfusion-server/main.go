@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"syscall"
 
@@ -23,13 +24,29 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() > 0 {
+			os.Exit(exit.ExitCode())
+		}
 		fmt.Fprintln(os.Stderr, "couchfusion-server:", err)
 		os.Exit(1)
 	}
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
-	usage := errors.New("usage: couchfusion-server {serve|login-url} --config PATH")
+	usage := errors.New("usage: couchfusion-server {serve|login-url} --config PATH | agent-runner --app SITE")
+	if len(args) > 0 && args[0] == "agent-runner" {
+		f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+		f.SetOutput(io.Discard)
+		app := f.String("app", "", "site id")
+		spec := f.String("spec-dir", "/run/couchfusion/agent", "agent run specs")
+		workspace := f.String("workspace", "/srv/couchfusion/workspace", "workspace root")
+		codex := f.String("codex", "/opt/couchfusion/toolchain/bin/codex", "Codex executable")
+		if f.Parse(args[1:]) != nil || f.NArg() != 0 || *app == "" {
+			return usage
+		}
+		return managed.RunAgent(ctx, *app, *spec, *workspace, *codex, out)
+	}
 	if len(args) == 0 || (args[0] != "serve" && args[0] != "login-url") {
 		return usage
 	}

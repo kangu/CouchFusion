@@ -180,8 +180,24 @@ def comparable(port, cookie):
     return values
 
 
+def check_runner(rust, go, root):
+    """Compare argv and stdin byte for byte without launching a provider."""
+    fake = root / "echo-codex"
+    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\ncat\n')
+    fake.chmod(0o700)
+    for spec in ({"kind": "component", "model": "fixture", "reasoningEffort": "high"},
+                 {"kind": "request"}, {"threadId": "thread-fixture"}):
+        body = {"jobId": "fixture", "prompt": "  A new card.  ", **spec}
+        (root / "blog.json").write_text(json.dumps(body))
+        args = ["agent-runner", "--app", "blog", "--workspace", root / "ws",
+                "--spec-dir", root, "--codex", fake]
+        assert subprocess.check_output([rust, *args]) == subprocess.check_output([go, *args]), spec
+    print("Agent argv, component and request prompts, and resume matched")
+
+
 def run(rust, go, root):
     config, port = setup(root)
+    check_runner(rust, go, root)
     db = root / "state/control.db"
     rust_link = link(rust, config)
     go_link = link(go, config)

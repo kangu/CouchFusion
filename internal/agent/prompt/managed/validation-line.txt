@@ -1,0 +1,1 @@
+Validation for this run: run only the registry generator (`bun run registry:build`). Do not run `nuxi typecheck`, `vue-tsc`, `nuxt build`, lint, or tests; the control plane validates the registry itself.

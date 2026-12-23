@@ -1,14 +1,32 @@
 #!/usr/bin/env bash
 # Local smoke test of couchfusion-server on macOS/Linux (process_group runner, fake dev server,
-# fake codex). Usage: ./run-local.sh [workdir]   (default: a fresh mktemp dir)
+# fake codex). Usage: CF_SERVER_BIN=/absolute/path/to/server ./run-local.sh [empty-workdir]
+# Without a binary override, build and run the Rust reference.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SERVER_DIR=$(cd "$HERE/../.." && pwd)
-REPO=$(cd "$SERVER_DIR/../.." && pwd)            # nuxt-apps
 WORK=${1:-$(mktemp -d)}
 : "${WORK:?}"
-BIN=$SERVER_DIR/target/debug/couchfusion-server
-CP=19180; SLOT=19181; DEV=14401
+mkdir -p "$WORK"
+WORK=$(cd "$WORK" && pwd)
+[ -z "$(ls -A "$WORK")" ] || { echo "Use a fresh, empty smoke directory" >&2; exit 1; }
+BIN=${CF_SERVER_BIN:-}
+if [ -z "$BIN" ]; then
+  (cd "$SERVER_DIR" && cargo build --locked -q)
+  BIN=${CARGO_TARGET_DIR:-"$SERVER_DIR/target"}/debug/couchfusion-server
+fi
+BIN=$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")
+[ -x "$BIN" ] || { echo "Server binary is not executable" >&2; exit 1; }
+read -r CP SLOT DEV < <(python3 - <<'PY'
+import socket
+sockets = [socket.socket() for _ in range(3)]
+for sock in sockets:
+    sock.bind(("127.0.0.1", 0))
+print(*(sock.getsockname()[1] for sock in sockets))
+PY
+)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 HOSTNAME_TS=hetzner1.tailb7471b.ts.net
 LOGIN=smoke@example.com
 pass=0; fail=0
@@ -16,17 +34,16 @@ ok() { echo "  ok   $*"; pass=$((pass+1)); }
 bad() { echo "  FAIL $*"; fail=$((fail+1)); }
 expect() { local what=$1 want=$2 got=$3; if [ "$got" = "$want" ]; then ok "$what ($got)"; else bad "$what: want $want, got $got"; fi; }
 
-(cd "$SERVER_DIR" && cargo build -q)
-rm -rf "${WORK:?}/ws" "${WORK:?}/state" "${WORK:?}/run" "${WORK:?}/spa"
 mkdir -p "$WORK/ws/apps/demo" "$WORK/state/agent-out" "$WORK/run/agent" "$WORK/run/dev" "$WORK/spa"
 APP=$WORK/ws/apps/demo
 mkdir -p "$APP/app/components/content" "$APP/app/content-builder" "$APP/app/pages"
-cp "$REPO/apps/radustanciu/app/components/content/"*.vue "$APP/app/components/content/"
+for name in Phil NetworkHero Card{A..L}; do
+  printf '<script setup lang="ts">defineProps<{ title?: string }>()</script>\n<template><section>%s {{ title }}</section></template>\n' "$name" > "$APP/app/components/content/$name.vue"
+done
 echo '{"name":"demo","scripts":{"dev":"nuxt dev","registry:build":"x"}}' > "$APP/package.json"
 echo '<!doctype html><html><head><script>window.x=1</script></head><body>spa</body></html>' > "$WORK/spa/index.html"
 git -C "$APP" init -q -b main && git -C "$APP" add -A && git -C "$APP" -c user.name=t -c user.email=t@t commit -qm init
 REMOTE=$WORK/remote.git
-rm -rf "$REMOTE" "$WORK/other"
 git init -q --bare -b main "$REMOTE"
 git -C "$APP" remote add origin "file://$REMOTE"
 
@@ -81,7 +98,16 @@ TOML
 
 "$BIN" serve --config "$WORK/server.toml" > "$WORK/server.log" 2>&1 &
 SPID=$!
-trap 'kill $SPID 2>/dev/null; pkill -f "$HERE/fake-dev.py" 2>/dev/null || true' EXIT
+cleanup() {
+  if [ -S "ts-$CP.sock" ]; then
+    curl -s --max-time 5 --unix-socket "ts-$CP.sock" -H "X-Forwarded-Host: $HOSTNAME_TS:$CP" \
+      -H "Tailscale-User-Login: $LOGIN" -H 'Content-Type: application/json' -d '{}' \
+      http://localhost/api/v1/workspaces/hetzner1/sites/demo/dev/stop >/dev/null || true
+  fi
+  kill "$SPID" 2>/dev/null || true
+  wait "$SPID" 2>/dev/null || true
+}
+trap cleanup EXIT
 for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$CP/" && break; sleep 0.1; done
 
 cd "$WORK/run"   # sockets are addressed relatively (macOS sun_path limit)
@@ -210,7 +236,11 @@ echo "== generate (fake codex)"
 expect "generate without Idempotency-Key → 422" 422 "$(code "${MUT[@]}" -X POST -d '{"prompt":"pricing table"}' $U/workspaces/hetzner1/sites/demo/components/generate)"
 GJ=$(curl -s "${MUT[@]}" -H 'Idempotency-Key: k1' -X POST -d '{"prompt":"pricing table"}' $U/workspaces/hetzner1/sites/demo/components/generate | field id)
 GJ2=$(curl -s "${MUT[@]}" -H 'Idempotency-Key: k1' -X POST -d '{"prompt":"pricing table"}' $U/workspaces/hetzner1/sites/demo/components/generate | field id)
-expect "idempotent retry returns same job" "$GJ" "$GJ2"
+if [ -n "$GJ" ] && [ "$GJ" != null ] && [ "$GJ" = "$GJ2" ]; then
+  ok "idempotent retry returns same job"
+else
+  bad "invalid or mismatched generation job IDs"
+fi
 MARK=$WORK/run/dev/demo.agent-running; seen=no
 for _ in $(seq 1 20); do [ -f "$MARK" ] && { seen=yes; break; }; sleep 0.1; done
 expect "agent marker exists while generating" yes "$seen"

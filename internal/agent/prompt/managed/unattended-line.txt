@@ -1,0 +1,1 @@
+This is a non-interactive run: do not ask questions. Where repository instructions say to stop and ask, the answers are: the target is this application; the component is a dynamic content-builder component (props and slots exposed); use the existing styling conventions; mark user-facing copy as localized where i18n is enabled; add no dependencies.

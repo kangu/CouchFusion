@@ -118,6 +118,10 @@ func (s *server) marker(id string) string {
 }
 
 func atomicFile(path string, body []byte, mode os.FileMode) error {
+	return atomicGroupFile(path, body, mode, -1)
+}
+
+func atomicGroupFile(path string, body []byte, mode os.FileMode, gid int) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
@@ -127,7 +131,10 @@ func atomicFile(path string, body []byte, mode os.FileMode) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if _, err = f.Write(body); err == nil {
+	if _, err = f.Write(body); err == nil && gid >= 0 {
+		err = f.Chown(-1, gid)
+	}
+	if err == nil {
 		err = f.Chmod(mode)
 	}
 	closeErr := f.Close()
