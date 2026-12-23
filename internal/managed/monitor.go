@@ -135,7 +135,11 @@ func (d *devSession) flushLogs(ctx context.Context) {
 
 func (d *devSession) followJournal() {
 	s := d.server
-	cmd := limitedCommand(s.ctx, s.cfg.Toolchain.Journalctl, "-u", d.site.DevUnit, "-o", "json", "-f", "-n", "30", "--no-pager")
+	s.followJournal(s.ctx, d.site.DevUnit, "30", s.devLog)
+}
+
+func (s *server) followJournal(ctx context.Context, unit, count string, log func(string, string, string)) {
+	cmd := limitedCommand(ctx, s.cfg.Toolchain.Journalctl, "-u", unit, "-o", "json", "-f", "-n", count, "--no-pager")
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return
@@ -148,7 +152,7 @@ func (d *devSession) followJournal() {
 	scan.Buffer(make([]byte, 16<<10), 512<<10)
 	for scan.Scan() {
 		if event, ok := journalEvent(scan.Bytes()); ok {
-			s.devLog(d.site.DevUnit, event.Stream, event.Text)
+			log(unit, event.Stream, event.Text)
 		}
 	}
 	_ = out.Close()

@@ -23,6 +23,7 @@ const sessionCookie = "cf_cp_s"
 const sitePrefix = "/api/v1/workspaces/{ws}/sites/{site}"
 
 type server struct {
+	releaseTiming releaseTiming
 	registryQuiet time.Duration
 	dev           map[string]*devSession
 	bg            sync.WaitGroup
@@ -53,6 +54,7 @@ func newServer(c *config.Config, db *state.Store) *server {
 	s.registerDev()
 	s.registerComponents()
 	s.registerRequests()
+	s.registerProduction()
 	s.units.log = s.devLog
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, "not_found", "Unknown API route.") })
 	s.mux.HandleFunc("/", s.spa)
@@ -245,9 +247,13 @@ func (s *server) bootstrap(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg
 	b := controlapi.Bootstrap{
 		Version: "1", Mode: "managed", Backend: "rust",
-		Capabilities: []string{"component-source", "component-generate", "component-delete", "component-trash", "registry-rebuild", "dev-sessions", "services", "system-health", "git", "git-remote", "git-discard", "llm-request"},
-		WorkspaceID:  cfg.Workspace.ID,
-		Agent:        &controlapi.AgentInfo{Model: optional(cfg.Agent.Model), ReasoningEffort: optional(cfg.Agent.ReasoningEffort)},
+		Capabilities: []string{
+			"dev-sessions", "component-delete", "component-generate", "git",
+			"component-trash", "component-source", "registry-rebuild", "services",
+			"git-remote", "git-discard", "prod-releases", "llm-request", "system-health",
+		},
+		WorkspaceID: cfg.Workspace.ID,
+		Agent:       &controlapi.AgentInfo{Model: optional(cfg.Agent.Model), ReasoningEffort: optional(cfg.Agent.ReasoningEffort)},
 	}
 	if len(cfg.Sites) > 0 {
 		b.SiteID = cfg.Sites[0].ID

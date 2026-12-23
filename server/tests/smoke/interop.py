@@ -34,8 +34,8 @@ def ports(n):
 
 
 def setup(root):
-    cp, slot, dev = ports(3)
-    for name in ("spa", "run", "state", "ws/layers", "ws/apps/blog/app/content-builder",
+    cp, slot, dev, prod = ports(4)
+    for name in ("spa", "run", "state", "build", "www/releases", "ws/layers", "ws/apps/blog/app/content-builder",
                  "ws/apps/blog/app/components/content", "ws/apps/blog/node_modules"):
         (root / name).mkdir(parents=True)
     (root / "spa/index.html").write_text("<script>fixture()</script>")
@@ -78,6 +78,20 @@ slot_port={slot}
 dev_port={dev}
 dev_unit="cf-dev@blog.service"
 agent_unit="cf-agent@blog.service"
+[sites.prod]
+unit="cf-site@blog.service"
+build_unit="cf-build@blog.service"
+port={prod}
+www_dir="{root}/www"
+build_dir="{root}/build"
+min_memory_mib=0
+min_disk_gib=0
+[process_group."cf-build@blog.service"]
+argv=["/bin/sh","-ec","cd next/apps/blog && mkdir -p .output/server && echo fixture > .output/server/index.mjs"]
+cwd="{root}/build"
+[process_group."cf-site@blog.service"]
+argv=["{sys.executable}","-m","http.server","{prod}","--bind","127.0.0.1","--directory","current"]
+cwd="{root}/www"
 [process_group."cf-dev@blog.service"]
 argv=["{sys.executable}", "{HERE}/fake-dev.py"]
 cwd="{app}"
@@ -277,10 +291,12 @@ def run(rust, go, root):
         rust_cookie = exchange(port, go_link)
         first = check_job(port, rust_cookie, "first")
         reference = comparable(port, rust_cookie)
+        capabilities = set(fetch(port, rust_cookie, "/bootstrap")["capabilities"])
     seed(db, "second")
     with serve(go, config, port):
         go_cookie = exchange(port, rust_link)
         assert fetch(port, rust_cookie, "/bootstrap")["mode"] == "managed"
+        assert set(fetch(port, rust_cookie, "/bootstrap")["capabilities"]) == capabilities
         print("PASS  both login-link directions and Rust session on Go", flush=True)
         assert check_job(port, go_cookie, "first") == first
         second = check_job(port, go_cookie, "second")
@@ -288,11 +304,20 @@ def run(rust, go, root):
         for route, expected in reference.items():
             assert candidate[route] == expected, f"response mismatch for {route}: {candidate[route]} vs {expected}"
         print("PASS  managed API and replay of Rust jobs on Go", flush=True)
+        deploy = completed(port, go_cookie, post(port, go_cookie, "/prod/deploy", {"confirm": "blog"}))
+        live = fetch(port, go_cookie, SITE + "/prod")
+        assert live["current"] == deploy["result"]["release"] and live["releases"][0]["appDirty"]
+        assert "diskFreeGib" in live["admission"]
     with serve(rust, config, port):
         request(port, go_link, status=401)
         request(port, rust_link, status=401)
         assert check_job(port, go_cookie, "second") == second
         assert comparable(port, go_cookie) == reference
+        restored = fetch(port, go_cookie, SITE + "/prod")
+        assert restored["current"] == live["current"] and restored["releases"] == live["releases"]
+        assert restored["dev"] == live["dev"]
+        assert fetch(port, go_cookie, "/jobs/" + deploy["id"]) == deploy
+        print("PASS  Rust read the Go release, workspace comparison and deployment job")
     with closing(sqlite3.connect(db)) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     print("PASS  Rust rollback with Go session and recovered job")

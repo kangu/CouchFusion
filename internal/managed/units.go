@@ -117,11 +117,15 @@ func (m *unitManager) action(ctx context.Context, op, unit string) error {
 	if op == "stop" {
 		return nil
 	}
-	_, err := m.startLocal(unit, false)
+	_, err := m.startLocal(unit, false, m.log)
 	return err
 }
 
 func (m *unitManager) once(parent context.Context, unit string, timeout time.Duration) error {
+	return m.onceLogged(parent, unit, timeout, m.log)
+}
+
+func (m *unitManager) onceLogged(parent context.Context, unit string, timeout time.Duration, log func(string, string, string)) error {
 	if !m.allowed(unit) {
 		return errors.New("unknown workload unit")
 	}
@@ -138,7 +142,7 @@ func (m *unitManager) once(parent context.Context, unit string, timeout time.Dur
 		}
 		return err
 	}
-	p, err := m.startLocal(unit, true)
+	p, err := m.startLocal(unit, true, log)
 	if err != nil {
 		return err
 	}
@@ -154,7 +158,7 @@ func (m *unitManager) once(parent context.Context, unit string, timeout time.Dur
 	}
 }
 
-func (m *unitManager) startLocal(unit string, once bool) (*localProcess, error) {
+func (m *unitManager) startLocal(unit string, once bool, log func(string, string, string)) (*localProcess, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if p := m.local[unit]; p != nil {
@@ -195,9 +199,9 @@ func (m *unitManager) startLocal(unit string, once bool) (*localProcess, error) 
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = time.Second
-	if m.log != nil {
-		cmd.Stdout = &unitWriter{stream: "stdout", unit: unit, log: m.log}
-		cmd.Stderr = &unitWriter{stream: "stderr", unit: unit, log: m.log}
+	if log != nil {
+		cmd.Stdout = &unitWriter{stream: "stdout", unit: unit, log: log}
+		cmd.Stderr = &unitWriter{stream: "stderr", unit: unit, log: log}
 	}
 	if d.StdoutAppend != "" {
 		f, err := os.OpenFile(d.StdoutAppend, os.O_CREATE|os.O_WRONLY|os.O_APPEND|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
