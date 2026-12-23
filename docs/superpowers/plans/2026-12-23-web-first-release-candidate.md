@@ -1,0 +1,120 @@
+# CouchFusion web-first release candidate implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal** — Make the browser the normal place to set up and configure CouchFusion. Keep existing installations and scripts working while terminal provisioning is phased out.
+
+**Architecture** — Keep the local Go server and embedded Nuxt workbench. Both Go interfaces already use `internal/app` and `internal/workspace`. Retire terminal input and presentation separately from those services. The same frontend also serves a Rust VPS backend with a fixed workspace and a different set of operations.
+
+**Tech stack** — Go 1.24+, Bun, Nuxt 4, Vue, Vitest, Playwright, Rust 1.90+.
+
+**Spec** — This proposal updates the [local workbench design](../specs/2026-07-13-couchfusion-web-control-plane-design.md) and preserves the [first-site journey](../specs/2026-07-18-first-website-onboarding-design.md). The [Rust roadmap](../specs/2026-10-29-rust-vps-control-plane-design.md) originally kept Go commands and deferred local Rust mode and state import to phase 4. Revisit that migration separately. Those replacement features are absent today.
+
+## Release decision
+
+**Hold RC1.** First protect existing data, close the gaps in local setup, then change the default launch. Ship the old commands as a compatibility path through at least one stable release. Removing commands can break unattended use even when every interactive task works in the browser.
+
+| Current entry | Proposed RC behavior | Retirement condition |
+|---|---|---|
+| Bare `couchfusion` | Open the workbench on interactive launch. Preserve exit 2 with usage for unattended no-argument calls. | Keep an explicit launcher for headless use. |
+| `ui`, `--no-open`, `--port`, `--config`, `--dev`, version aliases | Preserve existing invocations, output and exit behavior. | Keep as launch and diagnostic options. |
+| `init` | Workspaces → Initialize new or Register existing | Test fresh, existing, interrupted and custom-branch setups. |
+| `new` | Sites → Create site, or Getting Started for Content + Auth | Match generated files, module choices, credentials and database prefixes. |
+| `create_layer` | Layers → Create layer | Match starter, branch, destination and Git behavior. |
+| `couchfusion-server` | Keep `serve`, `login-url`, `agent-runner` and `doctor` | Outside this retirement. Services and operator access depend on them. |
+
+## Evidence from 23 December 2026
+
+Assessed tracked revision `2522f00` on Linux ARM64 in a disposable copy. The closest local tag is `0.4.2`, 99 commits behind. The Go binary reports `0.6.0`. No release number has been selected.
+
+| Check | Result |
+|---|---|
+| Go 1.27.4 | 24 tested packages passed, including a separate race run. Vet passed. |
+| Bun 1.4.5, Node 26.14.0 | Frozen install, 180 tests in 25 files, typecheck and static generation passed. |
+| Browser | Control plane, onboarding, agent and HMR passed using system Chromium and temporary test configs. HMR required a local `bunx` alias. These tests use a fixture server. Onboarding selects an existing site. |
+| Build and package | All five Go targets built and archived with a stable-format test version. The unpacked Linux ARM64 binary served the UI, rejected token reuse, retained registration across restart and forgot the registration without deleting files. Other platforms were cross-built only. |
+| RC tooling | `release.sh v0.6.0-rc.1` failed version validation. The script does not check the binary version against the requested label. The tracked embedded bundle predates ten web commits. `web/dist` points to a developer-specific macOS path. |
+| Rust 1.99.1 | 81 passed, one failed twice. `workspace::tests::finds_code_references` found the correct four references in a different order. |
+| Outstanding | Preview E2E needs sibling `layers/content`. Rust smoke copies from sibling `apps/radustanciu`. Both are absent. No live installs, private clones, database changes, VPS deploys or release publication were attempted. |
+
+## Global constraints
+
+- Preserve `~/.couchfusion/{config.yaml,workspaces.json,onboarding.json,couchdb.env}`, workspace `couchfusion.yaml`, site metadata, `.env`, repository keys and `cliVersion`. No automatic migration or disk search.
+- Keep loopback binding, one-use links, session cookies, origin checks, redaction, job ownership, mutation locks and graceful shutdown. Closing a tab must leave jobs running.
+- Test with disposable homes, fake credentials, temporary repositories and isolated services. Never rehearse against a user's workspace or a live deployment.
+- Keep each numbered change independently revertible. Separate safety fixes from launch changes. Run the stated checks before committing each change.
+
+## Review focus
+
+1. A non-empty destination survives every web request, including stale clients sending `force: true`.
+2. A one-field edit preserves unrelated overrides and inherited values, including explicit `false` and empty lists.
+3. Missing credentials or privileges cannot leave a hidden terminal prompt or a half-created site.
+4. A managed server, failed bootstrap or stale session never offers unsupported local mutations.
+5. A legacy script keeps its output and exit status and never opens a browser by accident.
+
+## Implementation sequence
+
+### 1. Block destructive web provisioning
+
+**Reproduced and fixed** — The old “Allow an existing empty target” checkbox forwarded `force` to the shared clone code. In a disposable initialization it deleted `layers/keep.txt`. Missing and empty destinations already worked without that flag.
+
+- [x] Add `TestWebRejectsForcedProvisioning` in `internal/web/api_test.go` for initialization, site and layer creation. Verify that forced requests first failed the test, then returned HTTP 422 with zero application calls. In `internal/workspace/workspace_test.go`, check that ordinary retries preserve sentinel files and stop before cloning.
+- [x] Reject `force: true` in all three handlers before queuing work. Remove the checkbox and flag from web submissions. Continue accepting omitted and false values. Offer Register existing or another destination on conflict. Keep explicit CLI behavior and its failure messages intact.
+- [x] Run the Go, form and wizard tests. Prove missing and empty targets still work, including through Getting Started. Commit the guard separately.
+
+### 2. Make configuration edits lossless
+
+**Reproduced and fixed** — Saving only `workspace.defaultRoot` used to replace the workspace override file. A custom `repos.new.branch` changed from `staging` to inherited `main`.
+
+- [x] Reproduce the branch regression in `TestWorkspaceEditPreservesOverrides`. Cover custom modules, comments, unknown keys, `authPrompt: false`, an empty selection and byte preservation on rejected saves.
+- [x] In `internal/config/{layers,patch,write}.go`, merge supplied fields into the existing override document before effective validation and atomic save. Keep inherited values out of the workspace file. Test legacy `create_app` resolution, explicit `new` precedence, custom paths and missing files.
+- [x] Keep workspace GET and PUT compatible. The editor sends the revision it reviewed. Return HTTP 409 for stale saves, retain the draft on screen and require an explicit reload and fresh review. Coordinate writes across local launchers. Legacy requests without a revision patch only the fields they supply.
+- [x] Run `go test ./internal/config ./internal/app ./internal/web` and `cd web && bun run test:run`. Repeat the packaged edit, reload, restart the server and verify new sites clone `staging`. Commit persistence and editor changes separately.
+- [ ] Add local GET/PUT `/api/v1/config` through `internal/app/{service,types}.go` and `internal/web/workspaces.go` for pre-workspace defaults. Resolve the file from launcher settings only. Apply revision checks and give inherited settings an explicit reset action.
+- [ ] Extend `web/components/config/ConfigEditor.vue`, `web/pages/workspaces/[workspaceId]/config.vue` and a new `web/pages/settings.vue` to cover repositories, branches, protocols, modules, default selection and root. Show scope, source, changed values, validation and recovery. Keep the actual target explicit. Test Unix and Windows paths, including spaces, in the editor and workspace form.
+
+**Safety verification, 23 December 2026** — Go tests and race tests passed for 24 packages. Vet, 185 web tests, type checking, generation and the control plane, onboarding, HMR and agent browser suites passed. All five targets built and packaged locally. The Linux ARM64 archive and a direct Go build passed the browser and API checks with disposable homes and local Git starters. The packaged Getting Started check used simulated dependency health. In 60 pairs of concurrent reviewed edits from two launchers, each pair produced one success and one conflict. Other platforms were cross-built only.
+
+**Compatibility limits** — An older client can still overwrite the same field without a revision. The editor refuses ambiguous YAML merges, shared targets, linked files and conflicting repository aliases. Changed YAML may be reformatted. Direct edits from other programs are checked again before replacement, but those programs do not participate in CouchFusion’s write lock. Web jobs stop before cloning when an HTTPS starter requests terminal credentials. The broader credential flow remains in step 3.
+
+### 3. Complete browser provisioning without terminal input
+
+- [ ] In `web/tests/site-wizard.test.ts` and `web/tests/workspaces.test.ts`, test a configured `search` module, a non-main starter branch and an empty default selection. Current forms hard-code `main` and offer `commerce`, absent from the embedded catalog. Verify those cases fail first.
+- [ ] Feed effective settings into `WorkspaceForm.vue`, `SiteWizard.vue`, `SiteProvisionForm.vue` and `LayerWizard.vue` from both onboarding and workspace pages. Preserve required Content/Auth only for onboarding. Submit `ac` and verify the generated setting is `ac-`. Compare generated dependencies, Nuxt extends, metadata and module instructions with the legacy flow.
+- [ ] Add closed-stdin tests in `internal/app/service_test.go` and `internal/workspace/workspace_test.go`. Check Auth readiness before cloning. Support stored CouchDB credentials or one-time input via the existing site request. Verify missing or invalid credentials leave no site directory. Keep secrets out of reviews, logs, URLs, browser storage and error bodies.
+- [ ] In `internal/gitutil/git.go` and the web provisioner, prevent terminal prompts for private clones. Use configured helpers or SSH agents and give actionable recovery when unavailable. Preserve legacy prompt behavior only on the CLI path.
+- [ ] In `web/pages/{getting-started,system}.vue` expose supported Git repairs alongside Bun and CouchDB. The Go installer already accepts Git. Require explicit confirmation, detect unsupported platforms and privilege requirements before starting, and provide manual setup and recheck where needed. Never collect sudo passwords. Keep Node guidance and Codex optional until generation.
+- [ ] In `web/components/activity/JobStatus.vue` and Getting Started, offer an explicit one-time password handoff after managed CouchDB installation via the existing `POST /api/v1/jobs/{jobId}/secret/consume` route. Test that only the initiating session can consume it once. Clear the display when dismissed and handle an unavailable secret without repeating installation.
+- [ ] Run `go test ./internal/app ./internal/workspace ./internal/gitutil ./internal/jobs`, web tests and onboarding E2E. Add a fresh creation case with a local starter and test database alongside the existing registration case. Cover partial failure, retry, pause, reload, restart and cancellation. Commit each independently tested flow.
+
+### 4. Keep local and managed web behavior separate
+
+- [ ] Add Go, legacy version-only, Rust, loading and failed bootstrap fixtures in `web/tests/useBootstrap.test.ts`. Check navigation, direct routes, create actions, repair and expired-session guidance. Rust currently lacks local configuration and provisioning endpoints.
+- [ ] In `web/composables/{useBootstrap,useApi}.ts`, `web/layouts/default.vue` and the affected pages, wait for a successful bootstrap. Recognize the existing Go response. Hide local-only actions on Rust and while unresolved. Keep Rust services, Git, dev sessions and production views intact. Show a local relaunch hint only for local sessions.
+- [ ] In `server/couchfusion-server/src/workspace.rs`, sort candidate files before scanning to make the 200-reference limit deterministic. Run `cd server && cargo test --locked` before and after. Require all 82 existing tests to pass. Commit this independent Rust fix separately.
+- [ ] Run web tests and typecheck against both backend fixtures. Verify the same generated assets with both backends before any shared frontend release.
+
+### 4a. Polish the first run and recovery paths
+
+- [ ] Extend `web/e2e/{control-plane,onboarding}.spec.ts` at 390 × 844 and 1280 × 720. Exercise keyboard-only navigation, visible focus, long paths, field errors and review dialogs. Require a reachable primary action with no horizontal scrolling and focus returned to the opener after dismissal.
+- [ ] In `web/pages/{getting-started,activity}.vue` and `web/components/activity/JobStatus.vue`, show the affected workspace or site and a clear next action after each job. Distinguish cancellation, partial creation and completion. Test double submission, lost connection and refresh. Reconnect to the same job without resubmitting it.
+- [ ] Verify a returning user can register a workspace and manage existing sites without completing the sample website journey or signing into Codex. Keep pause, resume and explicit Builder confirmation. Commit the tested usability changes before changing launch behavior.
+
+### 5. Switch the default while preserving automation
+
+- [ ] Extend `internal/cli/{run,ui}_test.go`, `main_test.go` and `ui_runtime_test.go`. Test interactive and piped invocations, invalid arguments, aliases, occupied ports, browser failure, signals and child cleanup. The current missing-command test must still cover automation.
+- [ ] In `main.go` and `internal/cli/run.go`, dispatch an interactive bare launch to the existing `RunUI` path. Instantiate the legacy service only for legacy commands. Preserve explicit `ui` for scripts. Unknown commands still exit 2. Keep deprecation messages on interactive stderr only. Never redirect a provisioning command to a long-running server.
+- [ ] Update `README.md` and `docs/ui-server.md` with a browser quick start, command mapping, supported platform limits and recovery. Check downstream scripts and installer use before scheduling removal. No tracked automation calling the three provisioning commands was found here. External usage remains unknown.
+- [ ] Run `go test ./... -count=1`, `go test -race ./...`, `go vet ./...` and subprocess checks with a pseudo-terminal and redirected streams. Compare legacy output, exit codes and generated files. Commit the launch switch independently.
+
+### 6. Rehearse the candidate and rollback
+
+- [ ] In `build.sh`, `release.sh` and `internal/cli/run.go`, accept stable and `vX.Y.Z-rc.N` labels, reject malformed or mismatched builds and verify the embedded product version. Preserve API version `1`. Keep installer archive names and generate checksums. Remove the tracked machine-specific `web/dist` symlink and ignore that generated path. Build from fresh assets in a clean staging directory.
+- [ ] Make `web/e2e/fixtures/component-preview/nuxt.config.ts` and `server/tests/smoke/run-local.sh` reproducible with pinned test fixtures or declared checkout inputs. Run `bun run e2e`, `bun run e2e:onboarding`, `bun run e2e:agent`, `bun run e2e:hmr` and `bun run e2e:preview` sequentially from `web/`, then the Rust smoke script. Require every suite to pass. Run these checks in release CI before tagging.
+- [ ] Exercise `scripts/install.sh` and `scripts/install.ps1` with pinned RC archives in disposable environments. Test Linux and macOS amd64/arm64 and Windows amd64. Verify first launch, upgrade from an existing setup, startup without Codex, process shutdown and a second launch. Keep the candidate opt-in. Leave stable discovery unchanged.
+- [ ] Rehearse rollback using a retained, tested pre-switch binary and its matching UI. Stop the candidate, restore that binary, reopen via `ui` and compare registry, onboarding, YAML, site files and credential availability. Restore private backups only when needed and preserve subsequent user changes. Do not rely on the older `0.4.2` tag for a web fallback.
+- [ ] Hold publication on data loss, silent config drift, exposed secrets, blocked setup, broken scripts or failed checks. Revert the default-launch change independently if startup regresses. Retain the data-protection fixes.
+
+## After the compatibility release
+
+Remove terminal provisioning only in an announced breaking release after confirming downstream automation has migrated or has a supported pinned fallback. Remove Bubble Tea forms, prompts, `internal/ui` and unused dependencies in a dedicated change. Keep the shared workspace functions, job engine, web launcher, version metadata and Rust operator commands. Retired verbs should fail promptly with migration guidance. Repeat the full release and rollback checks before shipping.
