@@ -23,23 +23,24 @@ const sessionCookie = "cf_cp_s"
 const sitePrefix = "/api/v1/workspaces/{ws}/sites/{site}"
 
 type server struct {
-	dev      map[string]*devSession
-	bg       sync.WaitGroup
-	units    *unitManager
-	queue    *queue
-	feeds    map[string]*siteFeed
-	client   *http.Client
-	couchURL string
-	cfg      *config.Config
-	store    *state.Store
-	mux      *http.ServeMux
-	ctx      context.Context
-	cancel   context.CancelFunc
+	registryQuiet time.Duration
+	dev           map[string]*devSession
+	bg            sync.WaitGroup
+	units         *unitManager
+	queue         *queue
+	feeds         map[string]*siteFeed
+	client        *http.Client
+	couchURL      string
+	cfg           *config.Config
+	store         *state.Store
+	mux           *http.ServeMux
+	ctx           context.Context
+	cancel        context.CancelFunc
 }
 
 func newServer(c *config.Config, db *state.Store) *server {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &server{units: newUnits(c), queue: newQueue(), feeds: map[string]*siteFeed{}, client: localClient(), couchURL: "http://127.0.0.1:5984/", cfg: c, store: db, ctx: ctx, cancel: cancel, mux: http.NewServeMux()}
+	s := &server{registryQuiet: 4 * time.Second, units: newUnits(c), queue: newQueue(), feeds: map[string]*siteFeed{}, client: localClient(), couchURL: "http://127.0.0.1:5984/", cfg: c, store: db, ctx: ctx, cancel: cancel, mux: http.NewServeMux()}
 	for _, site := range c.Sites {
 		s.feeds[site.ID] = newFeed()
 	}
@@ -50,6 +51,7 @@ func newServer(c *config.Config, db *state.Store) *server {
 	s.registerReads()
 	s.registerGit()
 	s.registerDev()
+	s.registerComponents()
 	s.units.log = s.devLog
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, "not_found", "Unknown API route.") })
 	s.mux.HandleFunc("/", s.spa)
@@ -242,7 +244,7 @@ func (s *server) bootstrap(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg
 	b := controlapi.Bootstrap{
 		Version: "1", Mode: "managed", Backend: "rust",
-		Capabilities: []string{"dev-sessions", "services", "system-health", "git", "git-remote", "git-discard"},
+		Capabilities: []string{"component-source", "component-delete", "component-trash", "registry-rebuild", "dev-sessions", "services", "system-health", "git", "git-remote", "git-discard"},
 		WorkspaceID:  cfg.Workspace.ID,
 		Agent:        &controlapi.AgentInfo{Model: optional(cfg.Agent.Model), ReasoningEffort: optional(cfg.Agent.ReasoningEffort)},
 	}

@@ -86,6 +86,9 @@ func (s *server) serve(ctx context.Context) error {
 		return fmt.Errorf("recover interrupted jobs: %w", err)
 	}
 	defer s.close()
+	for _, site := range s.cfg.Sites {
+		_ = os.Remove(s.marker(site.ID))
+	}
 	s.monitorDev()
 	stopped := make(chan error, len(endpoints))
 	for _, ep := range endpoints {

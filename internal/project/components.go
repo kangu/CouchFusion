@@ -201,14 +201,15 @@ func decodeComponentManifest(root fs.FS, filename string) (componentManifest, er
 }
 
 func validComponentDefinition(component ComponentDefinition) bool {
-	return validComponentID(component.ID) &&
+	return ValidComponentID(component.ID) &&
 		strings.TrimSpace(component.Label) != "" &&
 		component.Label == strings.TrimSpace(component.Label) &&
 		component.PropCount >= 0 &&
 		validComponentSource(component.Source)
 }
 
-func validComponentID(value string) bool {
+// ValidComponentID reports whether the ID fits the v1 resource path contract.
+func ValidComponentID(value string) bool {
 	if value == "" || value == "." || value == ".." || len(value) > 256 || value != strings.TrimSpace(value) || strings.ContainsAny(value, `/\`) {
 		return false
 	}
