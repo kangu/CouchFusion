@@ -67,7 +67,7 @@ function normalizePath(path: string) {
   return path.startsWith('/') ? path : `/${path}`
 }
 
-export const SIGN_IN_HINT = 'Sign in via Tailscale or run `couchfusion-server login-url` on the VPS.'
+export const SIGN_IN_HINT = 'Sign in via Tailscale or run `couchfusion-server login-url --config /etc/couchfusion/server.toml` on the VPS.'
 export const LOCAL_SIGN_IN_HINT = 'This session expired. Open a new local launch link from couchfusion ui.'
 
 function normalizeApiError(error: unknown, session: ReturnType<typeof createApiSession>): ApiClientError {

@@ -3,7 +3,7 @@ import ProductionPanel from '../../../../components/prod/ProductionPanel.vue'
 import { computed, ref, watch } from 'vue'
 import '../../../../assets/css/dev-session.css'
 import type { ActivityEvent, ComponentDeleteResult, ComponentGenerateResult, ComponentRestoreResult, GitRemoteOp, JobSnapshot, SiteEvent, TrashEntry } from '../../../../types/api'
-import { createBuilderBridge, type BridgeTarget } from '../../../../composables/useBuilderBridge'
+import { createBuilderBridge, type BridgeCapability, type BridgeTarget } from '../../../../composables/useBuilderBridge'
 import { createComponentDelete } from '../../../../composables/useComponentDelete'
 import { createComponentsPanel } from '../../../../composables/useComponentsPanel'
 import { createDevSession } from '../../../../composables/useDevSession'
@@ -68,7 +68,15 @@ function reassignFrame() {
   frameKey.value += 1
 }
 
+function allows(action: BridgeCapability) {
+  if (!canUseDev.value) return false
+  if (action === 'component.create') return canGenerate.value
+  if (action === 'component.delete') return canDelete.value
+  return action === 'reload'
+}
+
 const frameBridge = createBuilderBridge({
+  allows,
   slotOrigin: () => dev.slotOrigin.value,
   target: () => (iframe.value?.contentWindow ?? null) as BridgeTarget | null,
   reassignFrame,
@@ -78,6 +86,7 @@ const frameBridge = createBuilderBridge({
 })
 
 const tabBridge = createBuilderBridge({
+  allows,
   slotOrigin: () => dev.slotOrigin.value,
   target: () => (openedWindow.value && !openedWindow.value.closed ? openedWindow.value : null) as BridgeTarget | null,
   onDeleteRequest: (componentId, requestId) => { void openDelete(componentId, requestId, tabBridge) },

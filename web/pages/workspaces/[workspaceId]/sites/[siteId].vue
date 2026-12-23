@@ -372,7 +372,7 @@ function message(cause: unknown, fallback: string) {
         <aside class="site-detail-rail">
           <DevSessionCard v-if="bootstrap.has('dev-sessions')" :workspace-id="workspaceId" :site-id="siteId" @update="devView = $event">
             <div class="button-row"><NuxtLink class="compact-button" :to="`/workspaces/${workspaceId}/dev/${siteId}`">Open dev page</NuxtLink></div>
-            <p class="site-managed__meta">LLM · {{ modelLabel(bootstrap.state.value?.agent) }}. Builder, New component, LLM request, components, git and the dev log live on the dev page.</p>
+            <p v-if="bootstrap.has('component-generate') || bootstrap.has('llm-request')" class="site-managed__meta">LLM · {{ modelLabel(bootstrap.state.value?.agent) }}</p>
           </DevSessionCard>
           <section v-if="devSiteUrl || prodView?.previewUrl || prodView?.publicUrl" class="panel" data-testid="site-links">
             <p class="eyebrow">Open the site</p>

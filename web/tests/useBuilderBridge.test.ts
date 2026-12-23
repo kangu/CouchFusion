@@ -54,6 +54,26 @@ function setup(overrides: Partial<BuilderBridgeOptions> = {}) {
 }
 
 describe('builder bridge (parent)', () => {
+  it('advertises only supported component actions and checks again on request', () => {
+    let enabled = true
+    const onCreateRequest = vi.fn()
+    const onDeleteRequest = vi.fn()
+    const { child, handshake, send } = setup({
+      allows: action => action === 'reload' || (action === 'component.create' && enabled),
+      onCreateRequest, onDeleteRequest,
+    })
+    const nonce = handshake()
+    expect(child.last('cf:host.welcome')!.message.payload!.capabilities).toEqual(['component.create', 'reload'])
+    send('cf:host.component.delete.request', { componentId: 'hero' }, { nonce })
+    expect(onDeleteRequest).not.toHaveBeenCalled()
+    expect(child.last('cf:host.request.result')!.message.payload!.status).toBe('cancelled')
+    enabled = false
+    send('cf:host.component.create.request', {}, { nonce })
+    expect(onCreateRequest).not.toHaveBeenCalled()
+    handshake()
+    expect(child.last('cf:host.welcome')!.message.payload!.capabilities).toEqual(['reload'])
+  })
+
   it('answers ready with a welcome carrying a fresh nonce and the capabilities', () => {
     const onReady = vi.fn()
     const { bridge, child, handshake } = setup({ onReady })

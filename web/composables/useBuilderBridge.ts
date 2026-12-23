@@ -9,6 +9,7 @@ import { getCurrentScope, onScopeDispose, ref } from 'vue'
  */
 
 export const BRIDGE_CAPABILITIES = ['component.delete', 'component.create', 'reload'] as const
+export type BridgeCapability = typeof BRIDGE_CAPABILITIES[number]
 export const BRIDGE_RATE_LIMIT = 5
 export const BRIDGE_RATE_WINDOW_MS = 1000
 export const BRIDGE_RELOAD_FALLBACK_MS = 3000
@@ -46,6 +47,8 @@ export interface BridgeReadyInfo {
 }
 
 export interface BuilderBridgeOptions {
+  /** Recheck when sending a welcome and when accepting a child request. */
+  allows?: (action: BridgeCapability) => boolean
   /** Expected `event.origin` (the dev slot origin). Empty disables the bridge. */
   slotOrigin: () => string
   /** The child window: `iframe.contentWindow`, or a tab opened with `window.open`. */
@@ -65,6 +68,7 @@ export interface BuilderBridgeOptions {
 }
 
 export function createBuilderBridge(options: BuilderBridgeOptions) {
+  const allows = options.allows ?? (() => true)
   const now = options.now ?? (() => Date.now())
   const schedule = options.schedule ?? ((callback, delay) => setTimeout(callback, delay))
   const cancelSchedule = options.cancelSchedule ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>))
@@ -121,6 +125,10 @@ export function createBuilderBridge(options: BuilderBridgeOptions) {
         dirty.value = payload.dirty === true
         return true
       case 'cf:host.component.delete.request': {
+        if (!allows('component.delete')) {
+          reply(data.id, 'cancelled', { message: 'Component deletion is unavailable.' })
+          return drop()
+        }
         const componentId = payload.componentId
         if (typeof componentId !== 'string' || !COMPONENT_ID.test(componentId)) {
           reply(data.id, 'failed', { message: 'Invalid component id.' })
@@ -130,6 +138,10 @@ export function createBuilderBridge(options: BuilderBridgeOptions) {
         return true
       }
       case 'cf:host.component.create.request': {
+        if (!allows('component.create')) {
+          reply(data.id, 'cancelled', { message: 'Component generation is unavailable.' })
+          return drop()
+        }
         const hint = typeof payload.promptHint === 'string' ? payload.promptHint.slice(0, BRIDGE_PROMPT_HINT_MAX) : ''
         options.onCreateRequest?.(hint, data.id)
         return true
@@ -170,7 +182,7 @@ export function createBuilderBridge(options: BuilderBridgeOptions) {
       dirty: dirty.value,
     }
     ready.value = info
-    post('cf:host.welcome', { nonce, capabilities: [...BRIDGE_CAPABILITIES] })
+    post('cf:host.welcome', { nonce, capabilities: BRIDGE_CAPABILITIES.filter(allows) })
     options.onReady?.(info)
     if (pendingFocus) {
       const componentId = pendingFocus
