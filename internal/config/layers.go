@@ -207,7 +207,14 @@ func loadEmbeddedConfig() (Config, SourceMap, error) {
 
 func applyOverride(cfg *Config, sources SourceMap, override Override, source Source) {
 	if source == SourceGlobal && override.Agent != nil && override.Agent.Provider != nil {
-		cfg.Agent.Provider = *override.Agent.Provider
+		switch *override.Agent.Provider {
+		case "codex", "claude":
+			cfg.Agent.Provider = *override.Agent.Provider
+		default:
+			// Never expose an arbitrary value from a hand-edited file as
+			// an executable choice or enable the legacy Codex fallback.
+			cfg.Agent.Provider = "off"
+		}
 		sources["agent.provider"] = source
 	}
 	if cfg.Repos == nil {

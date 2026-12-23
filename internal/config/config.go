@@ -76,8 +76,12 @@ func Load(path string) (*Config, bool, error) {
 		}
 	}
 
-	cfg := &Config{}
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	var file struct {
+		Config   `yaml:",inline"`
+		Inherits yaml.Node `yaml:"inherits"`
+	}
+	cfg := &file.Config
+	if err := yaml.Unmarshal(data, &file); err != nil {
 		// Attempt JSON as fallback
 		if jsonErr := json.Unmarshal(data, cfg); jsonErr != nil {
 			return nil, false, fmt.Errorf("failed to parse config as YAML (%v) or JSON (%v)", err, jsonErr)
@@ -86,9 +90,10 @@ func Load(path string) (*Config, bool, error) {
 
 	cfg.normalizeRepoKeys()
 
-	if err := cfg.validate(); err != nil {
-		// A file first created by the web editor can be just one setting.
-		// Keep complete legacy configs (including custom catalogs) intact.
+	if file.Inherits.Value == "embedded" || cfg.validate() != nil {
+		// Global overrides can include all three starter URLs and branches
+		// while still inheriting the catalog, protocols and prompt defaults.
+		// A complete legacy file remains authoritative without the marker.
 		effective, layerErr := resolveLayers(data, nil)
 		if layerErr != nil {
 			return nil, false, layerErr

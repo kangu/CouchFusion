@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -138,5 +139,51 @@ func TestCLILoadsSparseEditorSettings(t *testing.T) {
 	cfg, fallback, err := Load(path)
 	if err != nil || fallback || cfg.Repos["new"].Branch != "feature/editor" || cfg.Repos["new"].URL == "" || len(cfg.Prompts.DefaultLayerSelection) != 0 || cfg.Workspace.DefaultRoot != "/New Sites" {
 		t.Fatalf("legacy command cannot use settings saved by the editor: %#v %v", cfg, err)
+	}
+}
+
+func TestEditorGlobalInheritsEvenWithAllThreeStarters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "web.yaml")
+	before, err := LoadEffective(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := "release/site"
+	edit := Override{Revision: before.Revision, Repos: map[string]RepoOverride{}}
+	for _, name := range []string{"init", "new", "create_layer"} {
+		url := "https://example.test/" + name
+		edit.Repos[name] = RepoOverride{URL: &url, Branch: &branch}
+	}
+	if err := WriteGlobalOverride(path, edit); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := Load(path)
+	if err != nil || cfg.Modules["content"].Extends == "" || len(cfg.DefaultModuleSelection()) == 0 || cfg.Repos["new"].Branch != branch {
+		t.Fatalf("all starter URLs and branches masked inherited settings in CLI: %+v %v", cfg, err)
+	}
+	// Legacy full files are authoritative even when their catalog is empty.
+	for _, catalog := range []string{"", "modules: {}\n", "modules: {team: {description: Team}}\n"} {
+		writeConfigFixture(t, path, "repos:\n  init: {url: /base, branch: main}\n  new: {url: /sites, branch: main}\n  create_layer: {url: /layers, branch: main}\n"+catalog)
+		cfg, _, err := Load(path)
+		if err != nil || len(cfg.DefaultModuleSelection()) != 0 || cfg.Modules["content"].Extends != "" {
+			t.Fatalf("legacy catalog or selection changed: %+v %v", cfg, err)
+		}
+	}
+}
+
+func TestUnknownStoredCodingToolIsOffAndRemainsUntouched(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "web.yaml")
+	writeConfigFixture(t, path, "agent: {provider: unknown-tool}\n")
+	settings, err := LoadEffective(path, "")
+	if err != nil || settings.Config.Agent.Provider != "off" || settings.Sources["agent.provider"] != SourceGlobal {
+		t.Fatalf("unknown provider did not fail closed: %+v %v", settings.Config.Agent, err)
+	}
+	root := "/Sites"
+	if err := WriteGlobalOverride(path, Override{Revision: settings.Revision, Workspace: &WorkspaceOverride{DefaultRoot: &root}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "unknown-tool") {
+		t.Fatal("an unrelated edit changed an unknown stored provider")
 	}
 }
