@@ -17,6 +17,34 @@ function conversation(overrides: Partial<AgentConversation> = {}): AgentConversa
 }
 
 describe('component generator', () => {
+  it('displays the local Claude proposal as source and offers one-file approval', async () => {
+    const wrapper = mount(ComponentGenerator, { props: {
+      readiness: { ...ready, provider: 'claude' }, busy: false, error: '', conversations: [],
+      conversation: conversation({ provider: 'claude', status: 'waiting', pendingInteraction: {
+        requestId: 'draft-1', kind: 'approval', action: 'file_change',
+        proposedSource: '<template><p>Preview me</p></template>', affectedPaths: ['app/components/content/Hero.vue'],
+      } }),
+    } })
+    expect(wrapper.text()).toContain('Claude Code')
+    expect(wrapper.text()).not.toContain('Codex')
+    expect(wrapper.get('pre').text()).toContain('<template><p>Preview me</p></template>')
+    expect(wrapper.find('pre p').exists()).toBe(false)
+    expect(wrapper.find('[data-decision="approve_generation"]').exists()).toBe(false)
+    await wrapper.get('[data-decision="approve_once"]').trigger('click')
+    expect(wrapper.emitted('approve')?.[0]).toEqual(['draft-1', 'approve_once'])
+    await wrapper.setProps({ readiness: { ...ready, provider: 'codex' }, conversation: conversation({ provider: 'claude', status: 'ready' }) })
+    expect(wrapper.find('[data-action=follow-up]').exists()).toBe(false)
+  })
+
+  it('treats a disconnected coding tool as optional', () => {
+    const wrapper = mount(ComponentGenerator, { props: {
+      readiness: { provider: 'off', status: 'disabled', available: false }, busy: false, error: '', conversations: [],
+    } })
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.get('a').attributes('href')).toBe('/settings')
+  })
+
   it('starts with a naturally sized labelled prompt and generate action', async () => {
     const wrapper = mount(ComponentGenerator, {
       props: { readiness: ready, conversations: [], busy: false, error: '' },
@@ -83,7 +111,10 @@ describe('component generator', () => {
     await wrapper.setProps({ conversation: conversation({ items: [{ id: 'r2', type: 'reasoning', text: '' }] }) })
     expect(wrapper.get('[data-item="reasoning"]').text()).toContain('Summary not available')
 
+    await wrapper.setProps({ conversation: conversation({ status: 'completed' }) })
+    expect(wrapper.find('[data-action="follow-up"]').exists()).toBe(false)
     await wrapper.setProps({ conversation: conversation({ status: 'rebuilding_registry', registry: { state: 'running' } }) })
+    expect(wrapper.find('[data-action="follow-up"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Rebuilding component registry')
     await wrapper.setProps({ conversation: conversation({ status: 'ready', registry: { state: 'failed', problem: 'Build failed' }, generatedComponentId: 'hero' }) })
     expect(wrapper.get('[role="alert"]').text()).toContain('Build failed')

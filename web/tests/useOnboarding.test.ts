@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { builderURL, deriveOnboardingMilestone, shouldAutoOpenOnboarding, validatedDevURL } from '../composables/useOnboarding'
+import { builderURL, deriveOnboardingMilestone, shouldAutoOpenOnboarding, needsSystemSettings, validatedDevURL } from '../composables/useOnboarding'
 import type { OnboardingState, ProcessSnapshot, SystemHealth } from '../types/api'
 
 const available = { available: true }
@@ -11,6 +11,14 @@ function state(value: Partial<OnboardingState> = {}): OnboardingState {
 }
 
 describe('onboarding milestone derivation', () => {
+  it('only asks for system settings before a workspace or job and preserves existing journeys', () => {
+    expect(needsSystemSettings(undefined)).toBe(false)
+    expect(needsSystemSettings(state({ status: 'not_started' }))).toBe(true)
+    expect(needsSystemSettings(state({ settingsReviewedAt: 'now' }))).toBe(false)
+    expect(needsSystemSettings(state({ activeJobId: 'running' }))).toBe(false)
+    expect(needsSystemSettings(state({ workspaceId: 'w' }))).toBe(false)
+    expect(needsSystemSettings(state({ status: 'completed' }))).toBe(false)
+  })
   it('auto-opens only unfinished, unpaused journeys', () => {
     expect(shouldAutoOpenOnboarding('not_started')).toBe(true)
     expect(shouldAutoOpenOnboarding('active')).toBe(true)

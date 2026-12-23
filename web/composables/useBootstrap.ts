@@ -17,8 +17,10 @@ export function createBootstrap(api: BootstrapApi) {
   let pending: Promise<Bootstrap | undefined> | undefined
 
   function load(force = false): Promise<Bootstrap | undefined> {
-    if (state.value && !force) return Promise.resolve(state.value)
-    if (pending && !force) return pending
+    if (pending) return pending
+    if (!force && (state.value || error.value)) return Promise.resolve(state.value)
+    state.value = undefined
+    error.value = ''
     pending = api.get<Bootstrap>('/bootstrap')
       .then((value) => {
         state.value = value
@@ -38,8 +40,15 @@ export function createBootstrap(api: BootstrapApi) {
   }
 
   const isRust = computed(() => state.value?.backend === 'rust')
+  const isLocal = computed(() => {
+    const info = state.value
+    if (!info || typeof info.version !== 'string' || !info.version.trim()) return false
+    // Older Go launchers advertise only a version. An unknown backend or a
+    // managed workspace must never acquire local write access by inference.
+    return info.backend === 'go' || Object.keys(info).length === 1
+  })
 
-  return { state, error, load, has, isRust }
+  return { state, error, load, has, isRust, isLocal }
 }
 
 const useBootstrapState = createGlobalState(() => createBootstrap(useApi()))

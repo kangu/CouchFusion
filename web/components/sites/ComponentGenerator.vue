@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { toolLabels } from '../../utils/configuration'
 import AgentChangedFiles from './AgentChangedFiles.vue'
 import AgentInteractionCard from './AgentInteractionCard.vue'
 import type {
@@ -30,7 +31,13 @@ const emit = defineEmits<{
 
 const prompt = ref('')
 const followUpPrompt = ref('')
-const availableDecisions: AgentApprovalDecision[] = ['approve_once', 'approve_generation', 'decline', 'cancel']
+const availableDecisions = computed<AgentApprovalDecision[]>(() => props.conversation?.pendingInteraction?.proposedSource
+  ? ['approve_once', 'decline']
+  : ['approve_once', 'approve_generation', 'decline', 'cancel'])
+const tool = computed(() => toolLabels[props.readiness.provider || 'codex'])
+const author = computed(() => props.conversation?.provider ? toolLabels[props.conversation.provider] : tool.value)
+const disconnected = computed(() => props.readiness.status === 'disabled')
+const generatorTitle = computed(() => disconnected.value ? 'Component generation' : `Create component with ${tool.value}`)
 
 const retainedConversations = computed(() => props.conversations.filter(item => item.id !== props.conversation?.id))
 const baselineFiles = computed(() => props.conversation?.changedFiles?.filter(file => file.baselineDirty) || [])
@@ -38,9 +45,12 @@ const conversationFiles = computed(() => props.conversation?.changedFiles?.filte
 const canInterrupt = computed(() => ['active', 'waiting', 'interrupting'].includes(props.conversation?.status || ''))
 const canFollowUp = computed(() => Boolean(
   props.conversation
+  && props.readiness.available
+  && tool.value === author.value
   && props.conversation.bindingValid
   && !props.conversation.readOnly
-  && ['ready', 'completed', 'interrupted', 'failed'].includes(props.conversation.status),
+  && !props.conversation.activeTurn
+  && ['ready', 'interrupted', 'failed'].includes(props.conversation.status),
 ))
 const activityState = computed(() => {
   const conversation = props.conversation
@@ -48,7 +58,7 @@ const activityState = computed(() => {
   if (conversation.pendingInteraction) return { label: 'Waiting for your response', animated: false }
   if (conversation.registry.state === 'running') return { label: 'Rebuilding component registry…', animated: true }
   if (conversation.status === 'interrupting') return { label: 'Stopping the current turn…', animated: true }
-  if (conversation.status === 'active') return { label: 'Codex is working…', animated: true }
+  if (conversation.status === 'active') return { label: `${author.value} is working…`, animated: true }
   return undefined
 })
 const unavailableGuidance = computed(() => {
@@ -56,7 +66,9 @@ const unavailableGuidance = computed(() => {
   if (props.readiness.problem?.toLowerCase().includes('control')) {
     return 'The CouchFusion control database is unavailable. Check CouchDB, then reload this site.'
   }
+  if (props.readiness.provider === 'claude') return props.readiness.problem || 'Check your local Claude Code installation and sign-in in Settings.'
   return {
+    disabled: '',
     missing: 'Install Codex locally, then restart CouchFusion.',
     launch_failed: 'Could not start the local Codex service. Check the system page for diagnostics.',
     unsupported: 'Update Codex to a supported version, then restart CouchFusion.',
@@ -83,7 +95,7 @@ function submitFollowUp() {
 function itemRole(item: AgentConversationItem) {
   return {
     userMessage: 'You',
-    agentMessage: 'Codex',
+    agentMessage: author.value,
     reasoning: 'Reasoning summary',
     commandExecution: 'Command',
     fileChange: 'File change',
@@ -102,17 +114,18 @@ function statusLabel(status: string) {
 </script>
 
 <template>
-  <section class="component-generator" aria-label="Create component with Codex">
+  <section class="component-generator" :aria-label="generatorTitle">
     <header class="component-generator__header">
       <div>
         <p class="eyebrow">Local generation agent</p>
-        <h3>Create component with Codex</h3>
+        <h3>{{ generatorTitle }}</h3>
       </div>
-      <span v-if="readiness.available" class="status-lozenge">Codex ready</span>
+      <span v-if="readiness.available" class="status-lozenge">{{ tool }} ready</span>
     </header>
 
     <p v-if="error" class="notice notice--error" role="alert">{{ error }}</p>
     <p v-if="unavailableGuidance" class="notice notice--error" role="alert">{{ unavailableGuidance }}</p>
+    <p v-if="disconnected">Coding is off. <a href="/settings">Connect a local coding tool in Settings</a> to generate new components.</p>
 
     <form v-if="readiness.available && !conversation" class="agent-composer" @submit.prevent="submitCreate">
       <label for="agent-component-prompt">Describe the component</label>
@@ -125,7 +138,7 @@ function statusLabel(status: string) {
         required
       />
       <div class="agent-composer__footer">
-        <small>Include useful defaults and any child-content behavior.</small>
+        <small>{{ readiness.provider === 'claude' ? 'Claude Code will propose one Vue file. You review the source before it is saved.' : 'Include useful defaults and any child-content behavior.' }}</small>
         <button class="compact-button compact-button--primary" type="submit" :disabled="busy || !prompt.trim()">{{ busy ? 'Starting…' : 'Generate' }}</button>
       </div>
     </form>
@@ -147,6 +160,7 @@ function statusLabel(status: string) {
       <p v-if="!conversation.bindingValid" class="notice notice--error" role="alert">
         This site location has changed since the conversation started. Restore the binding to resume; this conversation is read-only.
       </p>
+      <p v-else-if="tool !== author">This conversation belongs to {{ author }}. Reconnect that tool in Settings to continue it.</p>
 
       <ol v-if="conversation.items?.length || activityState" class="agent-transcript" aria-label="Conversation transcript">
         <li v-for="item in conversation.items" :key="item.id" :data-item="item.type">
@@ -197,7 +211,7 @@ function statusLabel(status: string) {
         <label for="agent-follow-up">Continue this conversation</label>
         <textarea id="agent-follow-up" v-model="followUpPrompt" rows="2" maxlength="16384" required />
         <div class="agent-composer__footer">
-          <small>The original Codex thread and site context will be retained.</small>
+          <small>{{ conversation.provider === 'claude' ? 'Claude Code receives the last approved component. Manual edits are protected.' : 'The original Codex thread and site context will be retained.' }}</small>
           <button class="compact-button compact-button--primary" type="submit" data-action="follow-up" :disabled="busy || !followUpPrompt.trim()">Send follow-up</button>
         </div>
       </form>

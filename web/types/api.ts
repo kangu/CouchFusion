@@ -108,21 +108,48 @@ export interface ComponentPreviewHost {
 }
 
 export type ConfigSource = 'embedded' | 'global' | 'workspace'
+export type CodingProvider = 'off' | 'codex' | 'claude'
 
-export interface EffectiveConfig {
-  revision?: string
-  config: {
-    repos: Record<string, { url: string; branch: string; protocol: string; authPrompt: boolean }>
-    modules: Record<string, { description: string; extends: string }>
-    workspace: { defaultRoot: string }
-    prompts: { defaultLayerSelection: string[] }
-  }
+export interface StarterConfig {
+  url: string
+  branch: string
+  protocol: string
+  authPrompt: boolean
+}
+
+export interface ModuleConfig {
+  description: string
+  extends: string
+}
+
+export interface ConfigValues {
+  agent?: { provider: CodingProvider }
+  repos: Record<string, StarterConfig>
+  modules: Record<string, ModuleConfig>
+  workspace: { defaultRoot: string }
+  prompts: { defaultLayerSelection: string[] }
+}
+
+export interface ConfigLayer {
+  config: ConfigValues
   sources: Record<string, ConfigSource>
 }
 
-export interface WorkspaceConfigEdit {
+export interface EffectiveConfig extends ConfigLayer {
+  scope?: 'global' | 'workspace'
+  target?: string
   revision?: string
-  workspace: { defaultRoot: string }
+  inherited?: ConfigLayer
+}
+
+export interface WorkspaceConfigEdit {
+  agent?: { provider: CodingProvider }
+  revision?: string
+  reset?: string[]
+  repos?: Record<string, Partial<StarterConfig>>
+  modules?: Record<string, Partial<ModuleConfig>>
+  workspace?: { defaultRoot: string }
+  prompts?: { defaultLayerSelection: string[] }
 }
 
 export interface DependencyHealth {
@@ -143,6 +170,8 @@ export interface SystemHealth {
 
 export type OnboardingStatus = 'not_started' | 'active' | 'paused' | 'completed'
 export type OnboardingActionType =
+  | 'review_settings'
+  | 'use_existing_component'
   | 'select_workspace'
   | 'select_site'
   | 'select_component'
@@ -160,6 +189,8 @@ export interface OnboardingAction {
 }
 
 export interface OnboardingState {
+  settingsReviewedAt?: string
+  existingComponent?: boolean
   version: number
   status: OnboardingStatus
   workspaceId?: string
@@ -175,6 +206,7 @@ export interface OnboardingState {
 }
 
 export type AgentReadinessStatus =
+	| 'disabled'
 	| 'ready'
 	| 'missing'
 	| 'launch_failed'
@@ -183,6 +215,7 @@ export type AgentReadinessStatus =
 	| 'restarting'
 
 export interface AgentReadiness {
+	provider?: CodingProvider
 	status: AgentReadinessStatus
 	available: boolean
 	version?: string
@@ -254,6 +287,7 @@ export interface AgentQuestion {
 }
 
 export interface AgentInteraction {
+	proposedSource?: string
 	requestId: string
 	kind: AgentInteractionKind
 	action?: AgentApprovalAction
@@ -276,6 +310,7 @@ export interface AgentRegistryResult {
 }
 
 export interface AgentConversation {
+	provider?: CodingProvider
 	id: string
 	workspaceId: string
 	siteId: string

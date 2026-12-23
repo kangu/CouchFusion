@@ -1,11 +1,43 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
-defineProps<{ open: boolean; busy?: boolean }>()
+import { branchError, projectNameError } from '../../utils/configuration'
+import ProvisionDialog from './ProvisionDialog.vue'
+
 export interface LayerFormValue { name: string; branch: string }
+const props = defineProps<{ open: boolean; busy?: boolean; error?: string; defaultBranch?: string | undefined }>()
 const emit = defineEmits<{ close: []; submit: [value: LayerFormValue] }>()
 const review = ref(false)
-const form = reactive<LayerFormValue>({ name: '', branch: 'main' })
-function submit() { if (!review.value) review.value = true; else emit('submit', { ...form }) }
+const form = reactive<LayerFormValue>({ name: '', branch: props.defaultBranch || 'main' })
+
+function submit() {
+  if (props.busy || branchError(form.branch) || projectNameError(form.name)) return
+  if (!review.value) review.value = true
+  else emit('submit', { ...form })
+}
 </script>
 
-<template><div v-if="open" class="dialog-backdrop" @click.self="emit('close')"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="layer-title"><button class="dialog__close" type="button" aria-label="Close" @click="emit('close')">×</button><p class="eyebrow">Shared Nuxt layer</p><h2 id="layer-title">{{ review ? 'Review layer' : 'Create a layer' }}</h2><form @submit.prevent="submit"><template v-if="!review"><label>Layer name<input v-model="form.name" required pattern="[a-z0-9-]+"></label><label>Starter branch<input v-model="form.branch"></label></template><dl v-else class="review-list"><div><dt>Name</dt><dd>{{ form.name }}</dd></div><div><dt>Branch</dt><dd>{{ form.branch }}</dd></div></dl><div class="button-row"><button v-if="review" class="action-button" type="button" @click="review = false">Back</button><button class="action-button action-button--primary" type="submit" :disabled="busy">{{ review ? 'Create layer' : 'Review' }}</button></div></form></section></div></template>
+<template>
+  <ProvisionDialog v-if="open" title="Create a layer" :busy="busy" :error="error" @close="emit('close')">
+    <p class="eyebrow">Shared Nuxt layer</p>
+    <h2>{{ review ? 'Review layer' : 'Create a layer' }}</h2>
+    <form @submit.prevent="submit">
+      <template v-if="!review">
+        <label>Layer name<input v-model="form.name" required autocapitalize="off"
+          :aria-invalid="Boolean(form.name && projectNameError(form.name))" aria-describedby="layer-name-error"></label>
+        <small v-show="form.name && projectNameError(form.name)" id="layer-name-error" class="field-error">{{ projectNameError(form.name) }}</small>
+        <label>Starter branch<input v-model="form.branch" name="branch"></label>
+        <small v-if="branchError(form.branch)" class="field-error">{{ branchError(form.branch) }}</small>
+      </template>
+      <dl v-else class="review-list">
+        <div><dt>Name</dt><dd>{{ form.name }}</dd></div>
+        <div><dt>Branch</dt><dd>{{ form.branch }}</dd></div>
+      </dl>
+      <div class="button-row">
+        <button v-if="review" class="action-button" type="button" @click="review = false">Back</button>
+        <button class="action-button action-button--primary" type="submit" :disabled="busy || Boolean(branchError(form.branch) || projectNameError(form.name))">
+          {{ review ? 'Create layer' : 'Review' }}
+        </button>
+      </div>
+    </form>
+  </ProvisionDialog>
+</template>

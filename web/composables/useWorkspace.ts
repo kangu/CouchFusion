@@ -2,7 +2,7 @@ import { createGlobalState, useLocalStorage } from '@vueuse/core'
 import { ref, watch, type Ref } from 'vue'
 import type { WorkspaceSummary } from '../types/api'
 
-type WorkspaceIdentity = Pick<WorkspaceSummary, 'id'>
+type WorkspaceIdentity = Pick<WorkspaceSummary, 'id'> & Partial<Pick<WorkspaceSummary, 'name'>>
 
 export function createWorkspaceSelection(loadWorkspaces: () => Promise<WorkspaceIdentity[]>, storage: Ref<string | null>) {
   const activeWorkspaceId = ref<string | null>(storage.value)
@@ -45,6 +45,9 @@ const useWorkspaceState = createGlobalState(() => {
 
 export function useWorkspace() {
   const state = useWorkspaceState()
-  if (import.meta.client && !state.ready.value && !state.loading.value) void state.validate()
+  if (import.meta.client && !state.ready.value && !state.loading.value) {
+    // The active page handles unavailable sessions and offers a retry.
+    void state.validate().catch(() => undefined)
+  }
   return state
 }

@@ -8,7 +8,7 @@ import ComponentPreviewOverlay from '../components/sites/ComponentPreviewOverlay
 import AgentHealthCard from '../components/system/AgentHealthCard.vue'
 import HealthCard from '../components/system/HealthCard.vue'
 import WorkspaceForm from '../components/workspaces/WorkspaceForm.vue'
-import { builderURL, deriveOnboardingMilestone, validatedDevURL } from '../composables/useOnboarding'
+import { builderURL, deriveOnboardingMilestone, needsSystemSettings, validatedDevURL } from '../composables/useOnboarding'
 import type { SiteFormValue } from '../components/provision/SiteProvisionForm.vue'
 import type { WorkspaceFormValue } from '../components/workspaces/WorkspaceForm.vue'
 import type {
@@ -27,6 +27,7 @@ import type {
 
 const api = useApi()
 const onboarding = useOnboarding()
+const bootstrap = useBootstrap()
 const activity = useActivityStore()
 const agent = useAgentConversation()
 const health = ref<SystemHealth>()
@@ -52,6 +53,12 @@ let processTimer: ReturnType<typeof setTimeout> | undefined
 let previewTimer: ReturnType<typeof setTimeout> | undefined
 
 const state = computed(() => onboarding.state.value)
+const configuring = computed(() => needsSystemSettings(state.value))
+const globalSettings = useConfigResource(() => state.value && !configuring.value ? '' : undefined)
+const localSettings = useConfigResource(() => state.value?.workspaceId || undefined)
+const globalConfig = computed(() => globalSettings.effective.value?.config)
+const localConfig = computed(() => localSettings.effective.value?.config)
+const existingComponent = ref('')
 const workspaceValid = computed(() => Boolean(workspace.value?.available && workspace.value.id === state.value?.workspaceId))
 const siteValid = computed(() => Boolean(selectedSite.value && compatibleSite(selectedSite.value)))
 const componentValid = computed(() => registry.value.status === 'ready' && registry.value.components.some(item => item.id === state.value?.componentId))
@@ -71,7 +78,7 @@ const milestones = [
   ['Connect workspace', 'Initialize new or register exact path'],
   ['Create or select site', 'Content and Auth enabled'],
   ['Run locally', 'Install and start a managed dev server'],
-  ['Create and preview', 'Generate with Codex, then inspect'],
+  ['Create and preview', 'Generate a component or choose an existing one'],
   ['Place and verify', 'Save the homepage in Content Builder'],
 ] as const
 const currentMilestone = computed(() => milestones[currentStep.value - 1]!)
@@ -93,7 +100,7 @@ watch(currentStep, async (step, previous) => {
 })
 
 watch(() => ({ status: agent.conversation.value?.status, component: agent.conversation.value?.generatedComponentId || agent.conversation.value?.registry.generatedComponentId }), async (value, previous) => {
-  if (!value.component || value.status !== 'ready' || (previous?.status === 'ready' && previous.component === value.component)) return
+  if (state.value?.existingComponent || !value.component || value.status !== 'ready' || (previous?.status === 'ready' && previous.component === value.component)) return
   await loadRegistry()
   await act('select_component', value.component)
 })
@@ -102,8 +109,11 @@ async function load() {
   busy.value = 'load'
   error.value = ''
   try {
+    await bootstrap.load()
+    if (!bootstrap.isLocal.value) return
     await onboarding.load(true)
     if (state.value?.status === 'paused') await onboarding.dispatch({ action: 'resume' })
+    if (configuring.value) return
     const [healthResult, workspacesResult] = await Promise.all([
       api.get<SystemHealth>('/system/health'),
       api.get<WorkspaceSummary[]>('/workspaces'),
@@ -113,6 +123,35 @@ async function load() {
     await recoverSelections()
   } catch (cause) {
     error.value = message(cause, 'Could not prepare the getting-started journey.')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function finishSettings() {
+  if (busy.value) return
+  busy.value = 'settings'
+  try {
+    await onboarding.dispatch({ action: 'review_settings' })
+    await load()
+    await nextTick()
+    stepHeading.value?.focus()
+  } catch (cause) {
+    error.value = message(cause, 'Could not save your setup progress. Try again.')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function selectExistingComponent() {
+  if (!existingComponent.value || busy.value) return
+  busy.value = 'component'
+  try {
+    await onboarding.dispatch({ action: 'use_existing_component', resourceId: existingComponent.value })
+    previewOpenedThisSession.value = false
+    error.value = ''
+  } catch (cause) {
+    error.value = message(cause, 'Could not select the component.')
   } finally {
     busy.value = ''
   }
@@ -201,6 +240,7 @@ async function selectWorkspace(id: string) {
   await act('select_workspace', id)
   workspace.value = await api.get<WorkspaceDetail>(`/workspaces/${encodeURIComponent(id)}`)
   selectedSite.value = undefined
+  existingComponent.value = ''
   registry.value = { status: 'missing', components: [], canRebuild: false }
 }
 
@@ -364,8 +404,16 @@ async function confirmPlacement() {
 }
 
 async function pause() {
-  await act('pause')
-  await navigateTo('/')
+  if (busy.value) return
+  busy.value = 'pause'
+  try {
+    await onboarding.dispatch({ action: 'pause' })
+    await navigateTo('/')
+  } catch (cause) {
+    error.value = message(cause, 'Could not pause setup. Try again.')
+  } finally {
+    busy.value = ''
+  }
 }
 
 async function reset() {
@@ -411,10 +459,23 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
 </script>
 
 <template>
-  <section class="page-sheet onboarding-page">
+  <section v-if="!bootstrap.isLocal.value || !state" class="page-sheet">
+    <p v-if="bootstrap.error.value || error" class="notice notice--error" role="alert">
+      Could not open local setup. Check your connection or open a fresh launch link.
+      <button class="compact-button" type="button" @click="bootstrap.load(true).then(() => load())">Try again</button>
+    </p>
+    <p v-else-if="bootstrap.state.value && !bootstrap.isLocal.value">Getting Started is available in the local CouchFusion workbench.</p>
+    <p v-else role="status">Loading local setup…</p>
+  </section>
+  <section v-else-if="configuring">
+    <p v-if="error" class="notice notice--error" role="alert">{{ error }}</p>
+    <ConfigSettings setup-mode :busy="Boolean(busy)" @continue="finishSettings" @pause="pause" />
+  </section>
+  <section v-else class="page-sheet onboarding-page">
     <header class="onboarding-header">
-      <div><p class="eyebrow">First website runway</p><h1>Getting started</h1><p>Six explicit milestones from local tools to a saved Content Builder homepage.</p></div>
+      <div><h1>Getting started</h1><p>Connect a workspace, run a site and verify your homepage in Content Builder.</p></div>
       <div class="button-row">
+        <NuxtLink class="compact-button" to="/settings">System settings</NuxtLink>
         <button v-if="state?.status === 'active' || state?.status === 'not_started'" class="compact-button" type="button" @click="pause">Pause</button>
         <button v-if="state?.status === 'completed'" class="compact-button" type="button" @click="reset">Start another journey</button>
       </div>
@@ -449,20 +510,34 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
             <p v-if="!health.git.available">Git: run <code>xcode-select --install</code> on macOS, or <code>sudo apt-get install git</code> on Debian/Ubuntu.</p>
             <p v-if="!health.node.available">Node: install the current LTS release from nodejs.org, then verify it with <code>node --version</code>.</p>
           </div>
-          <p class="runway-note">Codex readiness is shown now, but becomes blocking only when you generate the component. Unsupported repairs include the exact manual command in their card.</p>
+          <p class="runway-note">Coding tools are optional. You can preview a component that is already in your site.</p>
           <button class="compact-button" type="button" :disabled="busy === 'load'" @click="load">Run checks again</button>
         </section>
 
         <section v-else-if="currentStep === 2" class="runway-section">
           <div class="runway-tabs" role="tablist" aria-label="Workspace connection method"><button type="button" role="tab" :aria-selected="workspaceMode === 'initialize'" @click="workspaceMode = 'initialize'">Initialize new</button><button type="button" role="tab" :aria-selected="workspaceMode === 'register'" @click="workspaceMode = 'register'">Register existing</button></div>
-          <div class="embedded-form"><WorkspaceForm :mode="workspaceMode" :busy="busy === 'workspace'" @submit="submitWorkspace" /></div>
+          <div v-if="globalConfig || workspaceMode === 'register'" class="embedded-form">
+            <WorkspaceForm :mode="workspaceMode" :busy="busy === 'workspace'" :default-root="globalConfig?.workspace.defaultRoot"
+              :default-branch="globalConfig?.repos.init?.branch" @submit="submitWorkspace" />
+          </div>
+          <p v-else-if="globalSettings.error.value" role="alert">{{ globalSettings.error.value }}
+            <button type="button" class="compact-button" @click="globalSettings.load()">Reload settings</button>
+          </p>
+          <p v-else role="status">Loading workspace defaults…</p>
           <button v-if="activeJob?.type === 'workspace.initialize' && activeJob.status === 'failed' && lastInitializePayload" class="compact-button" type="button" @click="registerPartialInitialization">Register this exact path</button>
           <div v-if="workspaces.length" class="selection-list"><h3>Or select a registered workspace</h3><button v-for="item in workspaces" :key="item.id" type="button" :disabled="!item.available" @click="selectWorkspace(item.id)"><strong>{{ item.name }}</strong><code>{{ item.root }}</code><span>{{ item.available ? 'Select →' : item.problem || 'Unavailable' }}</span></button></div>
         </section>
 
         <section v-else-if="currentStep === 3" class="runway-section">
           <div v-if="workspace?.sites.some(compatibleSite)" class="selection-list"><h3>Select a compatible site</h3><button v-for="item in workspace.sites.filter(compatibleSite)" :key="item.id" type="button" @click="selectSite(item)"><strong>{{ item.name }}</strong><span>Content + Auth · Select →</span></button></div>
-          <div class="embedded-form"><SiteProvisionForm :busy="busy === 'site'" :required-modules="['content', 'auth']" @submit="submitSite" /></div>
+          <div v-if="localConfig" class="embedded-form">
+            <SiteProvisionForm :busy="busy === 'site'" :required-modules="['content', 'auth']" :modules="Object.keys(localConfig.modules)"
+              :default-modules="localConfig.prompts.defaultLayerSelection" :default-branch="localConfig.repos.new?.branch" @submit="submitSite" />
+          </div>
+          <p v-else-if="localSettings.error.value" role="alert">{{ localSettings.error.value }}
+            <button type="button" class="compact-button" @click="localSettings.load()">Reload configuration</button>
+          </p>
+          <p v-else role="status">Loading site defaults…</p>
         </section>
 
         <section v-else-if="currentStep === 4" class="runway-section">
@@ -472,8 +547,20 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         </section>
 
         <section v-else-if="currentStep === 5" class="runway-section">
+          <form v-if="registry.status === 'ready' && registry.components.length" class="existing-component" @submit.prevent="selectExistingComponent">
+            <label for="existing-component">Preview an existing component</label>
+            <select id="existing-component" v-model="existingComponent">
+              <option value="">Choose a component</option>
+              <option v-for="component in registry.components" :key="component.id" :value="component.id">{{ component.label }}</option>
+            </select>
+            <button class="compact-button" type="submit" :disabled="!existingComponent || Boolean(busy)">Use this component</button>
+          </form>
+          <p v-else-if="!agent.readiness.value?.available" class="runway-note">
+            No registered components yet. Add one to the site and rebuild the registry, then
+            <button class="compact-button" type="button" @click="loadRegistry">Refresh components</button>.
+          </p>
           <ComponentGenerator :readiness="agent.readiness.value || health?.agent!" :conversations="agent.conversations.value as AgentConversation[]" :conversation="agent.conversation.value as AgentConversation | undefined" :busy="agent.busy.value" :error="agent.error.value || ''" @create="agent.create" @open="id => agent.open(state!.workspaceId!, state!.siteId!, id)" @follow-up="agent.followUp" @answer="agent.answer" @approve="agent.approve" @consent="agent.consent" @interrupt="agent.interrupt" />
-          <div class="preview-control"><div><h3>Preview generated component</h3><p>Starting the host and opening the fullscreen preview remain explicit.</p></div><button class="compact-button" type="button" :disabled="busy === 'preview' || previewHost.status === 'ready'" @click="startPreviewHost">{{ previewHost.status === 'starting' ? 'Starting…' : previewHost.status === 'ready' ? 'Preview host ready' : 'Start preview host' }}</button></div>
+          <div class="preview-control"><div><h3>Preview component</h3><p>Starting the host and opening the fullscreen preview remain explicit.</p></div><button class="compact-button" type="button" :disabled="busy === 'preview' || previewHost.status === 'ready'" @click="startPreviewHost">{{ previewHost.status === 'starting' ? 'Starting…' : previewHost.status === 'ready' ? 'Preview host ready' : 'Start preview host' }}</button></div>
           <div v-if="generatedComponent" class="generated-component"><strong>{{ generatedComponent.label }}</strong><code>{{ generatedComponent.id }}</code><div class="button-row"><button class="compact-button compact-button--primary" type="button" :disabled="previewHost.status !== 'ready'" @click="openPreview(generatedComponent)">Open fullscreen preview</button><button class="compact-button" type="button" :disabled="!previewOpenedThisSession" @click="confirmPreview">Confirm preview</button></div></div>
         </section>
 
@@ -482,14 +569,14 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
             <div class="builder-handoff"><p class="eyebrow">Manual handoff</p><h3>{{ generatedComponent?.label || state?.componentId }}</h3><ol><li>Open Content Builder and add this component to the homepage.</li><li>Save the page.</li><li>Verify the component in the live preview.</li></ol><p>Builder authentication uses your configured CouchDB account. CouchFusion never displays or transfers its credentials.</p><button class="compact-button compact-button--primary" type="button" :disabled="!handoffURL" @click="openBuilder">Open Content Builder ↗</button></div>
             <label class="placement-confirm"><input v-model="placementChecked" type="checkbox"> I saved the homepage and verified it in the live preview.</label><button class="action-button action-button--primary" type="button" :disabled="!placementChecked" @click="confirmPlacement">Complete getting started</button>
           </template>
-          <div v-else class="completion-summary"><span aria-hidden="true">✓</span><p class="eyebrow">Journey completed</p><h3>Your first website is running.</h3><p>{{ generatedComponent?.label || state.componentId }} was generated, previewed, and manually verified in Content Builder.</p><div class="button-row"><NuxtLink class="compact-button compact-button--primary" :to="`/workspaces/${state.workspaceId}/sites/${state.siteId}`">Open site workbench</NuxtLink><button class="compact-button" type="button" @click="reset">Start another journey</button></div></div>
+          <div v-else class="completion-summary"><span aria-hidden="true">✓</span><p class="eyebrow">Journey completed</p><h3>Your first website is running.</h3><p>{{ generatedComponent?.label || state.componentId }} was previewed and manually verified in Content Builder.</p><div class="button-row"><NuxtLink class="compact-button compact-button--primary" :to="`/workspaces/${state.workspaceId}/sites/${state.siteId}`">Open site workbench</NuxtLink><button class="compact-button" type="button" @click="reset">Start another journey</button></div></div>
         </section>
       </main>
 
       <aside class="runway-evidence" aria-label="Journey evidence and recovery">
         <header><p class="eyebrow">Evidence / recovery</p><strong>{{ state?.status?.replace('_', ' ') || 'loading' }}</strong></header>
         <p class="inspected-milestone"><strong>{{ String(inspectedStep).padStart(2, '0') }} · {{ milestones[inspectedStep - 1]![0] }}</strong><span>{{ milestones[inspectedStep - 1]![1] }}</span></p>
-        <dl><div><dt>Workspace</dt><dd>{{ workspace?.name || 'Not selected' }}</dd></div><div><dt>Site</dt><dd>{{ selectedSite?.name || 'Not selected' }}</dd></div><div><dt>Dev URL</dt><dd>{{ devURL || 'Not running' }}</dd></div><div><dt>Component</dt><dd>{{ generatedComponent?.label || state?.componentId || 'Not generated' }}</dd></div></dl>
+        <dl><div><dt>Workspace</dt><dd>{{ workspace?.name || 'Not selected' }}</dd></div><div><dt>Site</dt><dd>{{ selectedSite?.name || 'Not selected' }}</dd></div><div><dt>Dev URL</dt><dd>{{ devURL || 'Not running' }}</dd></div><div><dt>Component</dt><dd>{{ generatedComponent?.label || state?.componentId || 'Not selected' }}</dd></div></dl>
         <template v-if="activeJob"><JobStatus :job="activeJob" /><LogViewer :events="activeJob.events" :connected="!terminal(activeJob.status)" /></template>
         <template v-else-if="process"><p class="notice">Dev process: {{ process.status }}</p><LogViewer :events="process.events" :connected="process.status === 'running'" /></template>
         <button v-if="state?.workspaceId && currentStep > 2 && state.status !== 'completed'" class="evidence-change" type="button" @click="changeWorkspaceSelection">Change selection from workspace</button>

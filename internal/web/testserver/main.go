@@ -340,7 +340,16 @@ func (f *fixtureApplication) ConsumeJobSecret(string, string) (string, error) {
 	return "", jobs.ErrSecretUnavailable
 }
 
-func (f *fixtureApplication) AgentConversationList(context.Context, string, string) (app.AgentConversationCollection, error) {
+func (f *fixtureApplication) AgentConversationList(ctx context.Context, _, _ string) (app.AgentConversationCollection, error) {
+	if os.Getenv("COUCHFUSION_ONBOARDING_E2E") == "1" {
+		settings, err := f.GlobalConfig(ctx)
+		if err != nil {
+			return app.AgentConversationCollection{}, err
+		}
+		if settings.Config.Agent.Provider == "off" {
+			return app.AgentConversationCollection{Readiness: model.AgentReadiness{Provider: "off", Status: model.AgentDisabled}, Conversations: []model.Conversation{}}, nil
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.agentScenario && f.recoverOnList {

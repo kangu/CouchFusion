@@ -1,11 +1,45 @@
 <script setup lang="ts">
-import type { JobSnapshot, WorkspaceDetail } from '../../../../types/api'
-import type { SiteFormValue } from '../../../../components/provision/SiteProvisionForm.vue'
-definePageMeta({ middleware: 'workspace' })
-const route = useRoute(); const api = useApi(); const activity = useActivityStore(); const workspace = ref<WorkspaceDetail>(); const wizard = ref(false); const busy = ref(false); const error = ref('')
-const id = computed(() => String(route.params.workspaceId))
-onMounted(load)
-async function load() { try { workspace.value = await api.get(`/workspaces/${encodeURIComponent(id.value)}`) } catch (cause) { error.value = cause instanceof Error ? cause.message : 'Could not inspect sites.' } }
-async function createSite(value: SiteFormValue) { busy.value = true; try { const job = await api.post<JobSnapshot>(`/workspaces/${encodeURIComponent(id.value)}/sites`, value); activity.trackJob(job); wizard.value = false; await navigateTo('/activity') } catch (cause) { error.value = cause instanceof Error ? cause.message : 'Could not create site.' } finally { busy.value = false } }
+definePageMeta({ middleware: 'workspace', key: route => route.path })
+const {
+  id, workspace, error, load, local,
+  wizard, busy, submitError, create, effective, settingsError, reloadSettings,
+} = useWorkspaceInventory('sites')
 </script>
-<template><section class="page-sheet"><header class="page-header"><div><p class="eyebrow">Workspace inventory</p><h1>Sites</h1><p>Applications inspected from this workspace’s explicit <code>apps/</code> directory.</p></div><button class="compact-button compact-button--primary" type="button" @click="wizard = true">Create site</button></header><p v-if="error" class="notice notice--error">{{ error }}</p><div v-if="workspace?.sites.length" class="card-grid"><NuxtLink v-for="site in workspace.sites" :key="site.id" class="site-card" :to="`/workspaces/${id}/sites/${site.id}`"><p class="eyebrow">{{ site.packageManager || 'Package manager unknown' }}</p><h2>{{ site.name }}</h2><code>{{ site.root }}</code><div class="chip-row"><span v-for="module in site.modules" :key="module">{{ module }}</span></div><small>{{ site.dependenciesInstalled ? 'Dependencies installed' : 'Install required' }} →</small></NuxtLink></div><div v-else class="empty-state"><h2>No sites inspected.</h2><p>Create one through a reviewed provisioning job.</p></div></section><SiteWizard :open="wizard" :busy="busy" @close="wizard = false" @submit="createSite" /></template>
+
+<template>
+  <section class="page-sheet">
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">Workspace inventory</p>
+        <h1>Sites</h1>
+        <p>Applications in this workspace’s <code>apps/</code> directory.</p>
+      </div>
+      <button v-if="local" :disabled="!effective" class="compact-button compact-button--primary"
+        type="button" @click="wizard = true">Create site</button>
+    </header>
+    <p v-if="settingsError" role="alert" class="notice notice--error">
+      {{ settingsError }} <button type="button" class="compact-button" @click="reloadSettings">Reload configuration</button>
+    </p>
+    <p v-if="error" role="alert" class="notice notice--error">
+      {{ error }} <button type="button" class="compact-button" @click="load">Reload sites</button>
+    </p>
+    <p v-else-if="!workspace" role="status">Loading sites…</p>
+    <div v-else-if="workspace.sites.length" class="card-grid">
+      <NuxtLink v-for="site in workspace.sites" :key="site.id" class="site-card"
+        :to="`/workspaces/${id}/sites/${encodeURIComponent(site.id)}`">
+        <p class="eyebrow">{{ site.packageManager || 'Package manager unknown' }}</p>
+        <h2>{{ site.name }}</h2>
+        <code>{{ site.root }}</code>
+        <div class="chip-row"><span v-for="module in site.modules" :key="module">{{ module }}</span></div>
+        <small>{{ site.dependenciesInstalled ? 'Dependencies installed' : 'Install required' }} →</small>
+      </NuxtLink>
+    </div>
+    <div v-else class="empty-state">
+      <h2>No sites found.</h2>
+      <p v-if="local">Create a site from the configured starter.</p>
+    </div>
+  </section>
+  <SiteWizard v-if="wizard && effective" open :busy="busy" :error="submitError"
+    :default-branch="effective.config.repos.new?.branch" :modules="Object.keys(effective.config.modules)"
+    :default-modules="effective.config.prompts.defaultLayerSelection" @close="wizard = false" @submit="create" />
+</template>

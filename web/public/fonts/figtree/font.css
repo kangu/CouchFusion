@@ -1,0 +1,14 @@
+/* Keep OFL.txt with this file. */
+:root { --taste-gap-figtree: normal; }
+.ts-title {
+  font-family: "Figtree", system-ui, sans-serif;
+  font-weight: 560;
+  letter-spacing: var(--taste-gap-figtree);
+}
+@font-face {
+  font-family: "Figtree";
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+  src: url("./Figtree.woff2") format("woff2");
+}

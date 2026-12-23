@@ -20,6 +20,7 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
+      htmlAttrs: { lang: 'en' },
       title: 'CouchFusion Workbench',
       meta: [
         { name: 'description', content: 'Local control plane for CouchFusion workspaces and sites.' },

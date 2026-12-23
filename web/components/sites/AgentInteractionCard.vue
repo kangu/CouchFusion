@@ -38,6 +38,7 @@ function submitAnswers() {
       {{ interaction.kind === 'question' ? 'Clarification needed' : interaction.kind === 'consent' ? 'Explicit consent' : 'Approval required' }}
     </p>
     <h4 v-if="interaction.summary">{{ interaction.summary }}</h4>
+    <pre v-if="interaction.proposedSource" class="component-proposal" tabindex="0" aria-label="Proposed component source"><code>{{ interaction.proposedSource }}</code></pre>
 
     <ul v-if="interaction.affectedPaths?.length" class="agent-interaction__paths" aria-label="Affected paths">
       <li v-for="path in interaction.affectedPaths" :key="path"><code>{{ path }}</code></li>
@@ -87,3 +88,17 @@ function submitAnswers() {
     </div>
   </article>
 </template>
+
+<style scoped>
+.component-proposal {
+  max-height: 28rem;
+  min-width: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 1rem;
+  background: var(--ink);
+  color: var(--paper);
+  font: .85rem/1.5 var(--mono);
+}
+</style>

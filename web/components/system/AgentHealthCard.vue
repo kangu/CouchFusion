@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { toolLabels } from '../../utils/configuration'
 import type { AgentReadiness } from '../../types/api'
 
 const props = defineProps<{ readiness: AgentReadiness }>()
+const tool = computed(() => toolLabels[props.readiness.provider || 'codex'])
+const disabled = computed(() => props.readiness.status === 'disabled')
 
 const guidance = computed(() => {
+  if (props.readiness.problem?.toLowerCase().includes('control')) return 'Check CouchDB, then rerun the system checks.'
+  if (props.readiness.provider === 'claude') return props.readiness.available ? '' : 'Check Claude Code with claude auth status and sign in with claude auth login.'
   switch (props.readiness.status) {
     case 'missing':
     case 'launch_failed':
@@ -24,16 +29,21 @@ const controlState = computed(() => props.readiness.problem?.toLowerCase().inclu
 </script>
 
 <template>
-  <article class="health-card agent-health-card" :class="{ 'health-card--down': !readiness.available }">
+  <article v-if="disabled" class="health-card agent-health-card">
+    <h2>Component generation</h2>
+    <p class="health-card__state">Optional coding tools are off.</p>
+    <a href="/settings">Connect a local coding tool</a>
+  </article>
+  <article v-else class="health-card agent-health-card" :class="{ 'health-card--down': !readiness.available }">
     <header>
       <span class="signal" :class="{ 'signal--danger': !readiness.available, 'signal--waiting': readiness.status === 'restarting' }" />
       <p class="eyebrow">Local agent</p>
     </header>
-    <h2>Codex generation</h2>
+    <h2>{{ tool }} generation</h2>
     <p class="health-card__state">{{ readiness.problem || (readiness.available ? 'Available for component generation' : readiness.status) }}</p>
     <dl class="review-list">
-      <div><dt>Codex binary</dt><dd>{{ readiness.version || 'Not verified' }}</dd></div>
-      <div><dt>App server</dt><dd>{{ readiness.available ? 'Ready' : readiness.status.replaceAll('_', ' ') }}</dd></div>
+      <div><dt>{{ tool }} binary</dt><dd>{{ readiness.version || 'Not verified' }}</dd></div>
+      <div><dt>{{ readiness.provider === 'claude' ? 'Local CLI' : 'App server' }}</dt><dd>{{ readiness.available ? 'Ready' : readiness.status.replaceAll('_', ' ') }}</dd></div>
       <div><dt>Local account</dt><dd>{{ readiness.accountType || (readiness.status === 'unauthenticated' ? 'Authentication required' : 'Not reported') }}</dd></div>
       <div><dt>couchfusion-control</dt><dd>{{ controlState }}</dd></div>
       <div><dt>Component skill</dt><dd>{{ readiness.available ? 'Registered' : 'Pending agent readiness' }}</dd></div>

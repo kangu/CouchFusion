@@ -10,8 +10,11 @@ const error = ref('')
 const dialog = ref<'register' | 'initialize' | null>(null)
 const forgetting = ref<WorkspaceSummary | null>(null)
 // The Rust backend serves a fixed, configured workspace: no register/initialize/forget.
-const bootstrap = useBootstrap()
-const managed = computed(() => bootstrap.isRust.value)
+const { bootstrap, effective, error: settingsError, load: reloadSettings } = useConfigResource()
+const managed = computed(() => !bootstrap.isLocal.value)
+const submitting = ref(false)
+const submitError = ref('')
+watch(dialog, () => { submitError.value = '' })
 
 onMounted(load)
 async function load() {
@@ -21,6 +24,9 @@ async function load() {
   finally { loading.value = false }
 }
 async function submit(payload: WorkspaceFormValue) {
+  if (submitting.value || managed.value || !dialog.value) return
+  submitError.value = ''
+  submitting.value = true
   try {
     if (dialog.value === 'register') {
       const workspace = await api.post<WorkspaceSummary>('/workspaces/register', payload)
@@ -29,7 +35,8 @@ async function submit(payload: WorkspaceFormValue) {
       const job = await api.post<JobSnapshot>('/workspaces/initialize', payload)
       activity.trackJob(job); dialog.value = null; await navigateTo('/activity')
     }
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : 'Workspace action failed.' }
+  } catch (cause) { submitError.value = describeLocalError(cause) }
+  finally { submitting.value = false }
 }
 async function forget() {
   if (!forgetting.value) return
@@ -46,13 +53,18 @@ function date(value: string) { return value ? new Intl.DateTimeFormat(undefined,
 
 <template>
   <section class="page-sheet">
-    <header class="page-header"><div><p class="eyebrow">Explicit registry</p><h1>Workspaces</h1><p>Known locations only. CouchFusion never searches your disk for projects.</p></div><div v-if="!managed" class="button-row"><button class="compact-button" type="button" @click="dialog = 'register'">Register existing</button><button class="compact-button compact-button--primary" type="button" @click="dialog = 'initialize'">Initialize new</button></div></header>
+    <header class="page-header"><div><p class="eyebrow">Explicit registry</p><h1>Workspaces</h1><p>Known locations only. CouchFusion never searches your disk for projects.</p></div><div v-if="!managed" class="button-row"><button class="compact-button" type="button" @click="dialog = 'register'">Register existing</button><button class="compact-button compact-button--primary" type="button" :disabled="!effective" @click="dialog = 'initialize'">Initialize new</button></div></header>
+    <p v-if="settingsError" class="notice notice--error" role="alert">
+      {{ settingsError }} <button class="compact-button" type="button" @click="reloadSettings">Reload settings</button>
+    </p>
     <p v-if="error" class="notice notice--error" role="alert">{{ error }}</p><p v-if="loading" class="empty-state">Reading the explicit registry…</p>
     <div v-else-if="workspaces.length" class="card-grid">
       <article v-for="workspace in workspaces" :key="workspace.id" class="workspace-card" :class="{ 'workspace-card--unavailable': !workspace.available }"><header><span class="signal" :class="{ 'signal--danger': !workspace.available }" /><span>{{ workspace.available ? 'Available' : 'Unavailable' }}</span></header><h2>{{ workspace.name }}</h2><code>{{ workspace.root }}</code><p v-if="workspace.problem" class="notice notice--error">{{ workspace.problem }}</p><small>Last opened {{ date(workspace.lastOpenedAt) }}</small><div class="button-row"><button class="compact-button compact-button--primary" type="button" :disabled="!workspace.available" @click="openWorkspace(workspace)">Open</button><button v-if="!managed" class="compact-button" type="button" @click="forgetting = workspace">Forget</button></div></article>
     </div>
     <div v-else class="empty-state"><p class="eyebrow">Registry empty</p><h2>Connect the first workspace.</h2><p>Enter an exact absolute path to register an existing project, or initialize a new CouchFusion structure.</p></div>
   </section>
-  <WorkspaceDialog :open="dialog !== null" :mode="dialog || 'register'" @close="dialog = null" @submit="submit" />
+  <WorkspaceDialog v-if="dialog && !managed" open :mode="dialog" :busy="submitting" :error="submitError"
+    :default-root="effective?.config.workspace.defaultRoot" :default-branch="effective?.config.repos.init?.branch"
+    @close="dialog = null" @submit="submit" />
   <div v-if="forgetting" class="dialog-backdrop" @click.self="forgetting = null"><section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="forget-title"><p class="eyebrow">Registry only</p><h2 id="forget-title">Forget {{ forgetting.name }}?</h2><p>This removes the workspace from CouchFusion’s registry. Files at <code>{{ forgetting.root }}</code> remain untouched.</p><div class="button-row"><button class="action-button" type="button" @click="forgetting = null">Keep workspace</button><button class="action-button action-button--primary" type="button" @click="forget">Forget registration</button></div></section></div>
 </template>

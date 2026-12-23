@@ -1,6 +1,10 @@
 import { computed, readonly } from 'vue'
 import type { OnboardingAction, OnboardingState, OnboardingStatus, ProcessSnapshot, SystemHealth } from '../types/api'
 
+export function needsSystemSettings(state?: OnboardingState) {
+  return Boolean(state && state.status !== 'completed' && !state.workspaceId && !state.activeJobId && !state.settingsReviewedAt)
+}
+
 export function shouldAutoOpenOnboarding(status?: OnboardingStatus) {
   return status === 'not_started' || status === 'active'
 }
