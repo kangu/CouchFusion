@@ -20,6 +20,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/couchdb"
 	"github.com/nuxt-apps/couchfusion/internal/editor"
 	"github.com/nuxt-apps/couchfusion/internal/gitsetup"
+	"github.com/nuxt-apps/couchfusion/internal/gitutil"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
 	"github.com/nuxt-apps/couchfusion/internal/preview"
@@ -112,7 +113,7 @@ func (s *Service) InitializeWorkspace(ctx context.Context, request InitializeWor
 			if err != nil {
 				return err
 			}
-			if err := s.dependencies.Provisioner.Initialize(jobContext, cfg, request, reporter); err != nil {
+			if err := s.dependencies.Provisioner.Initialize(provisioningContext(jobContext, sessionID), cfg, request, reporter); err != nil {
 				return provisioningError(err, sessionID, "Workspace provisioning failed",
 					"The layers directory contains files. Choose Register existing or a different workspace path.")
 			}
@@ -386,7 +387,7 @@ func (s *Service) startSiteJob(ctx context.Context, workspaceLock, root string, 
 			if err != nil {
 				return err
 			}
-			if err := s.dependencies.Provisioner.CreateSite(jobContext, cfg, root, request, reporter); err != nil {
+			if err := s.dependencies.Provisioner.CreateSite(provisioningContext(jobContext, sessionID), cfg, root, request, reporter); err != nil {
 				return provisioningError(err, sessionID, "Site provisioning failed",
 					"The site directory contains files. Choose a different site name.")
 			}
@@ -430,7 +431,7 @@ func (s *Service) startLayerJob(ctx context.Context, workspaceLock, root string,
 			if err != nil {
 				return err
 			}
-			if err := s.dependencies.Provisioner.CreateLayer(jobContext, cfg, root, request, reporter); err != nil {
+			if err := s.dependencies.Provisioner.CreateLayer(provisioningContext(jobContext, sessionID), cfg, root, request, reporter); err != nil {
 				return provisioningError(err, sessionID, "Layer provisioning failed",
 					"The layer directory contains files. Choose a different layer name.")
 			}
@@ -751,7 +752,17 @@ func (s *Service) provisioningConfig(path, root, key, sessionID string) (config.
 	return effective.Config, nil
 }
 
+func provisioningContext(ctx context.Context, sessionID string) context.Context {
+	if sessionID == CLISessionID {
+		return ctx
+	}
+	return gitutil.WithoutPrompts(ctx)
+}
+
 func provisioningError(err error, sessionID, failure, recovery string) error {
+	if sessionID != CLISessionID && errors.Is(err, gitutil.ErrUnattendedClone) {
+		return &Error{Code: ErrorGit, Message: "Git could not clone the starter. Check the URL and branch, then verify the credential helper or SSH agent and known host before retrying.", cause: err}
+	}
 	if sessionID != CLISessionID && (errors.Is(err, workspace.ErrCredentialsRequired) || errors.Is(err, workspace.ErrAuthUnavailable)) {
 		return &Error{Code: ErrorConfig, Message: "Auth needs local CouchDB admin credentials and a cookie secret. Check CouchDB or enter credentials for this site and try again. No site was cloned.", cause: err}
 	}

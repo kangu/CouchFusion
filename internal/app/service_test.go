@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -269,6 +270,71 @@ func TestWebAuthJobExplainsMissingCredentialsBeforeClone(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "apps", "studio")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("partial site created")
+	}
+}
+
+func TestWebCloneIsNoninteractiveAndPreservesLegacyEnvironment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Git shim")
+	}
+	root, bin := t.TempDir(), t.TempDir()
+	for _, name := range []string{"apps", "layers"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := `#!/bin/sh
+printf '%s\n' "$GIT_TERMINAL_PROMPT" "$GIT_ASKPASS" "$GIT_SSH_COMMAND" "$GCM_INTERACTIVE" "$SSH_AUTH_SOCK" "$@" > "$CF_CLONE_RECORD"
+echo "private helper diagnostics" >&2
+exit 128
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(git), 0700); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(bin, "args")
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", bin)
+	t.Setenv("CF_CLONE_RECORD", record)
+	t.Setenv("GIT_TERMINAL_PROMPT", "1")
+	t.Setenv("GIT_ASKPASS", "ask-user")
+	t.Setenv("GIT_SSH_COMMAND", "ssh-interactive")
+	t.Setenv("GCM_INTERACTIVE", "always")
+	t.Setenv("SSH_AUTH_SOCK", "agent-socket")
+	service := newServiceForTest(t, Dependencies{
+		Registry: &registryFake{entries: []registry.Entry{{ID: "w1", Root: root, Available: true}}},
+		Configs:  LocalConfigs{}, Provisioner: workspaceProvisioner{},
+	})
+	check := func(job jobs.Snapshot, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		failed := waitForJobStatus(t, service, job.ID, jobs.Failed)
+		args, err := os.ReadFile(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(string(args), "0\n\nssh -o BatchMode=yes") || !strings.Contains(string(args), "\nnever\nagent-socket\n") || !strings.Contains(string(args), "\n--\n") {
+			t.Errorf("%s may prompt for credentials", job.Type)
+		}
+		if failed.Error == nil || !strings.Contains(failed.Error.Message, "SSH agent") || strings.Contains(failed.Error.Message, "private helper") {
+			t.Errorf("%s missing safe recovery guidance", job.Type)
+		}
+		if err := os.Remove(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(service.InitializeWorkspace(t.Context(), InitializeWorkspaceRequest{Root: root}, "browser"))
+	check(service.CreateSite(t.Context(), "w1", CreateSiteRequest{Name: "shop", DBLoginPrefix: "ac"}, "browser"))
+	check(service.CreateLayer(t.Context(), "w1", CreateLayerRequest{Name: "test-layer"}, "browser"))
+	job, err := service.CreateSiteAtRoot(t.Context(), root, CreateSiteRequest{Name: "legacy", DBLoginPrefix: "ac"}, CLISessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForJobStatus(t, service, job.ID, jobs.Failed)
+	args, err := os.ReadFile(record)
+	if err != nil || !strings.HasPrefix(string(args), "1\nask-user\nssh-interactive\nalways\nagent-socket\nclone\n") {
+		t.Fatal("CLI Git environment or invocation changed")
 	}
 }
 

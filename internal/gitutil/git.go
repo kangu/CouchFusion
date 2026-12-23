@@ -3,6 +3,7 @@ package gitutil
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,6 +21,16 @@ type cloneConfig struct {
 
 // CloneOption customizes git clone execution.
 type CloneOption func(*cloneConfig)
+
+type unattendedKey struct{}
+
+var ErrUnattendedClone = errors.New("unattended Git clone failed")
+
+// WithoutPrompts marks a job whose owner cannot respond to a terminal or
+// desktop credential dialog. Helpers and an existing SSH agent are still usable.
+func WithoutPrompts(ctx context.Context) context.Context {
+	return context.WithValue(ctx, unattendedKey{}, true)
+}
 
 // WithOutput directs clone stdout and stderr to the given writer.
 func WithOutput(w io.Writer) CloneOption {
@@ -76,6 +87,15 @@ func buildCloneConfig(opts []CloneOption) cloneConfig {
 // Clone clones the provided repository into targetDir.
 func Clone(ctx context.Context, repoURL, branch, targetDir string, protocol string, authPrompt bool, opts ...CloneOption) error {
 	cfg := buildCloneConfig(opts)
+	unattended, _ := ctx.Value(unattendedKey{}).(bool)
+	if unattended {
+		if protocol == "https" && authPrompt {
+			return ErrUnattendedClone
+		}
+		// Network helpers may print credentials or private repository URLs.
+		cfg.stdout, cfg.stderr = io.Discard, io.Discard
+		cfg.logf = func(string, ...any) {}
+	}
 
 	cloneURL := repoURL
 
@@ -91,16 +111,32 @@ func Clone(ctx context.Context, repoURL, branch, targetDir string, protocol stri
 	}
 
 	args := []string{"clone"}
+	if unattended {
+		args = []string{"-c", "credential.interactive=false", "-c", "core.askPass=", "clone"}
+	}
 	if branch != "" {
 		args = append(args, "--branch", branch)
+	}
+	if unattended {
+		args = append(args, "--")
 	}
 	args = append(args, cloneURL, targetDir)
 
 	cmd := exec.CommandContext(ctx, "git", args...)
+	if unattended {
+		cmd.Env = append(os.Environ(),
+			"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "GCM_INTERACTIVE=never",
+			"SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never",
+			"GIT_SSH_COMMAND=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes",
+		)
+	}
 	cmd.Stdout = cfg.stdout
 	cmd.Stderr = cfg.stderr
 
 	if err := cmd.Run(); err != nil {
+		if unattended {
+			return ErrUnattendedClone
+		}
 		return fmt.Errorf("git clone failed: %w", err)
 	}
 
