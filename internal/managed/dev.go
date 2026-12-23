@@ -276,14 +276,31 @@ func (d *devSession) probe(ctx context.Context, token string) bool {
 }
 
 func (d *devSession) control(parent context.Context, method, path, token string, body []byte, timeout time.Duration, limit int64) (int, []byte, error) {
+	var data []byte
+	status, err := d.controlStream(parent, method, path, token, body, timeout, func(_ int, r io.Reader) error {
+		if limit == 0 {
+			return nil
+		}
+		var err error
+		data, err = io.ReadAll(io.LimitReader(r, limit+1))
+		if int64(len(data)) > limit {
+			data = nil
+			return errFileTooLarge
+		}
+		return err
+	})
+	return status, data, err
+}
+
+func (d *devSession) controlStream(parent context.Context, method, path, token string, body []byte, timeout time.Duration, consume func(int, io.Reader) error) (int, error) {
 	if path != "/" && !strings.HasPrefix(path, "/__couchfusion/control/") {
-		return 0, nil, errors.New("invalid internal dev path")
+		return 0, errors.New("invalid internal dev path")
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, fmt.Sprintf("http://127.0.0.1:%d%s", d.site.DevPort, path), bytes.NewReader(body))
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
@@ -294,15 +311,8 @@ func (d *devSession) control(parent context.Context, method, path, token string,
 	}
 	res, err := d.server.client.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	defer res.Body.Close()
-	if limit == 0 {
-		return res.StatusCode, nil, nil
-	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if int64(len(b)) > limit {
-		return res.StatusCode, nil, errFileTooLarge
-	}
-	return res.StatusCode, b, err
+	return res.StatusCode, consume(res.StatusCode, res.Body)
 }

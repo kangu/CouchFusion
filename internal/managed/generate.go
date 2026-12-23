@@ -115,6 +115,14 @@ func (t *task) runAgentUnit(spec runSpec, a *agentOutcome) *controlapi.Error {
 		return problem("filesystem", "Could not write the agent run spec.")
 	}
 	defer os.Remove(specFile)
+	var handoff *screenshotHandoff
+	if spec.image != nil {
+		handoff, err = bindScreenshot(filepath.Join(filepath.Dir(specFile), spec.JobID+".sock"), cfg.Server.Runner)
+		if err != nil {
+			return problem("filesystem", "Could not prepare the screenshot handoff.")
+		}
+		defer handoff.Close()
+	}
 	if atomicFile(outFile, nil, 0600) != nil {
 		return problem("filesystem", "Could not prepare the agent output.")
 	}
@@ -133,6 +141,9 @@ func (t *task) runAgentUnit(spec runSpec, a *agentOutcome) *controlapi.Error {
 	}()
 	if err = units.action(ctx, "start", unit); err != nil {
 		return problem("process", "Could not start the agent unit.")
+	}
+	if handoff != nil && handoff.send(ctx, *spec.image) != nil {
+		return problem("process", "The agent did not receive the screenshot.")
 	}
 	t.info("codex.start", "Codex is working on the request.")
 	for ctx.Err() == nil {
@@ -164,13 +175,17 @@ func writeAgentSpec(name string, data []byte, runner string) error {
 	if runner == "process_group" {
 		return atomicFile(name, data, 0600)
 	}
-	group, err := user.LookupGroup("cfsrc")
-	if err != nil {
-		return err
-	}
-	gid, err := strconv.Atoi(group.Gid)
+	gid, err := sourceGroup()
 	if err != nil {
 		return err
 	}
 	return atomicGroupFile(name, data, 0640, gid)
+}
+
+func sourceGroup() (int, error) {
+	group, err := user.LookupGroup("cfsrc")
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(group.Gid)
 }

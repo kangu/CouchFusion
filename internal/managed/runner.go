@@ -18,13 +18,14 @@ import (
 )
 
 type runSpec struct {
-	JobID           string `json:"jobId"`
-	Screenshot      bool   `json:"screenshot,omitempty"`
-	Prompt          string `json:"prompt"`
-	ThreadID        string `json:"threadId,omitempty"`
-	Kind            string `json:"kind"`
-	Model           string `json:"model,omitempty"`
-	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	image           *string // in-memory handoff only, never serialized into the spec
+	JobID           string  `json:"jobId"`
+	Screenshot      bool    `json:"screenshot,omitempty"`
+	Prompt          string  `json:"prompt"`
+	ThreadID        string  `json:"threadId,omitempty"`
+	Kind            string  `json:"kind"`
+	Model           string  `json:"model,omitempty"`
+	ReasoningEffort string  `json:"reasoningEffort,omitempty"`
 }
 
 var agentID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
@@ -36,6 +37,7 @@ func validPrompt(text string) bool {
 
 func (spec runSpec) valid() bool {
 	return agentID.MatchString(spec.JobID) && validPrompt(spec.Prompt) &&
+		(!spec.Screenshot || (spec.Kind == "request" && spec.ThreadID == "")) &&
 		(spec.ThreadID == "" || agentID.MatchString(spec.ThreadID)) &&
 		(spec.Kind == "" || spec.Kind == "component" || spec.Kind == "request") &&
 		(spec.Model == "" || config.ValidModel(spec.Model)) &&
@@ -71,7 +73,7 @@ func RunAgent(ctx context.Context, app, specDir, workspace, codex string, out io
 	}
 	dir := filepath.Join(workspace, "apps", app)
 	if spec.Screenshot {
-		return errors.New("unsupported screenshot request")
+		return runScreenshot(ctx, spec, specDir, dir, codex, out)
 	}
 	args := []string{"exec", "--json", "--skip-git-repo-check", "-C", dir,
 		"--sandbox", "workspace-write", "-c", `approval_policy="never"`,

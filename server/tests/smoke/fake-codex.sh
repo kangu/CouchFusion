@@ -1,11 +1,20 @@
 #!/bin/sh
 # Fake `codex exec --json … -C <dir> … -`: reads the prompt from stdin (must be closed by the
 # runner), creates one content component and prints codex-style JSONL events.
+if [ "${1:-}" = app-server ]; then
+  exec python3 "$(dirname "$0")/fake-app-server.py" "$@"
+fi
 dir=""
 while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { dir="$2"; shift; }; shift; done
 cat > /dev/null
 echo '{"type":"thread.started","thread_id":"fake-thread-1"}'
 echo '{"type":"turn.started"}'
+if [ -f "$dir/.couchfusion/request/context.json" ]; then
+  grep -q 'Original body' "$dir/.couchfusion/request/pages/001.json" || exit 1
+  echo '{"summary":"Updated home","operations":[{"op":"page.update","path":"/","body":"Updated body"}]}' > "$dir/.couchfusion/request/operations.json"
+  echo '{"type":"turn.completed"}'
+  exit 0
+fi
 # Stay busy briefly so the smoke test can observe the agent marker while the job runs.
 sleep 1.5
 f="$dir/app/components/content/PricingTable.vue"

@@ -78,6 +78,14 @@ slot_port={slot}
 dev_port={dev}
 dev_unit="cf-dev@blog.service"
 agent_unit="cf-agent@blog.service"
+[process_group."cf-dev@blog.service"]
+argv=["{sys.executable}", "{HERE}/fake-dev.py"]
+cwd="{app}"
+env_files=["{root}/run/dev/blog.env"]
+[process_group."cf-agent@blog.service"]
+argv=["{root}/runner", "agent-runner", "--app", "blog", "--spec-dir", "{root}/run/agent", "--workspace", "{root}/ws", "--codex", "{HERE}/fake-codex.sh"]
+cwd="{root}"
+stdout_append="{root}/state/agent-out/blog.jsonl"
 """)
     return config, cp
 
@@ -109,6 +117,9 @@ def exchange(port, path):
 
 @contextmanager
 def serve(binary, config, port):
+    runner = config.parent / "runner"
+    runner.unlink(missing_ok=True)
+    runner.symlink_to(binary)
     proc = subprocess.Popen([binary, "serve", "--config", config], cwd=config.parent,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     try:
@@ -195,6 +206,66 @@ def check_runner(rust, go, root):
     print("Agent argv, component and request prompts, and resume matched")
 
 
+def post(port, cookie, route, payload, key=""):
+    with closing(HTTPConnection("127.0.0.1", port, timeout=8)) as client:
+        headers = {"Cookie": cookie, "Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"}
+        if key:
+            headers["Idempotency-Key"] = key
+        client.request("POST", API + SITE + route, json.dumps(payload), headers=headers)
+        response = client.getresponse()
+        answer = json.loads(response.read())
+        assert response.status == 202, (route, response.status, answer.get("error"))
+        return answer["data"]
+
+
+def completed(port, cookie, job):
+    for _ in range(150):
+        current = fetch(port, cookie, "/jobs/" + job["id"])
+        if current["status"] == "succeeded":
+            return current
+        assert current["status"] in ("queued", "running"), current.get("error")
+        time.sleep(0.1)
+    raise AssertionError("Timed out waiting for job")
+
+
+def check_pages(rust, go, root):
+    config, port = setup(root)
+    pending = None
+    for index, binary in enumerate((rust, go, rust)):
+        login = link(binary, config)
+        with serve(binary, config, port):
+            cookie = exchange(port, login)
+            post(port, cookie, "/dev/start", {})
+            try:
+                for _ in range(120):
+                    if fetch(port, cookie, SITE + "/dev")["status"] == "ready":
+                        break
+                    time.sleep(0.1)
+                assert fetch(port, cookie, SITE + "/pages")["pages"][0]["path"] == "/"
+                if pending:
+                    history = fetch(port, cookie, SITE + "/requests")["requests"]
+                    assert any(row["id"] == pending and row["proposal"] == "pending" for row in history)
+                    route = f"/requests/{pending}/apply"
+                    applied = completed(port, cookie, post(port, cookie, route, {}))
+                    assert applied["result"]["applied"][0]["path"] == "/"
+                    assert post(port, cookie, route, {})["id"] == applied["id"]
+                    assert (root / f"state/requests/{pending}.applied.json").is_file()
+                if index < 2:
+                    job = completed(port, cookie, post(port, cookie, "/requests",
+                                    {"prompt": "Change home", "currentPath": "/"}, f"run-{index}"))
+                    assert job["result"]["applyState"] == "pending" and "Updated body" not in json.dumps(job)
+                    assert not (root / "ws/apps/blog/.couchfusion/request").exists()
+                    pending = job["id"]
+                    image = "data:image/png;base64,iVBORw0KGgo="
+                    shot = completed(port, cookie, post(port, cookie, "/requests",
+                                     {"prompt": "Check layout", "screenshot": image}, f"shot-{index}"))
+                    assert shot["result"]["summary"] == "Layout checked." and image not in json.dumps(shot)
+                    assert shot["result"]["usage"]["inputTokens"] == 21
+            finally:
+                post(port, cookie, "/dev/stop", {})
+    print("PASS  reviewed page proposals in both directions and ephemeral image turns")
+
+
 def run(rust, go, root):
     config, port = setup(root)
     check_runner(rust, go, root)
@@ -225,6 +296,7 @@ def run(rust, go, root):
     with closing(sqlite3.connect(db)) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     print("PASS  Rust rollback with Go session and recovered job")
+    check_pages(rust, go, root / "pages")
 
 
 if __name__ == "__main__":

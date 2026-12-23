@@ -18,6 +18,7 @@ import (
 type tree struct {
 	root   string
 	prefix string
+	dir    *os.File // optional pinned root for short-lived writable directories
 }
 
 func (s *server) appFiles(id string) tree {
@@ -38,7 +39,7 @@ func (t tree) Open(name string) (fs.File, error) {
 	if !fs.ValidPath(name) {
 		return nil, fs.ErrInvalid
 	}
-	f, err := os.Open(t.root)
+	f, err := t.openRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +60,17 @@ func (t tree) Open(name string) (fs.File, error) {
 		return nil, fs.ErrInvalid
 	}
 	return f, nil
+}
+
+func (t tree) openRoot() (*os.File, error) {
+	if t.dir == nil {
+		return os.Open(t.root)
+	}
+	fd, err := unix.Openat(int(t.dir.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), "."), nil
 }
 
 func (t tree) isDir(name string) bool {

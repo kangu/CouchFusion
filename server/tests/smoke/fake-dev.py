@@ -54,6 +54,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_json(404, {"error": "not found"})
             if self.path.startswith("/__couchfusion/control/ping"):
                 return self.send_json(200, {"ready": True})
+            if self.path == "/__couchfusion/control/pages":
+                return self.send_json(200, {"pages": [{"path": "/", "title": "Home"}],
+                                            "locales": ["en"], "defaultLocale": "en"})
+            if self.path == "/__couchfusion/control/page-documents?all=1":
+                return self.send_json(200, {"pages": [{"path": "/", "documents": [
+                    {"id": "home", "rev": "2-abc", "body": "Original body"}]}]})
             cid = self.path.split("id=", 1)[-1]
             pages = [{"id": "page-/", "path": "/", "title": "Home"}] if cid == "network-hero" else []
             return self.send_json(200, {"pages": pages, "scanned": 3})
@@ -70,6 +76,20 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Type", "text/html")
         self.send_header("X-Frame-Options", "DENY"); self.send_header("Content-Length", str(len(body)))
         self.end_headers(); self.wfile.write(body)
+
+    def do_POST(self):
+        if not TOKEN or self.headers.get("x-couchfusion-control-token") != TOKEN:
+            return self.send_json(404, {"error": "not found"})
+        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        expected = {"operations": [{"op": "page.update", "path": "/", "body": "Updated body"}],
+                    "baseRevs": {"home": "2-abc"}}
+        if payload != expected:
+            return self.send_json(409, {"ok": False, "problems": [{"message": "Revision mismatch."}]})
+        if self.path == "/__couchfusion/control/pages/check":
+            return self.send_json(200, {"ok": True, "problems": [], "preview": []})
+        if self.path == "/__couchfusion/control/pages/apply":
+            return self.send_json(200, {"ok": True, "applied": [{"index": 0, "path": "/"}]})
+        return self.send_json(404, {"error": "not found"})
 
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True; allow_reuse_address = True
