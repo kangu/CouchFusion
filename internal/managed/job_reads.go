@@ -4,6 +4,8 @@ package managed
 
 import (
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/nuxt-apps/couchfusion/internal/controlapi"
@@ -11,7 +13,16 @@ import (
 )
 
 func (s *server) visible(j *jobs.Snapshot) bool {
-	return j != nil && (j.WorkspaceID == "" || j.WorkspaceID == s.cfg.Workspace.ID) && (j.SiteID == "" || s.cfg.Site(j.SiteID) != nil)
+	if j == nil || (j.WorkspaceID != "" && j.WorkspaceID != s.cfg.Workspace.ID) {
+		return false
+	}
+	if j.SiteID == "" || s.cfg.Site(j.SiteID) != nil {
+		return true
+	}
+	if strings.HasPrefix(j.Type, "git.") {
+		return slices.Contains(s.cfg.Workspace.Repos, strings.TrimPrefix(j.SiteID, "repo:")) || slices.Contains(s.cfg.Workspace.Repos, "apps/"+j.SiteID)
+	}
+	return false
 }
 
 func (s *server) lookupJob(w http.ResponseWriter, r *http.Request) *jobs.Snapshot {
@@ -34,6 +45,7 @@ func (s *server) job(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) jobEvents(w http.ResponseWriter, r *http.Request) {
+	changed := s.queue.wake(r.PathValue("id"))
 	j := s.lookupJob(w, r)
 	if j == nil {
 		return
@@ -58,7 +70,7 @@ func (s *server) jobEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			cursor = e.ID
 		}
-		if j.Status != jobs.Queued && j.Status != jobs.Running {
+		if changed == nil || j.Status != jobs.Queued && j.Status != jobs.Running {
 			return
 		}
 		select {
@@ -68,8 +80,11 @@ func (s *server) jobEvents(w http.ResponseWriter, r *http.Request) {
 			if !stream.KeepAlive() {
 				return
 			}
-		case <-time.After(time.Second):
+		case <-changed:
+		case <-s.ctx.Done():
+			return
 		}
+		changed = s.queue.wake(j.ID)
 		j, err = s.store.Job(r.Context(), j.ID)
 		if err != nil || !s.visible(j) {
 			return

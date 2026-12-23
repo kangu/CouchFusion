@@ -22,6 +22,8 @@ const sessionCookie = "cf_cp_s"
 const sitePrefix = "/api/v1/workspaces/{ws}/sites/{site}"
 
 type server struct {
+	queue    *queue
+	feeds    map[string]*siteFeed
 	client   *http.Client
 	couchURL string
 	cfg      *config.Config
@@ -33,8 +35,13 @@ type server struct {
 
 func newServer(c *config.Config, db *state.Store) *server {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &server{client: localClient(), couchURL: "http://127.0.0.1:5984/", cfg: c, store: db, ctx: ctx, cancel: cancel, mux: http.NewServeMux()}
+	s := &server{queue: newQueue(), feeds: map[string]*siteFeed{}, client: localClient(), couchURL: "http://127.0.0.1:5984/", cfg: c, store: db, ctx: ctx, cancel: cancel, mux: http.NewServeMux()}
+	for _, site := range c.Sites {
+		s.feeds[site.ID] = newFeed()
+	}
 	s.mux.HandleFunc("GET /auth/exchange", s.exchange)
+	s.mux.HandleFunc("POST /api/v1/jobs/{id}/cancel", s.cancelJob)
+	s.mux.HandleFunc("GET "+sitePrefix+"/events", s.siteHandler(s.siteEvents))
 	s.mux.HandleFunc("GET /api/v1/bootstrap", s.bootstrap)
 	s.registerReads()
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, "not_found", "Unknown API route.") })
@@ -42,7 +49,13 @@ func newServer(c *config.Config, db *state.Store) *server {
 	return s
 }
 
-func (s *server) close() { s.cancel(); s.client.CloseIdleConnections() }
+func (s *server) close() {
+	s.queue.mu.Lock()
+	s.cancel()
+	s.queue.mu.Unlock()
+	s.queue.workers.Wait()
+	s.client.CloseIdleConnections()
+}
 
 type caller struct {
 	host  string
