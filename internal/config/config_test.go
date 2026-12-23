@@ -285,7 +285,10 @@ func TestWorkspaceEditRejectsUnsafeDocumentsWithoutReplacingThem(t *testing.T) {
 		"multiple documents": "workspace: {}\n---\nexternal: keep\n",
 		"shared value":       "workspace: &paths {defaultRoot: /old}\ncopy: *paths\n",
 		"inherited mapping":  "defaults: &settings {workspace: {defaultRoot: /old, editor: custom}}\n<<: *settings\n",
+		"alias as key":       "customKey: &workspace foo\n*workspace: {defaultRoot: /custom, editor: tester}\nworkspace: {defaultRoot: /old}\n",
+		"nested alias key":   "customKey: &defaultRoot other\nworkspace:\n  *defaultRoot: /custom\n  defaultRoot: /old\n",
 		"invalid selection":  "prompts:\n  defaultLayerSelection: [missing]\n",
+		"masked repo URL":    "repos:\n  new: {branch: staging}\n  create_app: {url: https://sample:secret@repo.example/dev.git}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -446,6 +449,42 @@ func TestWorkspaceEditOfLegacyStarterKeepsItsOtherFields(t *testing.T) {
 	got, err := LoadEffective(global, root)
 	if err != nil || got.Config.Repos["new"].URL != "https://example.test/legacy.git" || got.Config.Repos["new"].Branch != branch {
 		t.Fatalf("legacy starter overwritten: %#v, %v", got.Config.Repos["new"], err)
+	}
+}
+
+func TestWorkspaceEditRejectsAmbiguousStarterChanges(t *testing.T) {
+	branch := "feature"
+	credentialURL := "https://sample:secret@repo.example/dev.git"
+	for _, tt := range []struct {
+		name     string
+		existing string
+		repos    map[string]RepoOverride
+	}{
+		{
+			"both aliases", "repos: {create_app: {branch: staging, url: https://elsewhere.test/old.git}}\n",
+			map[string]RepoOverride{"create_app": {}, "new": {Branch: &branch}},
+		},
+		{
+			"masked credentials", "repos: {new: {branch: staging}}\n",
+			map[string]RepoOverride{"create_app": {URL: &credentialURL}},
+		},
+		{
+			"shadowed legacy edit", "repos: {new: {branch: staging}}\n",
+			map[string]RepoOverride{"create_app": {Branch: &branch}},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, WorkspaceConfigName)
+			writeConfigFixture(t, path, tt.existing)
+			err := WriteWorkspace(root, filepath.Join(root, "absent.yaml"), Override{Repos: tt.repos})
+			if !errors.Is(err, ErrInvalidConfig) {
+				t.Errorf("expected a rejected edit, got %v", err)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != tt.existing {
+				t.Errorf("ambiguous edit replaced original document, read error %v", err)
+			}
+		})
 	}
 }
 

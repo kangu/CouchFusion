@@ -130,6 +130,17 @@ func resolveLayers(global, workspace []byte) (Effective, error) {
 		if err := yaml.Unmarshal(layer.data, &override); err != nil {
 			return Effective{}, fmt.Errorf("%w: parse %s config: %v", ErrInvalidConfig, layer.source, err)
 		}
+		// Check the stored workspace layer before alias precedence can hide
+		// a credential-bearing URL in a shadowed repository.
+		if layer.source == SourceWorkspace {
+			for key, repo := range override.Repos {
+				if repo.URL != nil {
+					if err := validateRepoURL(key, *repo.URL); err != nil {
+						return Effective{}, err
+					}
+				}
+			}
+		}
 		applyOverride(&base, sources, override, layer.source)
 	}
 	if err := validateEffective(&base); err != nil {
@@ -234,13 +245,20 @@ func validateEffective(cfg *Config) error {
 		}
 	}
 	for key, repo := range cfg.Repos {
-		parsed, err := url.Parse(repo.URL)
-		if err != nil {
-			return fmt.Errorf("%w: repo %q has invalid url", ErrInvalidConfig, key)
+		if err := validateRepoURL(key, repo.URL); err != nil {
+			return err
 		}
-		if parsed.User != nil {
-			return fmt.Errorf("%w: repo %q URL must not contain credentials", ErrInvalidConfig, key)
-		}
+	}
+	return nil
+}
+
+func validateRepoURL(key, value string) error {
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return fmt.Errorf("%w: repo %q has invalid url", ErrInvalidConfig, key)
+	}
+	if parsed.User != nil {
+		return fmt.Errorf("%w: repo %q URL must not contain credentials", ErrInvalidConfig, key)
 	}
 	return nil
 }

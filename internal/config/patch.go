@@ -34,16 +34,20 @@ func patchWorkspace(current []byte, override Override) ([]byte, error) {
 			return nil, err
 		}
 	}
-	// Patch a legacy-only starter in place. Adding a second "new" entry
-	// would shadow all the fields that were not submitted.
-	if starter, ok := override.Repos["new"]; ok {
-		repos := mappingValue(doc.Content[0], "repos")
-		_, both := override.Repos["create_app"]
-		if !both && mappingValue(repos, "create_app") != nil && mappingValue(repos, "new") == nil {
-			override.Repos = maps.Clone(override.Repos)
-			override.Repos["create_app"] = starter
-			delete(override.Repos, "new")
-		}
+	// Patch a legacy-only starter in place. A second "new" entry would
+	// shadow all the fields that were not submitted. Never write an edit
+	// under a legacy key that an explicit "new" would silently ignore.
+	repos := mappingValue(doc.Content[0], "repos")
+	starter, currentKey := override.Repos["new"]
+	_, legacyKey := override.Repos["create_app"]
+	hasNew := mappingValue(repos, "new") != nil
+	if legacyKey && (currentKey || hasNew) {
+		return nil, errors.New("ambiguous create_app and new repository settings")
+	}
+	if currentKey && !hasNew && mappingValue(repos, "create_app") != nil {
+		override.Repos = maps.Clone(override.Repos)
+		override.Repos["create_app"] = starter
+		delete(override.Repos, "new")
 	}
 	if err := patch.Encode(override); err != nil {
 		return nil, err
@@ -67,11 +71,11 @@ func mergeMapping(dst, patch *yaml.Node) (bool, error) {
 	if dst.Kind != yaml.MappingNode || dst.Anchor != "" {
 		return false, errors.New("cannot update a shared or non-mapping setting")
 	}
-	// A new child would shadow the entire inherited mapping, including
-	// fields that the client did not send. Leave ambiguous merges alone.
+	// An alias's Value is its anchor name, not the resolved key. A YAML
+	// merge could also hide inherited siblings when we insert a new field.
 	for i := 0; i < len(dst.Content); i += 2 {
-		if dst.Content[i].ShortTag() == "!!merge" {
-			return false, errors.New("cannot update a mapping with YAML merges")
+		if key := dst.Content[i]; key.Kind != yaml.ScalarNode || key.ShortTag() != "!!str" {
+			return false, errors.New("cannot update a mapping with non-string or merged keys")
 		}
 	}
 	changed := false
@@ -121,7 +125,7 @@ func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
 		return nil
 	}
 	for i := 0; i < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == key {
+		if mapping.Content[i].Kind == yaml.ScalarNode && mapping.Content[i].Value == key {
 			return mapping.Content[i+1]
 		}
 	}
