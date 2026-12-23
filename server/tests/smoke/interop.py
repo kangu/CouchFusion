@@ -167,7 +167,7 @@ def check_job(port, cookie, job_id):
 
 def comparable(port, cookie):
     values = {}
-    for route in ["/onboarding", "/workspaces", WS, SITE, SITE + "/components",
+    for route in ["/onboarding", "/workspaces", WS, SITE, SITE + "/dev", SITE + "/components",
                   "/services", "/services/kangu.service/logs?lines=2", WS + "/repos",
                   WS + "/repos/apps%2Fblog/status", WS + "/repos/apps%2Fblog/diff?path=New+file.txt"]:
         data = fetch(port, cookie, route)

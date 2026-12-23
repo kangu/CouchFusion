@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nuxt-apps/couchfusion/internal/controlapi"
@@ -22,6 +23,9 @@ const sessionCookie = "cf_cp_s"
 const sitePrefix = "/api/v1/workspaces/{ws}/sites/{site}"
 
 type server struct {
+	dev      map[string]*devSession
+	bg       sync.WaitGroup
+	units    *unitManager
 	queue    *queue
 	feeds    map[string]*siteFeed
 	client   *http.Client
@@ -35,7 +39,7 @@ type server struct {
 
 func newServer(c *config.Config, db *state.Store) *server {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &server{queue: newQueue(), feeds: map[string]*siteFeed{}, client: localClient(), couchURL: "http://127.0.0.1:5984/", cfg: c, store: db, ctx: ctx, cancel: cancel, mux: http.NewServeMux()}
+	s := &server{units: newUnits(c), queue: newQueue(), feeds: map[string]*siteFeed{}, client: localClient(), couchURL: "http://127.0.0.1:5984/", cfg: c, store: db, ctx: ctx, cancel: cancel, mux: http.NewServeMux()}
 	for _, site := range c.Sites {
 		s.feeds[site.ID] = newFeed()
 	}
@@ -45,6 +49,8 @@ func newServer(c *config.Config, db *state.Store) *server {
 	s.mux.HandleFunc("GET /api/v1/bootstrap", s.bootstrap)
 	s.registerReads()
 	s.registerGit()
+	s.registerDev()
+	s.units.log = s.devLog
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, "not_found", "Unknown API route.") })
 	s.mux.HandleFunc("/", s.spa)
 	return s
@@ -55,7 +61,14 @@ func (s *server) close() {
 	s.cancel()
 	s.queue.mu.Unlock()
 	s.queue.workers.Wait()
+	s.bg.Wait()
+	s.units.close()
 	s.client.CloseIdleConnections()
+}
+
+func (s *server) background(fn func()) {
+	s.bg.Add(1)
+	go func() { defer s.bg.Done(); fn() }()
 }
 
 type caller struct {
@@ -229,12 +242,15 @@ func (s *server) bootstrap(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg
 	b := controlapi.Bootstrap{
 		Version: "1", Mode: "managed", Backend: "rust",
-		Capabilities: []string{"services", "system-health", "git", "git-remote", "git-discard"},
+		Capabilities: []string{"dev-sessions", "services", "system-health", "git", "git-remote", "git-discard"},
 		WorkspaceID:  cfg.Workspace.ID,
 		Agent:        &controlapi.AgentInfo{Model: optional(cfg.Agent.Model), ReasoningEffort: optional(cfg.Agent.ReasoningEffort)},
 	}
 	if len(cfg.Sites) > 0 {
 		b.SiteID = cfg.Sites[0].ID
+	}
+	for _, site := range cfg.Sites {
+		b.DevOrigins = append(b.DevOrigins, identity(r).origin(site.SlotPort))
 	}
 	controlapi.WriteData(w, 200, b)
 }

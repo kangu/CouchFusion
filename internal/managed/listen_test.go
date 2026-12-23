@@ -61,6 +61,7 @@ func TestServeBindsBeforeRecoveryAndStopsBothTransports(t *testing.T) {
 	defer reserved.Close()
 	port := reserved.Addr().(*net.TCPAddr).Port
 	s.cfg.Server.ControlPort = port
+	s.cfg.Sites[0].SlotPort = unusedPort(t)
 	short, err := os.MkdirTemp("/tmp", "cf-test-")
 	if err != nil {
 		t.Fatal(err)

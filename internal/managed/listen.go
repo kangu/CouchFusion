@@ -74,11 +74,19 @@ func (s *server) serve(ctx context.Context) error {
 	if err = bind(cfg.ControlPort, s.control); err != nil {
 		return err
 	}
+	for i := range s.cfg.Sites {
+		site := &s.cfg.Sites[i]
+		if err = bind(site.SlotPort, func(tailnet bool) http.Handler { return s.slot(site, tailnet) }); err != nil {
+			return err
+		}
+	}
 	// A competing serving process may own the database. Only recover after
 	// acquiring the directory lock and all of the configured listeners.
 	if err = s.store.Recover(ctx); err != nil {
 		return fmt.Errorf("recover interrupted jobs: %w", err)
 	}
+	defer s.close()
+	s.monitorDev()
 	stopped := make(chan error, len(endpoints))
 	for _, ep := range endpoints {
 		go func() { stopped <- ep.server.Serve(ep.Listener) }()
