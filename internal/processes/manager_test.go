@@ -57,6 +57,20 @@ func TestManagerCapturesOutputExitAndWorkingDirectory(t *testing.T) {
 	}
 }
 
+func TestManagerDrainsFinalDevURLBeforeExit(t *testing.T) {
+	manager := newTestManager(t, Options{MaxEvents: 30})
+	started, err := manager.Start(t.Context(), StartRequest{
+		WorkspaceID: "w", SiteID: "s", TaskID: "script:dev", Command: helperCommand(t.TempDir(), "burst"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exited := waitForStatus(t, manager, started.ID, Exited)
+	if len(exited.URLs) != 1 || !hasEventText(exited.Events, "Local: http://127.0.0.1:4102/") || hasEventCode(exited.Events, "process.output_error") {
+		t.Fatalf("lost final dev URL or closed a stream before draining: URLs=%v", exited.URLs)
+	}
+}
+
 func TestManagerRejectsDuplicateSiteProcessAndReleasesOwnership(t *testing.T) {
 	manager := newTestManager(t, Options{})
 	first, err := manager.Start(context.Background(), StartRequest{WorkspaceID: "w", SiteID: "s", TaskID: "script:dev", Command: helperCommand(t.TempDir(), "wait")})
@@ -339,6 +353,8 @@ func TestProcessHelper(t *testing.T) {
 		fmt.Fprintln(os.Stdout, root)
 	case "exit":
 		fmt.Fprintln(os.Stdout, "done")
+	case "burst":
+		fmt.Fprint(os.Stdout, strings.Repeat("building package\n", 5100)+"Local: http://127.0.0.1:4102/")
 	case "wait":
 		interrupts := make(chan os.Signal, 1)
 		signal.Notify(interrupts, os.Interrupt)

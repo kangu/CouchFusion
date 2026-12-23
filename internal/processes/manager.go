@@ -1,13 +1,11 @@
 package processes
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -176,17 +174,17 @@ func (m *Manager) Start(ctx context.Context, request StartRequest) (Snapshot, er
 	if len(request.Command.Environment) > 0 {
 		command.Env = mergeEnvironment(os.Environ(), request.Command.Environment)
 	}
-	stdout, err := command.StdoutPipe()
+	wait, err := StartWithOutput(command, func(stream, line string) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if state, exists := m.processes[id]; exists {
+			m.addEventLocked(state, stream, "process.output", line)
+			m.captureURLsLocked(state, line)
+		}
+	}, func() {
+		m.recordEvent(id, "lifecycle", "process.output_error", "Process output could not be read completely")
+	})
 	if err != nil {
-		cancel()
-		return Snapshot{}, fmt.Errorf("capture process stdout: %w", err)
-	}
-	stderr, err := command.StderrPipe()
-	if err != nil {
-		cancel()
-		return Snapshot{}, fmt.Errorf("capture process stderr: %w", err)
-	}
-	if err := command.Start(); err != nil {
 		cancel()
 		return Snapshot{}, fmt.Errorf("start managed process: %w", err)
 	}
@@ -215,16 +213,10 @@ func (m *Manager) Start(ctx context.Context, request StartRequest) (Snapshot, er
 	m.addEventLocked(state, "lifecycle", "process.started", "Process started")
 	snapshot := cloneSnapshot(state.snapshot)
 
-	var scanners sync.WaitGroup
-	scanners.Add(2)
-	go m.capture(id, "stdout", stdout, &scanners)
-	go m.capture(id, "stderr", stderr, &scanners)
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
-		waitErr := command.Wait()
-		scanners.Wait()
-		m.finish(id, waitErr)
+		m.finish(id, wait())
 	}()
 	return snapshot, nil
 }
@@ -394,25 +386,6 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
-	}
-}
-
-func (m *Manager) capture(id, stream string, reader io.Reader, wait *sync.WaitGroup) {
-	defer wait.Done()
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 16*1024), 64*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		m.mu.Lock()
-		state, exists := m.processes[id]
-		if exists {
-			m.addEventLocked(state, stream, "process.output", line)
-			m.captureURLsLocked(state, line)
-		}
-		m.mu.Unlock()
-	}
-	if scanner.Err() != nil {
-		m.recordEvent(id, "lifecycle", "process.output_error", "Process output could not be read completely")
 	}
 }
 

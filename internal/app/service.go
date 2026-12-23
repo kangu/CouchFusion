@@ -1,10 +1,8 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1019,34 +1017,17 @@ type execCommandRunner struct{}
 func (execCommandRunner) Run(ctx context.Context, command project.Command, reporter jobs.Reporter) error {
 	cmd := exec.CommandContext(ctx, command.Executable, command.Args...)
 	cmd.Dir = command.Dir
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	var readers sync.WaitGroup
-	readers.Add(2)
-	go reportLines(stdout, "info", reporter, &readers)
-	go reportLines(stderr, "error", reporter, &readers)
-	waitErr := cmd.Wait()
-	readers.Wait()
-	return waitErr
-}
-
-func reportLines(reader io.Reader, level string, reporter jobs.Reporter, wait *sync.WaitGroup) {
-	defer wait.Done()
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 16*1024), 64*1024)
-	for scanner.Scan() {
-		reporter.Event(level, "task.output", scanner.Text())
-	}
-	if scanner.Err() != nil {
+	wait, err := processes.StartWithOutput(cmd, func(stream, line string) {
+		level := "info"
+		if stream == "stderr" {
+			level = "error"
+		}
+		reporter.Event(level, "task.output", line)
+	}, func() {
 		reporter.Event("warn", "task.output_error", "Task output could not be read completely")
+	})
+	if err != nil {
+		return err
 	}
+	return wait()
 }
