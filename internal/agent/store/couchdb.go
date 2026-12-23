@@ -94,7 +94,6 @@ type Repository interface {
 	Get(context.Context, string) (Document, error)
 	ListSite(context.Context, string, string) ([]Document, error)
 	Update(context.Context, Document) (Document, error)
-	MarkActiveInterrupted(context.Context) error
 }
 
 type CouchDBOptions struct {
@@ -272,23 +271,6 @@ func (r *CouchDBRepository) ListSite(ctx context.Context, workspaceID, siteID st
 	return result, nil
 }
 
-func (r *CouchDBRepository) MarkActiveInterrupted(ctx context.Context) error {
-	documents, err := r.listAll(ctx)
-	if err != nil {
-		return err
-	}
-	for _, document := range documents {
-		if document.ReadOnly || !recoverableActiveStatus(document.Status) {
-			continue
-		}
-		document.Status = StatusInterrupted
-		if _, err := r.Update(ctx, document); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (r *CouchDBRepository) put(ctx context.Context, document Document) (Document, error) {
 	if err := r.Ensure(ctx); err != nil {
 		return Document{}, err
@@ -406,9 +388,12 @@ func validateCurrent(document Document) error {
 
 func documentID(conversationID string) string { return "agent-conversation:" + conversationID }
 
-func recoverableActiveStatus(status Status) bool {
-	switch status {
-	case StatusActive, StatusWaiting, "starting", "interrupting", "rebuilding_registry":
+func (d Document) NeedsRecovery() bool {
+	if d.ReadOnly {
+		return false
+	}
+	switch d.Status {
+	case StatusActive, StatusWaiting, "starting", "interrupting", "completed", "rebuilding_registry":
 		return true
 	default:
 		return false

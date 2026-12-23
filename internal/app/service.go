@@ -189,6 +189,16 @@ func (s *Service) WriteGlobalConfig(ctx context.Context, override config.Overrid
 		if s.dependencies.AgentConversations.Busy() {
 			return config.Effective{}, ValidationError("agent.provider", "Finish or interrupt the active component generation before changing coding tools, then save again.")
 		}
+		if lock := s.dependencies.LockCodingTool; lock != nil {
+			unlock, err := lock()
+			if errors.Is(err, conversations.ErrRuntimeBusy) {
+				return config.Effective{}, ValidationError("agent.provider", "Another launcher is using component generation. Finish there, then save again.")
+			}
+			if err != nil {
+				return config.Effective{}, MapError(err)
+			}
+			defer unlock()
+		}
 	}
 	if err := s.dependencies.Configs.WriteGlobalOverride(s.dependencies.GlobalConfigPath, override); err != nil {
 		return config.Effective{}, MapError(err)
@@ -269,6 +279,9 @@ func (s *Service) AgentConversationList(ctx context.Context, workspaceID, siteID
 		return AgentConversationCollection{Readiness: readiness, Conversations: []model.Conversation{}}, nil
 	}
 	if err := s.recoverAgentBinding(ctx, workspaceID, siteID, binding); err != nil {
+		if errors.Is(err, conversations.ErrRuntimeBusy) {
+			return AgentConversationCollection{Readiness: model.AgentReadiness{Provider: readiness.Provider, Status: model.AgentLaunchFailed, Problem: err.Error()}, Conversations: []model.Conversation{}}, nil
+		}
 		if !readiness.Available && readiness.Status != "" {
 			return AgentConversationCollection{Readiness: readiness, Conversations: []model.Conversation{}}, nil
 		}
@@ -710,6 +723,9 @@ func (s *Service) recoverAgentBinding(ctx context.Context, workspaceID, siteID s
 	if err := s.dependencies.AgentConversations.Recover(ctx, []conversations.RecoveryBinding{{
 		WorkspaceID: workspaceID, SiteID: siteID, AppsRoot: binding.appsRoot, SiteRoot: binding.siteRoot,
 	}}); err != nil {
+		if errors.Is(err, conversations.ErrRuntimeBusy) {
+			return MapError(err)
+		}
 		return &Error{Code: ErrorUnavailable, Message: "Component generation is unavailable", cause: err}
 	}
 	return nil

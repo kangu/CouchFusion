@@ -71,6 +71,13 @@ func (m *Manager) resolveDraft(state *conversationState, pending *pendingRequest
 		m.endDraft(state, model.TurnInterrupted, "The coding tool changed. No files were written.")
 		return ErrUnavailable
 	}
+	if err := m.checkRevision(m.ctx, state); err != nil {
+		state.cancelDraft()
+		state.cancelDraft = nil
+		m.recordFailure(state, "The approval record changed or is unavailable. No files were written. Reload this site.")
+		m.releaseStateLease(state)
+		return err
+	}
 	state.mu.RLock()
 	siteRoot := state.siteRoot
 	prior := claude.Component{Name: state.document.ClaudeComponent, Digest: state.document.ClaudeDigest}

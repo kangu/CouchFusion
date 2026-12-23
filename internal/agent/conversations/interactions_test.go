@@ -107,6 +107,15 @@ func TestApprovalGrantClearsOnInterruptAndRestart(t *testing.T) {
 				turnID = followUp.ActiveTurn.ID
 			} else {
 				generation.Add(1)
+				// Requests for the old turn die with its runtime. Retrying
+				// on the new connection must ask for permission again.
+				sendCommandApproval(requests, `12`, threadID, turnID, "bun run test")
+				waitForStatus(t, manager, conversation.ID, model.ConversationInterrupted)
+				followUp, err := manager.StartTurn(t.Context(), conversation.ID, TurnRequest{Prompt: "retry"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				turnID = followUp.ActiveTurn.ID
 			}
 			sendCommandApproval(requests, `11`, threadID, turnID, "bun run test")
 			waitForInteraction(t, manager, conversation.ID, model.InteractionApproval)

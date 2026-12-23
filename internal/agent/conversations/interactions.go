@@ -89,7 +89,7 @@ func (m *Manager) ResolveApproval(ctx context.Context, conversationID, requestID
 	if pending.proposal != nil {
 		return m.resolveDraft(state, pending, decision)
 	}
-	client, err := m.client(ctx)
+	client, err := m.turnClient(state)
 	if err != nil {
 		return err
 	}
@@ -112,10 +112,7 @@ func (m *Manager) ResolveApproval(ctx context.Context, conversationID, requestID
 	}
 	m.finishPending(state, pending.publicID)
 	if decision == ApprovalCancel {
-		if err := m.transition(ctx, state, model.ConversationInterrupting, model.EventInteractionResolved, nil); err != nil {
-			return err
-		}
-		return client.Call(ctx, "turn/interrupt", protocol.TurnInterruptParams{ThreadID: pending.threadID, TurnID: pending.turnID}, nil)
+		return m.interruptCodex(ctx, state, client, pending.threadID, pending.turnID)
 	}
 	return m.transition(ctx, state, model.ConversationActive, model.EventInteractionResolved, nil)
 }
@@ -140,11 +137,11 @@ func (m *Manager) GrantConsent(ctx context.Context, conversationID, requestID st
 	if interaction == nil || interaction.Kind != model.InteractionConsent || interaction.ConsentKind != kind {
 		return ErrInvalidInteraction
 	}
+	client, err := m.turnClient(state)
+	if err != nil {
+		return err
+	}
 	if !granted {
-		client, err := m.client(ctx)
-		if err != nil {
-			return err
-		}
 		if err := client.Respond(ctx, pending.rpcID, approvalResponse(pending, "decline"), nil); err != nil {
 			return err
 		}
@@ -206,7 +203,7 @@ func (m *Manager) AnswerQuestion(ctx context.Context, conversationID, requestID 
 			Answers []string `json:"answers"`
 		}{Answers: []string{answer}}
 	}
-	client, err := m.client(ctx)
+	client, err := m.turnClient(state)
 	if err != nil {
 		return err
 	}
@@ -235,11 +232,12 @@ func (m *Manager) handleInteractionRequest(request protocol.ServerRequest) {
 		state.mu.Unlock()
 		return
 	}
-	generation := m.runtimeGeneration()
-	if state.runtimeGeneration != generation {
-		m.clearEphemeralLocked(state)
-		state.runtimeGeneration = generation
+	state.mu.Unlock()
+	client, err := m.turnClient(state)
+	if err != nil {
+		return
 	}
+	state.mu.Lock()
 	if state.pending != nil {
 		state.mu.Unlock()
 		return
@@ -256,8 +254,7 @@ func (m *Manager) handleInteractionRequest(request protocol.ServerRequest) {
 	state.mu.Unlock()
 
 	if interaction.Kind == model.InteractionApproval && granted && missing == "" {
-		client, err := m.client(m.ctx)
-		if err == nil && client.Respond(m.ctx, classified.rpcID, approvalResponse(classified, "accept"), nil) == nil {
+		if client.Respond(m.ctx, classified.rpcID, approvalResponse(classified, "accept"), nil) == nil {
 			if previousStatus == model.ConversationWaiting {
 				_ = m.transition(m.ctx, state, model.ConversationActive, model.EventInteractionResolved, nil)
 			}

@@ -10,11 +10,20 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/nuxt-apps/couchfusion/internal/dirlock"
 	yaml "gopkg.in/yaml.v3"
 )
 
 // Serialize read-modify-write operations, including requests from older clients.
 var writeMu sync.Mutex
+
+func lockWorkspace(root string) (func(), error) {
+	unlock, err := dirlock.Try(root)
+	if errors.Is(err, dirlock.ErrBusy) {
+		return nil, ErrConfigChanged
+	}
+	return unlock, err
+}
 
 func WriteGlobal(path string, cfg Config) error {
 	if err := validateEffective(&cfg); err != nil {

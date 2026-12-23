@@ -68,6 +68,8 @@ func MapError(err error) error {
 		return &Error{Code: ErrorUnavailable, Message: "The requested operation is unavailable", cause: err}
 	case errors.Is(err, registry.ErrDuplicate), isJobConflict(err):
 		return &Error{Code: ErrorConflict, Message: "The requested operation conflicts with active state", cause: err}
+	case errors.Is(err, conversations.ErrRuntimeBusy):
+		return &Error{Code: ErrorConflict, Message: "Another CouchFusion launcher is using component generation. Finish there and reload this site.", cause: err}
 	case errors.Is(err, conversations.ErrProviderChanged):
 		return &Error{Code: ErrorConflict, Message: "The coding tool changed. Your prompt was not sent. Copy it and reload the site to check the selected tool.", cause: err}
 	case errors.Is(err, conversations.ErrConflict), errors.Is(err, conversations.ErrInteractionResolved), errors.Is(err, agentstore.ErrConflict), isMutationConflict(err):
@@ -293,6 +295,7 @@ type Dependencies struct {
 	CheckCodingTool      func(context.Context, string) model.AgentReadiness
 	ConnectSiteDatabase  func(context.Context, string) error
 	DisconnectCodingTool func()
+	LockCodingTool       func() (func(), error)
 	Onboarding           OnboardingStore
 	GlobalConfigPath     string
 }

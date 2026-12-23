@@ -200,6 +200,7 @@ func newUIService(configPath string) (*app.Service, error) {
 	repository := agentstore.NewCouchDBRepository(agentstore.CouchDBOptions{Credentials: credentials})
 	dependencies.ConnectSiteDatabase = repository.ConnectLocalSite
 	manager := conversations.NewManager(conversations.Options{
+		RuntimeDir:  filepath.Join(home, ".couchfusion", "agent"),
 		Repository:  repository,
 		Leases:      leases,
 		Skill:       skill,
@@ -228,6 +229,7 @@ func newUIService(configPath string) (*app.Service, error) {
 		},
 	})
 	dependencies.AgentConversations = manager
+	dependencies.LockCodingTool = manager.AcquireRuntime
 	service, err := app.NewService(dependencies)
 	if err != nil {
 		_ = manager.Shutdown(context.Background())

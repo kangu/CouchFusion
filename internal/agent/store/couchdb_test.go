@@ -257,32 +257,21 @@ func TestConversationDocumentPersistsOnlyApprovedMetadata(t *testing.T) {
 	}
 }
 
-func TestCouchDBRepositoryMarksRecoveredActiveDocumentsInterrupted(t *testing.T) {
-	active := validDocument("c1", "w1", "shop")
-	active.ID, active.Revision, active.Status = "agent-conversation:c1", "1-a", StatusActive
-	ready := validDocument("c2", "w1", "shop")
-	ready.ID, ready.Revision, ready.Status = "agent-conversation:c2", "1-b", StatusReady
-	var updated []Document
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		switch {
-		case request.URL.Path == "/couchfusion-control":
-			writer.WriteHeader(http.StatusCreated)
-		case request.Method == http.MethodGet:
-			_ = json.NewEncoder(writer).Encode(map[string]any{"rows": []any{map[string]any{"doc": active}, map[string]any{"doc": ready}}})
-		default:
-			var document Document
-			_ = json.NewDecoder(request.Body).Decode(&document)
-			updated = append(updated, document)
-			_ = json.NewEncoder(writer).Encode(map[string]any{"ok": true, "id": document.ID, "rev": "2-interrupted"})
+func TestInterruptedRecoveryChecksDocumentStatusAndSchema(t *testing.T) {
+	for _, status := range []Status{StatusActive, StatusWaiting, "starting", "interrupting", "completed", "rebuilding_registry"} {
+		doc := Document{Status: status}
+		if !doc.NeedsRecovery() {
+			t.Errorf("failed to recover %s", status)
 		}
-	}))
-	defer server.Close()
-	repository := newRepositoryForTest(t, server.URL, server.Client())
-	if err := repository.MarkActiveInterrupted(context.Background()); err != nil {
-		t.Fatal(err)
+		doc.ReadOnly = true
+		if doc.NeedsRecovery() {
+			t.Errorf("attempted to modify a newer document with %s", status)
+		}
 	}
-	if len(updated) != 1 || updated[0].ConversationID != "c1" || updated[0].Status != StatusInterrupted {
-		t.Fatalf("updated = %#v", updated)
+	for _, status := range []Status{StatusReady, StatusInterrupted, "failed"} {
+		if (Document{Status: status}).NeedsRecovery() {
+			t.Errorf("modified a settled %s record", status)
+		}
 	}
 }
 

@@ -17,6 +17,16 @@ function conversation(overrides: Partial<AgentConversation> = {}): AgentConversa
 }
 
 describe('component generator', () => {
+  it('explains why an interrupted connection no longer has a live approval', () => {
+    const wrapper = mount(ComponentGenerator, { props: {
+      readiness: ready, busy: false, error: '', conversations: [],
+      conversation: conversation({ status: 'interrupted', lastTurn: { status: 'interrupted', summary: 'Codex disconnected. Review the site files before trying again.' } }),
+    } })
+    expect(wrapper.text()).toContain('Codex disconnected')
+    expect(wrapper.find('[data-action=interrupt]').exists()).toBe(false)
+    expect(wrapper.find('[data-action=follow-up]').exists()).toBe(true)
+  })
+
   it('lets the user opt in to a local control login only when it is needed', async () => {
     const wrapper = mount(ComponentGenerator, { props: {
       readiness: { status: 'launch_failed', provider: 'claude', available: false, problem: 'CouchFusion control database is unavailable', canUseSiteLogin: true },

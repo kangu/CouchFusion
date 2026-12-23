@@ -74,6 +74,7 @@ const activityState = computed(() => {
 const unavailableGuidance = computed(() => {
   if (props.readiness.available) return ''
   if (props.readiness.canUseSiteLogin) return ''
+  if (props.readiness.problem?.includes('Another CouchFusion launcher')) return props.readiness.problem
   if (props.readiness.problem?.toLowerCase().includes('control')) {
     return 'The CouchFusion control database is unavailable. Check CouchDB, then reload this site.'
   }
@@ -179,6 +180,9 @@ function statusLabel(status: string) {
         This site location has changed since the conversation started. Restore the binding to resume; this conversation is read-only.
       </p>
       <p v-else-if="tool !== author">This conversation belongs to {{ author }}. Reconnect that tool in Settings to continue it.</p>
+      <p v-else-if="conversation.status === 'interrupted' && conversation.lastTurn?.summary" class="notice" role="status">
+        {{ conversation.lastTurn.summary }}
+      </p>
 
       <ol v-if="conversation.items?.length || activityState" class="agent-transcript" aria-label="Conversation transcript">
         <li v-for="item in conversation.items" :key="item.id" :data-item="item.type">

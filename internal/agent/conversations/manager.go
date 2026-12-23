@@ -62,6 +62,7 @@ type CompletionHook interface {
 }
 
 type Options struct {
+	RuntimeDir        string
 	Provider          func() string
 	ClaudeDraft       func(context.Context, string, claude.Component, string) (claude.Proposal, error)
 	Repository        store.Repository
@@ -119,17 +120,18 @@ type idempotencyEntry struct {
 }
 
 type Manager struct {
-	mu                sync.RWMutex
-	recoveryMu        sync.Mutex
-	recoveryMarked    bool
-	recoveredBindings map[string]struct{}
-	options           Options
-	states            map[string]*conversationState
-	threads           map[string]string
-	idempotency       map[string]idempotencyEntry
-	ctx               context.Context
-	cancel            context.CancelFunc
-	wg                sync.WaitGroup
+	mu            sync.RWMutex
+	recoveryMu    sync.Mutex
+	runtimeMu     sync.Mutex
+	runtimeRefs   int
+	runtimeUnlock func()
+	options       Options
+	states        map[string]*conversationState
+	threads       map[string]string
+	idempotency   map[string]idempotencyEntry
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
 }
 
 type conversationState struct {
@@ -143,6 +145,8 @@ type conversationState struct {
 	baseline          baseline.Snapshot
 	codexThreadID     string
 	codexTurnID       string
+	activeClient      RPCClient
+	stopWatching      context.CancelFunc
 	cancelDraft       context.CancelFunc
 	release           func()
 	pending           *pendingRequest
@@ -188,7 +192,7 @@ func NewManager(options Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	manager := &Manager{
 		options: options, states: map[string]*conversationState{}, threads: map[string]string{},
-		idempotency: map[string]idempotencyEntry{}, recoveredBindings: map[string]struct{}{}, ctx: ctx, cancel: cancel,
+		idempotency: map[string]idempotencyEntry{}, ctx: ctx, cancel: cancel,
 	}
 	manager.wg.Add(2)
 	go manager.runEvents()
@@ -222,7 +226,7 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (model.Conv
 	if strings.TrimSpace(conversationID) == "" {
 		return model.Conversation{}, ErrUnavailable
 	}
-	release, err := m.options.Leases.Acquire(request.WorkspaceID, conversationID, "agent_conversation")
+	release, err := m.acquireTurn(request.WorkspaceID, conversationID, provider)
 	if err != nil {
 		return model.Conversation{}, err
 	}
@@ -266,8 +270,12 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (model.Conv
 		Title:               titleFromPrompt(request.Prompt), Status: store.Status("starting"), Baseline: storeBaseline(snapshot),
 		CreatedAt: now, UpdatedAt: now,
 	}
+	// Recovery must never mistake a turn between Create and addState for
+	// an abandoned record.
+	m.recoveryMu.Lock()
 	document, err = m.options.Repository.Create(ctx, document)
 	if err != nil {
+		m.recoveryMu.Unlock()
 		return model.Conversation{}, err
 	}
 	state := &conversationState{
@@ -276,8 +284,9 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (model.Conv
 		codexThreadID: document.CodexThreadID, release: release, subscribers: map[uint64]chan model.Event{},
 	}
 	m.initializeEphemeral(state)
-	m.addState(state)
 	state.opMu.Lock()
+	m.addState(state)
+	m.recoveryMu.Unlock()
 
 	if provider == model.ProviderClaude {
 		err := m.startDraft(ctx, state, request.Prompt)
@@ -308,9 +317,11 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (model.Conv
 	state.codexTurnID = turnResponse.Turn.ID
 	state.conversation.ActiveTurn = &model.ConversationTurn{ID: turnResponse.Turn.ID, Status: model.TurnActive, StartedAt: now}
 	state.mu.Unlock()
+	m.bindClient(state, client)
 	if err := m.transition(ctx, state, model.ConversationActive, model.EventTurnStarted, nil); err != nil {
+		m.stopUnrecordedTurn(state, client)
 		state.opMu.Unlock()
-		m.releaseStateLease(state)
+		releaseOnError = false
 		return model.Conversation{}, err
 	}
 	state.opMu.Unlock()
@@ -346,8 +357,12 @@ func (m *Manager) StartTurn(ctx context.Context, conversationID string, request 
 	if current.ActiveTurn != nil || (current.Status != model.ConversationReady && current.Status != model.ConversationInterrupted && current.Status != model.ConversationFailed) {
 		return model.Conversation{}, ErrConflict
 	}
-	release, err := m.options.Leases.Acquire(current.WorkspaceID, conversationID, "agent_conversation")
+	release, err := m.acquireTurn(current.WorkspaceID, conversationID, current.Provider)
 	if err != nil {
+		return model.Conversation{}, err
+	}
+	if err := m.checkRevision(ctx, state); err != nil {
+		release()
 		return model.Conversation{}, err
 	}
 	if current.Provider == model.ProviderClaude {
@@ -394,8 +409,9 @@ func (m *Manager) StartTurn(ctx context.Context, conversationID string, request 
 	m.clearEphemeralLocked(state)
 	state.runtimeGeneration = m.runtimeGeneration()
 	state.mu.Unlock()
+	m.bindClient(state, client)
 	if err := m.transition(ctx, state, model.ConversationActive, model.EventTurnStarted, nil); err != nil {
-		m.releaseStateLease(state)
+		m.stopUnrecordedTurn(state, client)
 		return model.Conversation{}, err
 	}
 	m.rememberTurnIdempotency(conversationID, request.IdempotencyKey)
@@ -420,17 +436,11 @@ func (m *Manager) Interrupt(ctx context.Context, conversationID string) error {
 		m.endDraft(state, model.TurnInterrupted, "Generation cancelled.")
 		return nil
 	}
-	state.mu.Lock()
-	m.clearEphemeralLocked(state)
-	state.mu.Unlock()
-	if err := m.transition(ctx, state, model.ConversationInterrupting, model.EventConversationInterrupted, nil); err != nil {
-		return err
-	}
-	client, err := m.client(ctx)
+	client, err := m.turnClient(state)
 	if err != nil {
 		return err
 	}
-	return client.Call(ctx, "turn/interrupt", protocol.TurnInterruptParams{ThreadID: threadID, TurnID: turnID}, nil)
+	return m.interruptCodex(ctx, state, client, threadID, turnID)
 }
 
 func (m *Manager) ListSite(ctx context.Context, workspaceID, siteID string) ([]model.Conversation, error) {
@@ -515,18 +525,14 @@ func resumeParams(threadID, siteRoot string) protocol.ThreadResumeParams {
 func (m *Manager) Recover(ctx context.Context, bindings []RecoveryBinding) error {
 	m.recoveryMu.Lock()
 	defer m.recoveryMu.Unlock()
-	provider := m.options.Provider()
-	if !m.recoveryMarked {
-		if err := m.options.Repository.MarkActiveInterrupted(ctx); err != nil {
-			return err
-		}
-		m.recoveryMarked = true
+	unlock, err := m.AcquireRuntime()
+	if err != nil {
+		return err
 	}
+	defer unlock()
+	provider := m.options.Provider()
 	for _, binding := range bindings {
-		bindingKey := provider + "\x00" + binding.WorkspaceID + "\x00" + binding.SiteID + "\x00" + m.options.Fingerprint(binding.WorkspaceID, binding.SiteID, binding.AppsRoot, binding.SiteRoot)
-		if _, recovered := m.recoveredBindings[bindingKey]; recovered {
-			continue
-		}
+		fingerprint := m.options.Fingerprint(binding.WorkspaceID, binding.SiteID, binding.AppsRoot, binding.SiteRoot)
 		documents, err := m.options.Repository.ListSite(ctx, binding.WorkspaceID, binding.SiteID)
 		if err != nil {
 			return err
@@ -535,10 +541,24 @@ func (m *Manager) Recover(ctx context.Context, bindings []RecoveryBinding) error
 			if documentProvider(document) != provider {
 				continue
 			}
-			if _, exists := m.state(document.ConversationID); exists {
-				continue
+			valid := document.SiteRootFingerprint == fingerprint
+			if existing, exists := m.state(document.ConversationID); exists {
+				existing.mu.RLock()
+				skip := existing.release != nil || (existing.document.Revision == document.Revision && existing.conversation.BindingValid == valid && !existing.conversation.ReadOnly)
+				existing.mu.RUnlock()
+				if skip {
+					continue
+				}
 			}
-			valid := document.SiteRootFingerprint == m.options.Fingerprint(binding.WorkspaceID, binding.SiteID, binding.AppsRoot, binding.SiteRoot)
+			// Only the selected, still-bound site belongs to this recovery.
+			// A second launcher cannot enter while an approval is outstanding.
+			if valid && document.NeedsRecovery() {
+				document.Status = store.StatusInterrupted
+				document, err = m.options.Repository.Update(ctx, document)
+				if err != nil {
+					return err
+				}
+			}
 			state := &conversationState{
 				conversation: documentConversation(document, valid && !document.ReadOnly), document: document,
 				appsRoot: binding.AppsRoot, siteRoot: binding.SiteRoot, baseline: snapshotFromStore(document.Baseline),
@@ -578,7 +598,6 @@ func (m *Manager) Recover(ctx context.Context, bindings []RecoveryBinding) error
 			m.trimItems(state)
 			m.addState(state)
 		}
-		m.recoveredBindings[bindingKey] = struct{}{}
 	}
 	return nil
 }
@@ -607,9 +626,6 @@ func (m *Manager) Busy() bool {
 
 func (m *Manager) Shutdown(ctx context.Context) error {
 	m.cancel()
-	for _, state := range m.allStates() {
-		m.releaseStateLease(state)
-	}
 	done := make(chan struct{})
 	go func() { m.wg.Wait(); close(done) }()
 	select {
@@ -617,10 +633,16 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		return ctx.Err()
 	case <-done:
 	}
+	var err error
 	if m.options.ShutdownClient != nil {
-		return m.options.ShutdownClient(ctx)
+		err = m.options.ShutdownClient(ctx)
 	}
-	return nil
+	for _, state := range m.allStates() {
+		state.opMu.Lock()
+		m.releaseStateLease(state)
+		state.opMu.Unlock()
+	}
+	return err
 }
 
 func (m *Manager) runEvents() {
@@ -798,7 +820,7 @@ func (m *Manager) handleTurnCompleted(params protocol.TurnNotification) {
 func (m *Manager) completeSuccessfulTurn(state *conversationState) {
 	m.setLastTurn(state, model.TurnCompleted)
 	if err := m.transition(m.ctx, state, model.ConversationCompleted, model.EventTurnCompleted, nil); err != nil {
-		m.clearActiveTurn(state)
+		m.recordFailure(state, "Changes may be on disk, but completion could not be recorded. Review the files and rebuild the registry.")
 		return
 	}
 	state.mu.RLock()
@@ -808,26 +830,27 @@ func (m *Manager) completeSuccessfulTurn(state *conversationState) {
 	if err != nil {
 		m.clearActiveTurn(state)
 		result := model.RegistryResult{State: model.RegistryFailed, Problem: "Changed files could not be evaluated"}
-		_ = m.persistCompletion(m.ctx, state, nil, result)
-		_ = m.transition(m.ctx, state, model.ConversationReady, model.EventRegistryFailed, nil)
+		m.finishRegistry(state, nil, result)
 		return
 	}
 	if err := m.persistCompletion(m.ctx, state, changes, model.RegistryResult{}); err != nil {
-		m.clearActiveTurn(state)
-		_ = m.transition(m.ctx, state, model.ConversationReady, model.EventRegistryFailed, nil)
+		m.recordFailure(state, "Changed files could not be recorded. Review the files and rebuild the registry.")
 		return
 	}
 	m.clearActiveTurn(state)
 	if !hasRegistryInputs(changes) {
 		result := model.RegistryResult{State: model.RegistryNotNeeded}
-		_ = m.transition(m.ctx, state, model.ConversationRebuildingRegistry, model.EventTurnCompleted, nil)
-		_ = m.persistCompletion(m.ctx, state, changes, result)
-		_ = m.transition(m.ctx, state, model.ConversationReady, model.EventRegistryCompleted, nil)
+		if err := m.transition(m.ctx, state, model.ConversationRebuildingRegistry, model.EventTurnCompleted, nil); err != nil {
+			m.recordFailure(state, "The registry check could not be recorded. Review the site files and reload.")
+			return
+		}
+		m.finishRegistry(state, changes, result)
 		return
 	}
 	running := model.RegistryResult{State: model.RegistryRunning}
-	_ = m.persistCompletion(m.ctx, state, changes, running)
-	if err := m.transition(m.ctx, state, model.ConversationRebuildingRegistry, model.EventRegistryStarted, nil); err != nil {
+	if m.persistCompletion(m.ctx, state, changes, running) != nil ||
+		m.transition(m.ctx, state, model.ConversationRebuildingRegistry, model.EventRegistryStarted, nil) != nil {
+		m.recordFailure(state, "Could not record the registry rebuild. Review the site files and retry the rebuild.")
 		return
 	}
 	result := model.RegistryResult{State: model.RegistryFailed, Problem: "Registry completion is unavailable"}
@@ -840,12 +863,17 @@ func (m *Manager) completeSuccessfulTurn(state *conversationState) {
 		state.mu.RUnlock()
 		result = normalizeRegistryResult(m.options.Completion.Complete(m.ctx, request))
 	}
-	_ = m.persistCompletion(m.ctx, state, changes, result)
+	m.finishRegistry(state, changes, result)
+}
+
+func (m *Manager) finishRegistry(state *conversationState, changes []model.ChangedFile, result model.RegistryResult) {
 	eventType := model.EventRegistryCompleted
 	if result.State == model.RegistryFailed {
 		eventType = model.EventRegistryFailed
 	}
-	_ = m.transition(m.ctx, state, model.ConversationReady, eventType, nil)
+	if m.persistCompletion(m.ctx, state, changes, result) != nil || m.transition(m.ctx, state, model.ConversationReady, eventType, nil) != nil {
+		m.recordFailure(state, "Could not record the registry result. Check the site files and rebuild the registry if needed.")
+	}
 }
 
 func (m *Manager) persistCompletion(ctx context.Context, state *conversationState, changes []model.ChangedFile, result model.RegistryResult) error {
@@ -980,6 +1008,11 @@ func (m *Manager) setLastTurn(state *conversationState, status model.TurnStatus)
 }
 
 func (m *Manager) clearActiveTurn(state *conversationState) {
+	if state.stopWatching != nil {
+		state.stopWatching()
+		state.stopWatching = nil
+	}
+	state.activeClient = nil
 	state.mu.Lock()
 	state.conversation.ActiveTurn = nil
 	state.conversation.PendingInteraction = nil

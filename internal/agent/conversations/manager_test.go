@@ -682,23 +682,14 @@ func (r *fakeRepository) ListSite(_ context.Context, workspaceID, siteID string)
 func (r *fakeRepository) Update(_ context.Context, document store.Document) (store.Document, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.documents[document.ConversationID]; !ok {
+	if current, ok := r.documents[document.ConversationID]; !ok {
 		return store.Document{}, store.ErrNotFound
+	} else if current.Revision != document.Revision {
+		return store.Document{}, store.ErrConflict
 	}
 	document.Revision = document.Revision + "-next"
 	r.documents[document.ConversationID] = document
 	return document, nil
-}
-func (r *fakeRepository) MarkActiveInterrupted(context.Context) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for id, document := range r.documents {
-		if document.Status == store.StatusActive || document.Status == store.StatusWaiting {
-			document.Status = store.StatusInterrupted
-			r.documents[id] = document
-		}
-	}
-	return nil
 }
 func (r *fakeRepository) seed(document store.Document) {
 	r.mu.Lock()

@@ -1,6 +1,6 @@
 //go:build !windows
 
-package config
+package dirlock
 
 import (
 	"errors"
@@ -11,7 +11,7 @@ import (
 
 // Lock the directory because the configuration file may not exist yet and
 // replacing it changes its inode. Closing the descriptor releases the lock.
-func lockWorkspace(root string) (func(), error) {
+func Try(root string) (func(), error) {
 	dir, err := os.Open(root)
 	if err != nil {
 		return nil, err
@@ -19,7 +19,7 @@ func lockWorkspace(root string) (func(), error) {
 	if err := unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		dir.Close()
 		if errors.Is(err, unix.EWOULDBLOCK) {
-			return nil, ErrConfigChanged
+			return nil, ErrBusy
 		}
 		return nil, err
 	}
