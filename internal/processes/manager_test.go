@@ -12,8 +12,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nuxt-apps/couchfusion/internal/activity"
 	"github.com/nuxt-apps/couchfusion/internal/project"
 )
+
+func TestActivitySummaryOnlyIncludesActiveDevPorts(t *testing.T) {
+	now := time.Now()
+	m := NewManager(Options{})
+	for _, p := range []Snapshot{
+		{WorkspaceID: "one", SiteID: "shop", TaskID: "script:dev", Status: Running, URLs: []string{"http://127.0.0.1:4020/demo"}},
+		{WorkspaceID: "one", SiteID: "news", TaskID: "script:dev", Status: Running, URLs: []string{"http://example.org:8080/"}},
+		{WorkspaceID: "one", SiteID: "docs", TaskID: "script:dev", Status: Stopped, URLs: []string{"http://localhost:3000/"}},
+		{WorkspaceID: "one", SiteID: "blog", TaskID: "preview", Status: Running},
+		{WorkspaceID: "two", SiteID: "other", TaskID: "script:dev", Status: Running},
+	} {
+		p.Events = []Event{{Time: now, Text: "private details"}}
+		m.processes[p.SiteID] = &managedProcess{snapshot: p}
+	}
+	w := activity.NewWindow(now)
+	m.CountActivity("one", &w)
+	data, _ := json.Marshal(w)
+	if w.Buckets[47] != 4 || len(w.Running) != 2 || w.Running["shop"] != 4020 || w.Running["news"] != 0 ||
+		strings.Contains(string(data), "private") || strings.Contains(string(data), "http") {
+		t.Fatalf("unexpected summary: %s", data)
+	}
+}
 
 func TestManagerCapturesOutputExitAndWorkingDirectory(t *testing.T) {
 	manager := newTestManager(t, Options{MaxEvents: 20})

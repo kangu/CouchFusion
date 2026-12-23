@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nuxt-apps/couchfusion/internal/activity"
 	"github.com/nuxt-apps/couchfusion/internal/agent/appserver"
 	"github.com/nuxt-apps/couchfusion/internal/agent/conversations"
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
@@ -149,6 +150,30 @@ func (f *fixtureApplication) Workspace(context.Context, string) (project.Workspa
 		return project.Workspace{}, project.ErrNotFound
 	}
 	return project.Workspace{ID: f.entry.ID, Name: f.entry.Name, Root: f.entry.Root, Available: true, Sites: []project.Site{fixtureSite()}, Layers: []project.Layer{{ID: "content", Name: "Content", Root: f.entry.Root + "/layers/content"}}, Warnings: []project.Warning{}}, nil
+}
+func (f *fixtureApplication) InspectWorkspace(ctx context.Context, id string) (project.Workspace, error) {
+	return f.Workspace(ctx, id)
+}
+func (f *fixtureApplication) WorkspaceActivity(_ context.Context, id string) (activity.Window, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	w := activity.NewWindow(time.Now())
+	for _, job := range f.jobs {
+		if job.WorkspaceID == id {
+			for _, event := range job.Events {
+				w.Record(event.Time)
+			}
+		}
+	}
+	if f.process.WorkspaceID == id {
+		for _, event := range f.process.Events {
+			w.Record(event.Time)
+		}
+		if f.process.Status == processes.Running {
+			w.Running[f.process.SiteID] = 4310
+		}
+	}
+	return w, nil
 }
 func (f *fixtureApplication) RenameWorkspace(_ context.Context, _ string, name string) (registry.Entry, error) {
 	f.mu.Lock()

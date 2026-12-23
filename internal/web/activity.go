@@ -9,6 +9,19 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/app"
 )
 
+func (h apiHandler) workspaceActivity(writer http.ResponseWriter, request *http.Request) {
+	workspaceID, ok := pathID(writer, request, "workspaceId")
+	if !ok {
+		return
+	}
+	summary, err := h.application.WorkspaceActivity(request.Context(), workspaceID)
+	if err != nil {
+		writeApplicationError(writer, err)
+		return
+	}
+	writeData(writer, http.StatusOK, summary)
+}
+
 func (h apiHandler) jobEvents(writer http.ResponseWriter, request *http.Request) {
 	jobID, ok := pathID(writer, request, "jobId")
 	if !ok {

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nuxt-apps/couchfusion/internal/activity"
 	"github.com/nuxt-apps/couchfusion/internal/agent/conversations"
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	"github.com/nuxt-apps/couchfusion/internal/agent/prompt"
@@ -41,6 +42,8 @@ func TestWorkspaceRoutesUseApplicationService(t *testing.T) {
 		{name: "register", method: http.MethodPost, path: "/api/v1/workspaces/register", body: `{"root":"/workspace","name":"Demo"}`, status: http.StatusCreated, call: "register"},
 		{name: "initialize", method: http.MethodPost, path: "/api/v1/workspaces/initialize", body: `{"root":"/new","name":"New"}`, status: http.StatusAccepted, call: "initialize"},
 		{name: "get", method: http.MethodGet, path: "/api/v1/workspaces/w1", status: http.StatusOK, call: "workspace"},
+		{name: "sidebar", method: http.MethodGet, path: "/api/v1/workspaces/w1?view=navigation", status: http.StatusOK, call: "inspect"},
+		{name: "activity summary", method: http.MethodGet, path: "/api/v1/workspaces/w1/activity", status: http.StatusOK, call: "activity"},
 		{name: "rename", method: http.MethodPatch, path: "/api/v1/workspaces/w1", body: `{"name":"Storefront"}`, status: http.StatusOK, call: "rename"},
 		{name: "forget", method: http.MethodDelete, path: "/api/v1/workspaces/w1", body: `{}`, status: http.StatusNoContent, call: "forget"},
 		{name: "relink", method: http.MethodPost, path: "/api/v1/workspaces/w1/relink", body: `{"root":"/moved"}`, status: http.StatusOK, call: "relink"},
@@ -674,6 +677,14 @@ func (s *apiApplicationStub) InitializeWorkspace(context.Context, app.Initialize
 func (s *apiApplicationStub) Workspace(context.Context, string) (project.Workspace, error) {
 	s.calls["workspace"]++
 	return s.workspace, s.errors["workspace"]
+}
+func (s *apiApplicationStub) InspectWorkspace(context.Context, string) (project.Workspace, error) {
+	s.calls["inspect"]++
+	return s.workspace, s.errors["inspect"]
+}
+func (s *apiApplicationStub) WorkspaceActivity(context.Context, string) (activity.Window, error) {
+	s.calls["activity"]++
+	return activity.NewWindow(time.Now()), s.errors["activity"]
 }
 func (s *apiApplicationStub) RenameWorkspace(context.Context, string, string) (registry.Entry, error) {
 	s.calls["rename"]++

@@ -9,8 +9,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nuxt-apps/couchfusion/internal/activity"
 	"github.com/nuxt-apps/couchfusion/internal/mutationlease"
 )
+
+func TestJobActivityStaysInWorkspaceAndOmitsLogText(t *testing.T) {
+	now := time.Now()
+	m := NewManager(Options{})
+	for _, id := range []string{"a", "b", "c", "d"} {
+		m.jobs[id] = &job{snapshot: Snapshot{Type: "site.create", WorkspaceID: id, Events: []Event{{Time: now, Text: "private details"}}}}
+	}
+	m.jobs["c"].snapshot.Type = "workspace.initialize"
+	w := activity.NewWindow(now)
+	m.CountActivity("a", "c", &w)
+	data, _ := json.Marshal(w)
+	if w.Buckets[47] != 2 || strings.Contains(string(data), "private") {
+		t.Fatalf("unexpected summary: %s", data)
+	}
+}
 
 func TestManagerCompletesJobAndStoresSafeEvents(t *testing.T) {
 	manager := newTestManager(Options{MaxEvents: 20})

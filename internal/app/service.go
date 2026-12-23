@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/nuxt-apps/couchfusion/internal/activity"
 	"github.com/nuxt-apps/couchfusion/internal/agent/conversations"
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	"github.com/nuxt-apps/couchfusion/internal/bun"
@@ -137,15 +138,32 @@ func (s *Service) ListWorkspaces(ctx context.Context) ([]registry.Entry, error) 
 }
 
 func (s *Service) Workspace(ctx context.Context, workspaceID string) (project.Workspace, error) {
+	result, err := s.InspectWorkspace(ctx, workspaceID)
+	if err == nil {
+		_ = s.dependencies.Registry.Touch(ctx, workspaceID)
+	}
+	return result, err
+}
+
+// InspectWorkspace reads the navigation tree without marking the project opened.
+func (s *Service) InspectWorkspace(ctx context.Context, workspaceID string) (project.Workspace, error) {
 	entry, err := s.workspaceEntry(ctx, workspaceID)
 	if err != nil {
 		return project.Workspace{}, err
 	}
 	result, err := s.dependencies.Projects.Workspace(ctx, entry)
-	if err == nil {
-		_ = s.dependencies.Registry.Touch(ctx, workspaceID)
-	}
 	return result, MapError(err)
+}
+
+func (s *Service) WorkspaceActivity(ctx context.Context, workspaceID string) (activity.Window, error) {
+	entry, err := s.workspaceEntry(ctx, workspaceID)
+	if err != nil {
+		return activity.Window{}, err
+	}
+	window := activity.NewWindow(time.Now())
+	s.dependencies.Jobs.CountActivity(workspaceID, entry.Root, &window)
+	s.dependencies.Processes.CountActivity(workspaceID, &window)
+	return window, nil
 }
 
 func (s *Service) ForgetWorkspace(ctx context.Context, workspaceID string) error {

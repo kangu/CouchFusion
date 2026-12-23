@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 
+	"github.com/nuxt-apps/couchfusion/internal/activity"
 	"github.com/nuxt-apps/couchfusion/internal/agent/appserver"
 	"github.com/nuxt-apps/couchfusion/internal/agent/conversations"
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
@@ -232,6 +233,7 @@ type CommandRunner interface {
 }
 
 type JobManager interface {
+	CountActivity(string, string, *activity.Window)
 	Start(jobs.Request) (jobs.Snapshot, error)
 	Get(string) (jobs.Snapshot, error)
 	Cancel(string) error
@@ -241,6 +243,7 @@ type JobManager interface {
 }
 
 type ProcessManager interface {
+	CountActivity(string, *activity.Window)
 	Start(context.Context, processes.StartRequest) (processes.Snapshot, error)
 	Stop(context.Context, string) error
 	Restart(context.Context, string) (processes.Snapshot, error)

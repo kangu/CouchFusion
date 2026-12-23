@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/nuxt-apps/couchfusion/internal/activity"
 	"github.com/nuxt-apps/couchfusion/internal/agent/conversations"
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	agentprompt "github.com/nuxt-apps/couchfusion/internal/agent/prompt"
@@ -28,6 +29,8 @@ type Application interface {
 	RegisterWorkspace(context.Context, string, string) (registry.Entry, error)
 	InitializeWorkspace(context.Context, app.InitializeWorkspaceRequest, string) (jobs.Snapshot, error)
 	Workspace(context.Context, string) (project.Workspace, error)
+	InspectWorkspace(context.Context, string) (project.Workspace, error)
+	WorkspaceActivity(context.Context, string) (activity.Window, error)
 	RenameWorkspace(context.Context, string, string) (registry.Entry, error)
 	ForgetWorkspace(context.Context, string) error
 	RelinkWorkspace(context.Context, string, string) (registry.Entry, error)
@@ -94,6 +97,7 @@ func newAPIHandler(application Application) http.Handler {
 	mux.HandleFunc("POST /api/v1/workspaces/register", handler.registerWorkspace)
 	mux.HandleFunc("POST /api/v1/workspaces/initialize", handler.initializeWorkspace)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}", handler.getWorkspace)
+	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/activity", handler.workspaceActivity)
 	mux.HandleFunc("PATCH /api/v1/workspaces/{workspaceId}", handler.renameWorkspace)
 	mux.HandleFunc("DELETE /api/v1/workspaces/{workspaceId}", handler.forgetWorkspace)
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/relink", handler.relinkWorkspace)
@@ -239,7 +243,11 @@ func (h apiHandler) getWorkspace(writer http.ResponseWriter, request *http.Reque
 	if !ok {
 		return
 	}
-	workspace, err := h.application.Workspace(request.Context(), workspaceID)
+	read := h.application.Workspace
+	if request.URL.Query().Get("view") == "navigation" {
+		read = h.application.InspectWorkspace
+	}
+	workspace, err := read(request.Context(), workspaceID)
 	if err != nil {
 		writeApplicationError(writer, err)
 		return

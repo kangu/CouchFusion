@@ -11,10 +11,12 @@ import (
 	"os/exec"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/nuxt-apps/couchfusion/internal/activity"
 	"github.com/nuxt-apps/couchfusion/internal/project"
 )
 
@@ -133,6 +135,39 @@ func NewManager(options Options) *Manager {
 		options:   options,
 		redactor:  newRedactor(options.SecretKeys),
 	}
+}
+
+func (m *Manager) CountActivity(workspaceID string, window *activity.Window) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, process := range m.processes {
+		s := &process.snapshot
+		if s.WorkspaceID != workspaceID {
+			continue
+		}
+		for _, event := range s.Events {
+			window.Record(event.Time)
+		}
+		if s.TaskID == "script:dev" && s.Status == Running {
+			window.Running[s.SiteID] = devPort(s.URLs)
+		}
+	}
+}
+
+func devPort(urls []string) int {
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			continue
+		}
+		switch strings.ToLower(u.Hostname()) {
+		case "localhost", "127.0.0.1", "::1":
+			if port, err := strconv.ParseUint(u.Port(), 10, 16); err == nil && port > 0 {
+				return int(port)
+			}
+		}
+	}
+	return 0
 }
 
 func (m *Manager) Start(ctx context.Context, request StartRequest) (Snapshot, error) {

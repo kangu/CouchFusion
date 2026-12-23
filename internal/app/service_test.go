@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nuxt-apps/couchfusion/internal/activity"
 	"github.com/nuxt-apps/couchfusion/internal/agent/conversations"
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	"github.com/nuxt-apps/couchfusion/internal/agent/prompt"
@@ -737,6 +738,24 @@ func TestComponentPreviewHostRejectsMissingOrFiniteDevTask(t *testing.T) {
 	}
 }
 
+func TestNavigationDoesNotOpenTheWorkspace(t *testing.T) {
+	reg := &registryFake{entries: []registry.Entry{{ID: "one", Root: "/one"}}}
+	s := newServiceForTest(t, Dependencies{Registry: reg, Projects: &projectFake{workspace: project.Workspace{ID: "one"}}})
+	ctx := context.Background()
+	if ws, err := s.InspectWorkspace(ctx, "one"); err != nil || ws.ID != "one" {
+		t.Fatalf("inspect returned %#v, %v", ws, err)
+	}
+	if _, err := s.WorkspaceActivity(ctx, "two"); err == nil {
+		t.Fatal("returned activity for an unregistered workspace")
+	}
+	if _, err := s.WorkspaceActivity(ctx, "one"); err != nil || reg.touchCalls != 0 {
+		t.Fatalf("passive navigation updated the registry or failed: %d, %v", reg.touchCalls, err)
+	}
+	if _, err := s.Workspace(ctx, "one"); err != nil || reg.touchCalls != 1 {
+		t.Fatalf("explicit open did not update the registry: %d, %v", reg.touchCalls, err)
+	}
+}
+
 func TestForgetWorkspaceOnlyMutatesRegistry(t *testing.T) {
 	registry := &registryFake{entries: []registry.Entry{{ID: "w1", Root: "/workspace"}}}
 	service := newServiceForTest(t, Dependencies{Registry: registry})
@@ -859,6 +878,7 @@ func waitForJobStatus(t *testing.T, service *Service, id string, want jobs.Statu
 }
 
 type registryFake struct {
+	touchCalls    int
 	entries       []registry.Entry
 	listErr       error
 	registerEntry registry.Entry
@@ -897,7 +917,7 @@ func (f *registryFake) Relink(context.Context, string, string) (registry.Entry, 
 	return f.relinkEntry, f.relinkErr
 }
 
-func (f *registryFake) Touch(context.Context, string) error { return nil }
+func (f *registryFake) Touch(context.Context, string) error { f.touchCalls++; return nil }
 
 func (f *registryFake) Rename(_ context.Context, id, name string) (registry.Entry, error) {
 	f.renamedID = id
@@ -1010,6 +1030,7 @@ func (f *shutdownJobManager) Subscribe(string, uint64) (<-chan jobs.Event, func(
 func (f *shutdownJobManager) ConsumeSecret(string, string) (string, error) {
 	return "", jobs.ErrSecretUnavailable
 }
+func (*shutdownJobManager) CountActivity(string, string, *activity.Window) {}
 func (f *shutdownJobManager) Shutdown(context.Context) error {
 	if !f.agent.shutdown {
 		return errors.New("agent was not shut down first")
@@ -1039,6 +1060,7 @@ func (f *shutdownProcessManager) Find(string, string, string) (processes.Snapsho
 func (f *shutdownProcessManager) Subscribe(string, uint64) (<-chan processes.Event, func(), error) {
 	return nil, nil, processes.ErrNotFound
 }
+func (*shutdownProcessManager) CountActivity(string, *activity.Window) {}
 func (f *shutdownProcessManager) Shutdown(context.Context) error {
 	if !f.agent.shutdown {
 		return errors.New("agent was not shut down first")
@@ -1211,4 +1233,5 @@ func (f *processManagerFake) Find(string, string, string) (processes.Snapshot, e
 func (f *processManagerFake) Subscribe(string, uint64) (<-chan processes.Event, func(), error) {
 	return nil, nil, processes.ErrNotFound
 }
-func (f *processManagerFake) Shutdown(context.Context) error { return nil }
+func (*processManagerFake) CountActivity(string, *activity.Window) {}
+func (f *processManagerFake) Shutdown(context.Context) error       { return nil }

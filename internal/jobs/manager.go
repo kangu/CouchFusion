@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nuxt-apps/couchfusion/internal/activity"
 	"github.com/nuxt-apps/couchfusion/internal/mutationlease"
 )
 
@@ -142,6 +143,21 @@ func NewManager(options Options) *Manager {
 		redactor:    newRedactor(options.SecretKeys),
 		rootContext: rootContext,
 		rootCancel:  rootCancel,
+	}
+}
+
+func (m *Manager) CountActivity(workspaceID, root string, window *activity.Window) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, job := range m.jobs {
+		s := &job.snapshot
+		// Initialization takes its lease on the root before registration assigns an ID.
+		if s.WorkspaceID != workspaceID && !(s.Type == "workspace.initialize" && s.WorkspaceID == root) {
+			continue
+		}
+		for _, event := range s.Events {
+			window.Record(event.Time)
+		}
 	}
 }
 
