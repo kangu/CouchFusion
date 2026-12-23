@@ -32,12 +32,26 @@ test('takes an empty installation through generation, preview, and manual Builde
 
   await page.getByLabel('Absolute path').fill('/tmp/couchfusion-e2e-new')
   await page.getByRole('button', { name: 'Review', exact: true }).click()
+  await page.route('**/api/v1/workspaces/initialize', async route => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { data: { ...body.data, status: 'running' } } })
+  }, { times: 1 })
+  await page.route('**/api/v1/jobs/workspace.initialize-e2e', async route => {
+    const response = await route.fetch()
+    const body = await response.json()
+    if (body.data.status !== 'cancelled') body.data.status = 'running'
+    await route.fulfill({ response, json: body })
+  })
   const initialized = page.waitForResponse(response => response.url().endsWith('/workspaces/initialize'))
   await page.getByRole('button', { name: 'Initialize now' }).click()
   const response = await initialized
   expect(response.status()).toBe(202)
   expect(response.request().postDataJSON()).toEqual({ root: '/tmp/couchfusion-e2e-new', name: '', layerBranch: 'release/base' })
   await expect(page.getByText('workspace.initialize', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel job' }).click()
+  await expect(page.getByText('cancelled', { exact: true })).toBeVisible()
+  await expect(page.getByText('Final output', { exact: true })).toBeVisible()
 
   await page.getByRole('tab', { name: 'Register existing' }).click()
   await expect(page.getByLabel('Absolute path')).toHaveValue('/tmp/couchfusion-e2e-new')
@@ -112,4 +126,12 @@ test('takes an empty installation through generation, preview, and manual Builde
   await expect(page.locator('.generated-component').getByText('Hero', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Confirm preview' })).toBeDisabled()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+  await page.route('**/api/v1/workspaces/*/sites/*/components', route => route.fulfill({
+    json: { data: { status: 'missing', components: [], canRebuild: true } },
+  }))
+  await page.reload()
+  await page.getByRole('button', { name: 'Continue to site' }).click()
+  await expect(page).toHaveURL(/\/sites\/shop$/)
+  expect((await (await page.request.get('/api/v1/onboarding')).json()).data.status).toBe('paused')
 })

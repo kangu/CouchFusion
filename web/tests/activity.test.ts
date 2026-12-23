@@ -4,6 +4,12 @@ import JobStatus from '../components/activity/JobStatus.vue'
 import LogViewer from '../components/activity/LogViewer.vue'
 
 describe('activity surfaces', () => {
+  it('distinguishes a finished job from an interrupted connection', () => {
+    const wrapper = mount(LogViewer, { props: { events: [], complete: true, connected: false } })
+    expect(wrapper.text()).toContain('Final output')
+    expect(wrapper.text()).not.toContain('Reconnecting')
+  })
+
   it('offers cancellation only while a job is active', async () => {
     const wrapper = mount(JobStatus, { props: { job: { id: 'j1', type: 'site.create', status: 'running', createdAt: '2026-07-14', events: [] } } })
     await wrapper.get('button').trigger('click')

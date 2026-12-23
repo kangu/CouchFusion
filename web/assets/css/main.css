@@ -320,9 +320,31 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .agent-history__row strong { font: 700 .76rem/1.2 var(--mono); }
 .agent-history__row > code { color: var(--cyan-deep); font: .6rem/1.2 var(--mono); }
 
-.onboarding-page { width: min(92rem, 100%); }
+.onboarding-page {
+  --body: Figtree, system-ui, sans-serif;
+  --display: var(--body);
+  width: min(92rem, 100%);
+  padding: clamp(.6rem, 1.4vw, 1.4rem) 0;
+  font: 440 1rem/1.45 var(--body);
+  overflow-wrap: anywhere;
+}
+.onboarding-page :is(button,input,select,[tabindex]) { scroll-margin-block: 5rem; }
+.onboarding-page :is(.compact-button,.action-button) { font: 600 .93rem/1.25 var(--body); text-transform: none; letter-spacing: normal; border-radius: .35rem; }
+.onboarding-page :is(.action-button--primary,.compact-button--primary) { background: #0e605a; border-color: #0e605a; color: white; }
+.onboarding-page :is(.action-button--primary,.compact-button--primary):hover:enabled { background: #07433f; }
+.onboarding-page .embedded-form :is(h2,label,legend) { text-transform: none; letter-spacing: normal; }
+.onboarding-page .embedded-form :is(label,legend) { font: 600 .96rem/1.35 var(--body); }
+.onboarding-page .embedded-form fieldset { min-width: 0; border: 1px solid var(--line-paper); padding: .8rem 1rem; }
+.onboarding-page .embedded-form input:not([type="checkbox"]) { font: 450 1rem/1.35 var(--body); border-radius: .35rem; }
+.onboarding-page .embedded-form input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: #0e605a; }
+.onboarding-page .notice[role="alert"] { scroll-margin-top: 6rem; }
+.onboarding-page .runway-section :is(.compact-button,.action-button) { min-height: 2.85rem; padding: .65rem 1rem; }
+.onboarding-page .runway-action .embedded-form { background: transparent; padding: 0; border: 0; }
+.onboarding-page .milestone-rail li button b { font-family: var(--body); font-size: .9rem; }
+.onboarding-page .milestone-rail li button small { font-size: .82rem; }
+.onboarding-page .runway-section h3 { text-transform: none; }
 .onboarding-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; margin-bottom: 2rem; padding-bottom: 1.4rem; border-bottom: 1px solid var(--line-paper); }
-.onboarding-header h1 { margin: 0; font: 700 var(--display-page)/.95 var(--display); text-transform: uppercase; }
+.onboarding-header h1 { margin: 0; font: 560 clamp(2rem, 3.2vw, 3rem)/1.1 var(--display); }
 .onboarding-header p:not(.eyebrow) { max-width: 42rem; margin: .8rem 0 0; color: #4c5651; font-size: 1rem; line-height: 1.5; }
 .onboarding-layout { display: grid; grid-template-columns: minmax(13rem, .55fr) minmax(25rem, 1.5fr) minmax(15rem, .72fr); gap: 1rem; align-items: start; }
 .milestone-rail, .runway-action, .runway-evidence { border: 1px solid var(--line-paper); background: rgba(255,253,245,.42); }
@@ -334,7 +356,7 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .milestone-rail li button[aria-pressed="true"] { box-shadow: inset 2px 0 var(--cyan-deep); }
 .milestone-rail li button > span { color: #76807b; font: .58rem/1 var(--mono); }
 .milestone-rail li button div { display: grid; gap: .25rem; }
-.milestone-rail li button strong { font: 700 .72rem/1.2 var(--mono); text-transform: uppercase; }
+.milestone-rail li button strong { font: 660 .94rem/1.25 var(--display); }
 .milestone-rail li button small { color: #69736e; font-size: .75rem; line-height: 1.3; }
 .milestone-rail li button b { color: #7b8580; font: 700 .7rem/1 var(--mono); }
 .milestone-rail li.is-current { background: var(--ink); color: var(--paper); box-shadow: inset 3px 0 var(--cyan); }
@@ -344,7 +366,7 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .milestone-mobile-summary { display: none; }
 .runway-action { min-width: 0; padding: clamp(1.2rem, 3vw, 2rem); }
 .runway-action > header { margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line-paper); }
-.runway-action > header h2 { margin: 0; font: 700 1.7rem/1 var(--display); text-transform: uppercase; }
+.runway-action > header h2 { margin: 0; font: 620 1.6rem/1.18 var(--display); }
 .runway-action > header p:not(.eyebrow) { margin: .6rem 0 0; color: #58625d; }
 .runway-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .existing-component { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
