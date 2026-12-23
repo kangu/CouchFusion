@@ -620,6 +620,10 @@ func (s *apiApplicationStub) RelinkWorkspace(context.Context, string, string) (r
 	s.calls["relink"]++
 	return s.entry, s.errors["relink"]
 }
+func (s *apiApplicationStub) CheckCodingTool(context.Context, string) (model.AgentReadiness, error) {
+	s.calls["agent.check"]++
+	return model.AgentReadiness{}, s.errors["agent.check"]
+}
 func (s *apiApplicationStub) GlobalConfig(context.Context) (config.Effective, error) {
 	s.calls["global.get"]++
 	return config.Effective{}, s.errors["global.get"]

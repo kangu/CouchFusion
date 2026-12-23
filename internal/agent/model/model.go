@@ -5,6 +5,13 @@ import "time"
 type AgentReadinessStatus string
 
 const (
+	ProviderOff    = "off"
+	ProviderCodex  = "codex"
+	ProviderClaude = "claude"
+)
+
+const (
+	AgentDisabled        AgentReadinessStatus = "disabled"
 	AgentReady           AgentReadinessStatus = "ready"
 	AgentMissing         AgentReadinessStatus = "missing"
 	AgentLaunchFailed    AgentReadinessStatus = "launch_failed"
@@ -14,6 +21,7 @@ const (
 )
 
 type AgentReadiness struct {
+	Provider    string               `json:"provider,omitempty"`
 	Status      AgentReadinessStatus `json:"status"`
 	Available   bool                 `json:"available"`
 	Version     string               `json:"version,omitempty"`
@@ -110,13 +118,14 @@ type Question struct {
 }
 
 type Interaction struct {
-	RequestID     string          `json:"requestId"`
-	Kind          InteractionKind `json:"kind"`
-	Action        ApprovalAction  `json:"action,omitempty"`
-	Summary       string          `json:"summary,omitempty"`
-	AffectedPaths []string        `json:"affectedPaths,omitempty"`
-	ConsentKind   ConsentKind     `json:"consentKind,omitempty"`
-	Questions     []Question      `json:"questions,omitempty"`
+	ProposedSource string          `json:"proposedSource,omitempty"`
+	RequestID      string          `json:"requestId"`
+	Kind           InteractionKind `json:"kind"`
+	Action         ApprovalAction  `json:"action,omitempty"`
+	Summary        string          `json:"summary,omitempty"`
+	AffectedPaths  []string        `json:"affectedPaths,omitempty"`
+	ConsentKind    ConsentKind     `json:"consentKind,omitempty"`
+	Questions      []Question      `json:"questions,omitempty"`
 }
 
 type LastTurn struct {
@@ -140,6 +149,7 @@ type RegistryResult struct {
 }
 
 type Conversation struct {
+	Provider             string             `json:"provider,omitempty"`
 	ID                   string             `json:"id"`
 	WorkspaceID          string             `json:"workspaceId"`
 	SiteID               string             `json:"siteId"`

@@ -22,7 +22,7 @@ var (
 	ErrUnsupported = errors.New("Codex app-server version is unsupported")
 )
 
-var supportedVersion = regexp.MustCompile(`^codex-cli (0\.144\.[0-9]+)(?:\s|$)`)
+var supportedVersion = regexp.MustCompile(`^codex-cli (0\.(?:144|180)\.[0-9]+)(?:\s|$)`)
 
 type Options struct {
 	Command        func(context.Context) *exec.Cmd
@@ -66,6 +66,29 @@ func NewSupervisor(options Options) *Supervisor {
 		options: options, rootCtx: rootCtx, rootCancel: rootCancel,
 		events: make(chan protocol.Notification, 256), requests: make(chan protocol.ServerRequest, 64),
 	}
+}
+
+// Re-read the active account even on a warm supervisor. A user can sign out
+// or switch to metered API credentials while the workbench is open.
+func (s *Supervisor) CheckSubscription(ctx context.Context) model.AgentReadiness {
+	ready, err := s.EnsureReady(ctx)
+	ready.Provider = model.ProviderCodex
+	ready.AccountType = ""
+	if err != nil {
+		return ready
+	}
+	s.mu.Lock()
+	client := s.client
+	s.mu.Unlock()
+	var account protocol.AccountReadResponse
+	if client == nil || client.Call(ctx, "account/read", protocol.AccountReadParams{}, &account) != nil {
+		return model.AgentReadiness{Provider: model.ProviderCodex, Version: ready.Version, Status: model.AgentLaunchFailed, Problem: "Could not check the local Codex session."}
+	}
+	if account.Account == nil || account.Account.Type != "chatgpt" {
+		return model.AgentReadiness{Provider: model.ProviderCodex, Version: ready.Version, Status: model.AgentUnauthenticated, Problem: "Sign in to Codex with ChatGPT on this machine, then check again."}
+	}
+	ready.AccountType = "chatgpt"
+	return ready
 }
 
 func (s *Supervisor) EnsureReady(ctx context.Context) (model.AgentReadiness, error) {

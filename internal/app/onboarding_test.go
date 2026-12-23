@@ -13,6 +13,36 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/registry"
 )
 
+func TestOnboardingWithNoCodingToolCanPreviewRegisteredComponents(t *testing.T) {
+	dependencies := validOnboardingDependencies(nil)
+	dependencies.PreviewHosts = &previewHostFake{view: preview.View{Status: preview.Ready}}
+	service := newServiceForTest(t, dependencies)
+	for _, action := range []onboarding.Action{
+		{Type: "review_settings"},
+		{Type: onboarding.ActionSelectWorkspace, ResourceID: "w1"},
+		{Type: onboarding.ActionSelectSite, ResourceID: "shop"},
+	} {
+		if _, err := service.UpdateOnboarding(t.Context(), action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := service.UpdateOnboarding(t.Context(), onboarding.Action{Type: "use_existing_component", ResourceID: "unknown"}); errorCode(err) != ErrorValidation {
+		t.Fatal("unregistered component accepted")
+	}
+	for _, action := range []onboarding.Action{
+		{Type: "use_existing_component", ResourceID: "hero"},
+		{Type: onboarding.ActionConfirmPreview},
+		{Type: onboarding.ActionConfirmPlacement},
+	} {
+		if _, err := service.UpdateOnboarding(t.Context(), action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if result, err := service.Onboarding(t.Context()); err != nil || result.Status != onboarding.StatusCompleted {
+		t.Fatal("unconnected setup failed")
+	}
+}
+
 func TestUpdateOnboardingValidatesAndPersistsJourneySelections(t *testing.T) {
 	store := &onboardingStoreFake{state: onboarding.DefaultState()}
 	agent := &agentFake{conversations: []model.Conversation{{

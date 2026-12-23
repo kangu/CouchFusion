@@ -51,6 +51,19 @@ func TestSupervisorInitializesAccountAndSkillRoot(t *testing.T) {
 	}
 }
 
+func TestSupervisorVerifiesInstalledCodexSubscription(t *testing.T) {
+	binary := buildFakeServer(t)
+	supervisor := NewSupervisor(Options{
+		Command:        func(ctx context.Context) *exec.Cmd { return exec.CommandContext(ctx, binary) },
+		VersionCommand: func(ctx context.Context) *exec.Cmd { return exec.CommandContext(ctx, binary, "--version=0.180.0") },
+	})
+	t.Cleanup(func() { _ = supervisor.Shutdown(context.Background()) })
+	check := supervisor.CheckSubscription(t.Context())
+	if !check.Available || check.AccountType != "chatgpt" || check.Provider != "codex" || check.Version != "0.180.0" {
+		t.Fatalf("cannot connect Codex: %#v", check)
+	}
+}
+
 func TestSupervisorRejectsUnsupportedMinorVersion(t *testing.T) {
 	binary := buildFakeServer(t)
 	supervisor := NewSupervisor(Options{

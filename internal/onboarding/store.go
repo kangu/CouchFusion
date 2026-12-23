@@ -32,16 +32,18 @@ const (
 type ActionType string
 
 const (
-	ActionSelectWorkspace  ActionType = "select_workspace"
-	ActionSelectSite       ActionType = "select_site"
-	ActionSelectComponent  ActionType = "select_component"
-	ActionTrackJob         ActionType = "track_job"
-	ActionClearJob         ActionType = "clear_job"
-	ActionConfirmPreview   ActionType = "confirm_preview"
-	ActionConfirmPlacement ActionType = "confirm_placement"
-	ActionPause            ActionType = "pause"
-	ActionResume           ActionType = "resume"
-	ActionReset            ActionType = "reset"
+	ActionReviewSettings       ActionType = "review_settings"
+	ActionSelectWorkspace      ActionType = "select_workspace"
+	ActionSelectSite           ActionType = "select_site"
+	ActionSelectComponent      ActionType = "select_component"
+	ActionUseExistingComponent ActionType = "use_existing_component"
+	ActionTrackJob             ActionType = "track_job"
+	ActionClearJob             ActionType = "clear_job"
+	ActionConfirmPreview       ActionType = "confirm_preview"
+	ActionConfirmPlacement     ActionType = "confirm_placement"
+	ActionPause                ActionType = "pause"
+	ActionResume               ActionType = "resume"
+	ActionReset                ActionType = "reset"
 )
 
 type Action struct {
@@ -55,7 +57,9 @@ type State struct {
 	WorkspaceID          string     `json:"workspaceId,omitempty"`
 	SiteID               string     `json:"siteId,omitempty"`
 	ComponentID          string     `json:"componentId,omitempty"`
+	ExistingComponent    bool       `json:"existingComponent,omitempty"`
 	ActiveJobID          string     `json:"activeJobId,omitempty"`
+	SettingsReviewedAt   *time.Time `json:"settingsReviewedAt,omitempty"`
 	PreviewConfirmedAt   *time.Time `json:"previewConfirmedAt,omitempty"`
 	PlacementConfirmedAt *time.Time `json:"placementConfirmedAt,omitempty"`
 	StartedAt            *time.Time `json:"startedAt,omitempty"`
@@ -216,6 +220,12 @@ func Apply(state State, action Action, now time.Time) (State, error) {
 	}
 
 	switch action.Type {
+	case ActionReviewSettings:
+		if state.WorkspaceID != "" || state.ActiveJobID != "" || action.ResourceID != "" {
+			return State{}, ErrInvalidTransition
+		}
+		activate()
+		state.SettingsReviewedAt = &now
 	case ActionSelectWorkspace:
 		value, err := requireID()
 		if err != nil {
@@ -225,6 +235,7 @@ func Apply(state State, action Action, now time.Time) (State, error) {
 		state.WorkspaceID = value
 		state.SiteID = ""
 		state.ComponentID = ""
+		state.ExistingComponent = false
 		state.ActiveJobID = ""
 		state.PreviewConfirmedAt = nil
 	case ActionSelectSite:
@@ -235,15 +246,17 @@ func Apply(state State, action Action, now time.Time) (State, error) {
 		activate()
 		state.SiteID = value
 		state.ComponentID = ""
+		state.ExistingComponent = false
 		state.ActiveJobID = ""
 		state.PreviewConfirmedAt = nil
-	case ActionSelectComponent:
+	case ActionSelectComponent, ActionUseExistingComponent:
 		value, err := requireID()
 		if err != nil || state.SiteID == "" {
 			return State{}, ErrInvalidTransition
 		}
 		activate()
 		state.ComponentID = value
+		state.ExistingComponent = action.Type == ActionUseExistingComponent
 		state.ActiveJobID = ""
 		state.PreviewConfirmedAt = nil
 	case ActionTrackJob:

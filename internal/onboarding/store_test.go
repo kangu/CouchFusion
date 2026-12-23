@@ -155,3 +155,27 @@ func TestStateJSONDoesNotContainSensitiveOrMachineSpecificFields(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewSystemSettingsBeforeWorkspace(t *testing.T) {
+	now := time.Now().UTC()
+	initial := DefaultState()
+	reviewed, err := Apply(initial, Action{Type: "review_settings"}, now)
+	if err != nil || reviewed.Status != StatusActive || reviewed.SettingsReviewedAt == nil || !reviewed.SettingsReviewedAt.Equal(now) || reviewed.WorkspaceID != "" {
+		t.Fatalf("review settings: %#v %v", reviewed, err)
+	}
+	store := Store{Path: filepath.Join(t.TempDir(), "onboarding.json")}
+	if err := store.Save(t.Context(), reviewed); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load(t.Context())
+	if err != nil || loaded.SettingsReviewedAt == nil || !loaded.SettingsReviewedAt.Equal(now) {
+		t.Fatal("lost reviewed settings across restart")
+	}
+	connected, err := Apply(loaded, Action{Type: ActionSelectWorkspace, ResourceID: "w"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(connected, Action{Type: "review_settings"}, now); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatal("setup replay after workspace selection")
+	}
+}

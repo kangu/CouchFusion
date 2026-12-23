@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	"github.com/nuxt-apps/couchfusion/internal/app"
 	"github.com/nuxt-apps/couchfusion/internal/config"
 	"github.com/nuxt-apps/couchfusion/internal/registry"
@@ -60,6 +61,50 @@ func editorAPI(t *testing.T, path string) (*app.Service, func(string, string, st
 	}
 }
 
+func TestCodingToolCheckOnlyProbesNamedLocalClients(t *testing.T) {
+	calls := 0
+	path := filepath.Join(t.TempDir(), "custom.yaml")
+	service, err := app.NewService(app.Dependencies{
+		Registry:         &registry.Service{Store: registry.Store{Path: filepath.Join(t.TempDir(), "registry.json")}},
+		GlobalConfigPath: path,
+		CheckCodingTool: func(ctx context.Context, provider string) model.AgentReadiness {
+			calls++
+			if _, ok := ctx.Deadline(); !ok {
+				t.Error("unbounded connection check")
+			}
+			return model.AgentReadiness{Provider: provider, Status: model.AgentReady, Available: true, Version: "1.2.3"}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { service.Shutdown(context.Background()) })
+	server, cookie := newAuthenticatedAPIServer(t, service)
+	const url = "/api/v1/config/agent/check"
+	for _, body := range []string{`{}`, `{"provider":"shell"}`, `{"provider":"off"}`, `{"provider":"codex","executable":"other"}`, `{"provider":"claude","token":"fake-secret"}`} {
+		r := authenticatedAPIRequest(server, cookie, "POST", url, body)
+		if r.Code != 422 || strings.Contains(r.Body.String(), "fake-secret") {
+			t.Fatalf("invalid check: %d", r.Code)
+		}
+	}
+	if calls != 0 {
+		t.Fatal("invalid request launched a tool")
+	}
+	for _, provider := range []string{"codex", "claude"} {
+		r := authenticatedAPIRequest(server, cookie, "POST", url, fmt.Sprintf(`{"provider":%q}`, provider))
+		var result struct{ Data model.AgentReadiness }
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &result) != nil || !result.Data.Available || result.Data.Provider != provider {
+			t.Fatalf("probe failed: %d %q", r.Code, r.Body.String())
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("probes = %d", calls)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("checking saved settings")
+	}
+}
+
 func TestGlobalConfigBeforeWorkspace(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -94,6 +139,51 @@ func TestGlobalConfigBeforeWorkspace(t *testing.T) {
 	reset := request("PUT", url, fmt.Sprintf(`{"revision":%q,"reset":["workspace.defaultRoot","repos.new.branch","prompts.defaultLayerSelection"]}`, second.Revision), 200)
 	if reset.Config.Repos["new"].Branch != "main" || reset.Config.Workspace.DefaultRoot != "." || reset.Sources["workspace.defaultRoot"] != config.SourceEmbedded || len(reset.Config.Prompts.DefaultLayerSelection) == 0 || reset.Sources["repos.new.authPrompt"] != config.SourceGlobal {
 		t.Fatalf("incorrect reset result: %#v", reset)
+	}
+}
+
+func TestCodingToolIsGlobalAndOptional(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "defaults.yaml")
+	root := t.TempDir()
+	for _, name := range []string{"apps", "layers"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service, request := editorAPI(t, path)
+	const url = "/api/v1/config"
+	initial := request("GET", url, "", 200)
+	if initial.Config.Agent.Provider != "off" || initial.Sources["agent.provider"] != config.SourceEmbedded {
+		t.Fatal("new installations must not launch a coding tool")
+	}
+	for _, payload := range []string{`{"provider":"other"}`, `{"provider":"codex","executable":"other"}`, `{"provider":"claude","token":"fake-secret"}`} {
+		request("PUT", url, fmt.Sprintf(`{"revision":%q,"agent":%s}`, initial.Revision, payload), 422)
+	}
+	updated := request("PUT", url, fmt.Sprintf(`{"revision":%q,"agent":{"provider":"claude"},"workspace":{"defaultRoot":"/Team"}}`, initial.Revision), 200)
+	if updated.Config.Agent.Provider != "claude" || updated.Sources["agent.provider"] != config.SourceGlobal {
+		t.Fatal("missing global provider")
+	}
+	entry, err := service.RegisterWorkspace(t.Context(), root, "Shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localURL := "/api/v1/workspaces/" + entry.ID + "/config"
+	if err := os.WriteFile(filepath.Join(root, config.WorkspaceConfigName), []byte("agent: {provider: codex}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	local := request("GET", localURL, "", 200)
+	if local.Config.Agent.Provider != "claude" || local.Sources["agent.provider"] != config.SourceGlobal {
+		t.Fatal("workspace changed the selected provider")
+	}
+	request("PUT", localURL, fmt.Sprintf(`{"revision":%q,"agent":{"provider":"codex"}}`, local.Revision), 422)
+	request("PUT", localURL, fmt.Sprintf(`{"revision":%q,"reset":["agent.provider"]}`, local.Revision), 422)
+	saved := request("PUT", url, fmt.Sprintf(`{"revision":%q,"agent":{"provider":"codex"}}`, updated.Revision), 200)
+	if saved.Config.Agent.Provider != "codex" {
+		t.Fatal("switch failed")
+	}
+	reset := request("PUT", url, fmt.Sprintf(`{"revision":%q,"reset":["agent.provider"]}`, saved.Revision), 200)
+	if reset.Config.Agent.Provider != "off" || reset.Config.Workspace.DefaultRoot != "/Team" {
+		t.Fatal("provider reset lost other settings")
 	}
 }
 

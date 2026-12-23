@@ -168,6 +168,9 @@ func (f *fixtureApplication) RelinkWorkspace(_ context.Context, _ string, root s
 	f.entry.Root = root
 	return f.entry, nil
 }
+func (f *fixtureApplication) CheckCodingTool(_ context.Context, provider string) (model.AgentReadiness, error) {
+	return model.AgentReadiness{Provider: provider, Status: model.AgentReady, Available: true, Version: "fixture"}, nil
+}
 func (f *fixtureApplication) GlobalConfig(context.Context) (config.Effective, error) {
 	return config.LoadEffective(filepath.Join(f.settingsDir, "global.yaml"), "")
 }

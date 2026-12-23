@@ -436,6 +436,8 @@ func newTestManager(t *testing.T, override Options) (*Manager, *fakeRepository, 
 	events := make(chan protocol.Notification, 64)
 	requests := make(chan protocol.ServerRequest, 64)
 	options := Options{
+		Provider:    override.Provider,
+		ClaudeDraft: override.ClaudeDraft,
 		Repository:  repository,
 		Leases:      mutationlease.NewManager(),
 		Skill:       testSkill(),

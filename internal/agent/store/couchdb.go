@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	basecouchdb "github.com/nuxt-apps/couchfusion/internal/couchdb"
 )
 
@@ -68,7 +69,10 @@ type Document struct {
 	Type                 string          `json:"type"`
 	SchemaVersion        int             `json:"schemaVersion"`
 	ConversationID       string          `json:"conversationId"`
-	CodexThreadID        string          `json:"codexThreadId"`
+	Provider             string          `json:"provider,omitempty"`
+	CodexThreadID        string          `json:"codexThreadId,omitempty"`
+	ClaudeComponent      string          `json:"claudeComponent,omitempty"`
+	ClaudeDigest         string          `json:"claudeDigest,omitempty"`
 	WorkspaceID          string          `json:"workspaceId"`
 	SiteID               string          `json:"siteId"`
 	SiteRootFingerprint  string          `json:"siteRootFingerprint"`
@@ -383,8 +387,20 @@ func (r *CouchDBRepository) do(ctx context.Context, method, path string, body io
 }
 
 func validateCurrent(document Document) error {
+	switch document.Provider {
+	case "", model.ProviderCodex: // Records written before provider selection were all Codex.
+		if document.CodexThreadID == "" {
+			return ErrInvalid
+		}
+	case model.ProviderClaude:
+		if document.CodexThreadID != "" || (document.ClaudeComponent == "") != (document.ClaudeDigest == "") {
+			return ErrInvalid
+		}
+	default:
+		return ErrInvalid
+	}
 	if document.Type != DocumentType || document.SchemaVersion != CurrentSchemaVersion || document.ConversationID == "" ||
-		document.ID != documentID(document.ConversationID) || document.CodexThreadID == "" || document.WorkspaceID == "" ||
+		document.ID != documentID(document.ConversationID) || document.WorkspaceID == "" ||
 		document.SiteID == "" || document.SiteRootFingerprint == "" || document.Title == "" || document.Status == "" {
 		return ErrInvalid
 	}

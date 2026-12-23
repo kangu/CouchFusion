@@ -31,6 +31,7 @@ type Application interface {
 	ForgetWorkspace(context.Context, string) error
 	RelinkWorkspace(context.Context, string, string) (registry.Entry, error)
 	GlobalConfig(context.Context) (config.Effective, error)
+	CheckCodingTool(context.Context, string) (model.AgentReadiness, error)
 	WriteGlobalConfig(context.Context, config.Override) (config.Effective, error)
 	EffectiveConfig(context.Context, string) (config.Effective, error)
 	WriteWorkspaceConfig(context.Context, string, config.Override) (config.Effective, error)
@@ -96,6 +97,7 @@ func newAPIHandler(application Application) http.Handler {
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/relink", handler.relinkWorkspace)
 	mux.HandleFunc("GET /api/v1/config", handler.getGlobalConfig)
 	mux.HandleFunc("PUT /api/v1/config", handler.putGlobalConfig)
+	mux.HandleFunc("POST /api/v1/config/agent/check", handler.checkCodingTool)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/config", handler.getConfig)
 	mux.HandleFunc("PUT /api/v1/workspaces/{workspaceId}/config", handler.putConfig)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/health", handler.getHealth)
@@ -280,6 +282,21 @@ func (h apiHandler) relinkWorkspace(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	writeData(writer, http.StatusOK, summarizeWorkspace(entry))
+}
+
+func (h apiHandler) checkCodingTool(writer http.ResponseWriter, request *http.Request) {
+	var input struct {
+		Provider string `json:"provider"`
+	}
+	if !decodeRequest(writer, request, &input) {
+		return
+	}
+	result, err := h.application.CheckCodingTool(request.Context(), input.Provider)
+	if err != nil {
+		writeApplicationError(writer, err)
+		return
+	}
+	writeData(writer, http.StatusOK, result)
 }
 
 func (h apiHandler) getGlobalConfig(writer http.ResponseWriter, request *http.Request) {

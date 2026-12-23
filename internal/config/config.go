@@ -18,10 +18,16 @@ var embeddedDefaultConfig []byte
 
 // Config captures CLI configuration sourced from YAML or JSON files.
 type Config struct {
+	Agent     AgentConfig             `yaml:"agent,omitempty" json:"agent"`
 	Repos     map[string]RepoConfig   `yaml:"repos" json:"repos"`
 	Modules   map[string]ModuleConfig `yaml:"modules" json:"modules"`
 	Workspace WorkspaceConfig         `yaml:"workspace" json:"workspace"`
 	Prompts   PromptConfig            `yaml:"prompts" json:"prompts"`
+}
+
+// Only the launcher's global file may choose a local coding tool.
+type AgentConfig struct {
+	Provider string `yaml:"provider" json:"provider"`
 }
 
 // RepoConfig describes starter repository inputs.

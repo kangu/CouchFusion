@@ -8,9 +8,73 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nuxt-apps/couchfusion/internal/agent/model"
+	"github.com/nuxt-apps/couchfusion/internal/config"
 	"github.com/nuxt-apps/couchfusion/internal/couchdb"
+	"github.com/nuxt-apps/couchfusion/internal/onboarding"
 	"github.com/nuxt-apps/couchfusion/internal/registry"
 )
+
+func TestNewUIServiceUsesSavedToolWithoutRestart(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", home)
+	service, err := newUIService(filepath.Join(home, "custom", "settings.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Shutdown(context.Background()) })
+	settings, err := service.GlobalConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range []string{"off", "codex", "claude", "off"} {
+		if settings.Config.Agent.Provider != provider {
+			settings, err = service.WriteGlobalConfig(t.Context(), config.Override{Revision: settings.Revision, Agent: &config.AgentOverride{Provider: &provider}})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		status, _ := service.Health(t.Context(), "")
+		if status.Agent.Provider != provider || status.Agent.Available {
+			t.Fatalf("expected %s, got %#v", provider, status.Agent)
+		}
+		if provider == "off" && status.Agent.Status != model.AgentDisabled {
+			t.Fatal("unconfigured client launched")
+		}
+		if provider != "off" && status.Agent.Status != model.AgentMissing {
+			t.Fatalf("installation check skipped: %#v", status.Agent)
+		}
+	}
+}
+
+func TestPreSettingsJourneyKeepsCodexUntilDisconnected(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	store, err := onboarding.DefaultStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(t.Context(), onboarding.State{Version: 1, Status: onboarding.StatusActive, WorkspaceID: "existing"}); err != nil {
+		t.Fatal(err)
+	}
+	service, err := newUIService("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Shutdown(context.Background()) })
+	settings, err := service.GlobalConfig(t.Context())
+	if err != nil || settings.Config.Agent.Provider != "codex" {
+		t.Fatal("existing journey lost Codex")
+	}
+	off := "off"
+	saved, err := service.WriteGlobalConfig(t.Context(), config.Override{Revision: settings.Revision, Agent: &config.AgentOverride{Provider: &off}})
+	if err != nil || saved.Config.Agent.Provider != "off" {
+		t.Fatal("existing journey cannot disconnect")
+	}
+}
 
 func TestNewUIServiceMaterializesAgentSkillWithoutStartingCodex(t *testing.T) {
 	home := t.TempDir()

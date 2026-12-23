@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/nuxt-apps/couchfusion/internal/agent/claude"
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	"github.com/nuxt-apps/couchfusion/internal/agent/protocol"
 )
@@ -33,6 +34,7 @@ var (
 )
 
 type pendingRequest struct {
+	proposal        *claude.Proposal
 	publicID        string
 	rpcID           json.RawMessage
 	method          string
@@ -83,6 +85,9 @@ func (m *Manager) ResolveApproval(ctx context.Context, conversationID, requestID
 	}
 	if kind != model.InteractionApproval {
 		return ErrInvalidInteraction
+	}
+	if pending.proposal != nil {
+		return m.resolveDraft(state, pending, decision)
 	}
 	client, err := m.client(ctx)
 	if err != nil {

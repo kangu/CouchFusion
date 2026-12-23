@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -33,6 +34,9 @@ func WriteGlobalOverride(globalPath string, override Override) error {
 }
 
 func WriteWorkspace(workspaceRoot, globalPath string, override Override) error {
+	if override.Agent != nil || slices.Contains(override.Reset, "agent.provider") {
+		return fmt.Errorf("%w: coding tools are configured globally", ErrInvalidConfig)
+	}
 	root := strings.TrimSpace(workspaceRoot)
 	if root == "" {
 		return fmt.Errorf("%w: workspace root is required", ErrInvalidConfig)

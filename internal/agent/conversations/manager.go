@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nuxt-apps/couchfusion/internal/agent/baseline"
+	"github.com/nuxt-apps/couchfusion/internal/agent/claude"
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	"github.com/nuxt-apps/couchfusion/internal/agent/prompt"
 	"github.com/nuxt-apps/couchfusion/internal/agent/protocol"
@@ -60,6 +61,8 @@ type CompletionHook interface {
 }
 
 type Options struct {
+	Provider          func() string
+	ClaudeDraft       func(context.Context, string, claude.Component, string) (claude.Proposal, error)
 	Repository        store.Repository
 	Leases            *mutationlease.Manager
 	Skill             prompt.Skill
@@ -137,6 +140,7 @@ type conversationState struct {
 	baseline          baseline.Snapshot
 	codexThreadID     string
 	codexTurnID       string
+	cancelDraft       context.CancelFunc
 	release           func()
 	pending           *pendingRequest
 	resolved          map[string]struct{}
@@ -151,6 +155,9 @@ type conversationState struct {
 }
 
 func NewManager(options Options) *Manager {
+	if options.Provider == nil {
+		options.Provider = func() string { return model.ProviderCodex }
+	}
 	if options.Leases == nil {
 		options.Leases = mutationlease.NewManager()
 	}
@@ -198,6 +205,10 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (model.Conv
 	if existing, ok := m.idempotentConversation(request); ok {
 		return existing, nil
 	}
+	provider := m.options.Provider()
+	if !m.supportsProvider(provider) || m.options.Repository == nil {
+		return model.Conversation{}, ErrUnavailable
+	}
 	conversationID := m.options.ID()
 	if strings.TrimSpace(conversationID) == "" {
 		return model.Conversation{}, ErrUnavailable
@@ -217,27 +228,30 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (model.Conv
 	if err != nil {
 		return model.Conversation{}, err
 	}
-	client, err := m.client(ctx)
-	if err != nil {
-		return model.Conversation{}, err
-	}
+	var client RPCClient
 	var threadResponse protocol.ThreadResponse
-	threadParams := protocol.ThreadStartParams{
-		CWD: request.SiteRoot, ApprovalPolicy: "on-request", ApprovalsReviewer: "user",
-		DeveloperInstructions: prompt.DeveloperInstructions(), Sandbox: "workspace-write",
-		RuntimeWorkspaceRoots: []string{request.SiteRoot},
-	}
-	if err := client.Call(ctx, "thread/start", threadParams, &threadResponse); err != nil {
-		return model.Conversation{}, err
-	}
-	if strings.TrimSpace(threadResponse.Thread.ID) == "" {
-		return model.Conversation{}, errors.New("Codex returned an empty thread ID")
+	if provider == model.ProviderCodex {
+		client, err = m.client(ctx)
+		if err != nil {
+			return model.Conversation{}, err
+		}
+		threadParams := protocol.ThreadStartParams{
+			CWD: request.SiteRoot, ApprovalPolicy: "on-request", ApprovalsReviewer: "user",
+			DeveloperInstructions: prompt.DeveloperInstructions(), Sandbox: "workspace-write",
+			RuntimeWorkspaceRoots: []string{request.SiteRoot},
+		}
+		if err := client.Call(ctx, "thread/start", threadParams, &threadResponse); err != nil {
+			return model.Conversation{}, err
+		}
+		if strings.TrimSpace(threadResponse.Thread.ID) == "" {
+			return model.Conversation{}, errors.New("Codex returned an empty thread ID")
+		}
 	}
 
 	now := m.options.Now()
 	document := store.Document{
 		Type: store.DocumentType, SchemaVersion: store.CurrentSchemaVersion,
-		ConversationID: conversationID, CodexThreadID: threadResponse.Thread.ID,
+		ConversationID: conversationID, Provider: provider, CodexThreadID: threadResponse.Thread.ID,
 		WorkspaceID: request.WorkspaceID, SiteID: request.SiteID,
 		SiteRootFingerprint: m.options.Fingerprint(request.WorkspaceID, request.SiteID, request.AppsRoot, request.SiteRoot),
 		Title:               titleFromPrompt(request.Prompt), Status: store.Status("starting"), Baseline: storeBaseline(snapshot),
@@ -255,6 +269,17 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (model.Conv
 	m.initializeEphemeral(state)
 	m.addState(state)
 	state.opMu.Lock()
+
+	if provider == model.ProviderClaude {
+		err := m.startDraft(ctx, state, request.Prompt)
+		state.opMu.Unlock()
+		if err != nil {
+			return model.Conversation{}, err
+		}
+		releaseOnError = false
+		m.rememberIdempotency(request, conversationID)
+		return state.snapshot(), nil
+	}
 
 	var turnResponse protocol.TurnStartResponse
 	if err := client.Call(ctx, "turn/start", turnStartParams(document.CodexThreadID, request.SiteRoot, input), &turnResponse); err != nil {
@@ -299,6 +324,9 @@ func (m *Manager) StartTurn(ctx context.Context, conversationID string, request 
 	state.opMu.Lock()
 	defer state.opMu.Unlock()
 	current := state.snapshot()
+	if !m.supportsProvider(current.Provider) || current.Provider != m.options.Provider() {
+		return model.Conversation{}, ErrUnavailable
+	}
 	if current.ReadOnly || !current.BindingValid {
 		return model.Conversation{}, ErrBindingChanged
 	}
@@ -308,6 +336,17 @@ func (m *Manager) StartTurn(ctx context.Context, conversationID string, request 
 	release, err := m.options.Leases.Acquire(current.WorkspaceID, conversationID, "agent_conversation")
 	if err != nil {
 		return model.Conversation{}, err
+	}
+	if current.Provider == model.ProviderClaude {
+		state.mu.Lock()
+		state.release = release
+		state.mu.Unlock()
+		if err := m.startDraft(ctx, state, request.Prompt); err != nil {
+			m.releaseStateLease(state)
+			return model.Conversation{}, err
+		}
+		m.rememberTurnIdempotency(conversationID, request.IdempotencyKey)
+		return state.snapshot(), nil
 	}
 	client, err := m.client(ctx)
 	if err != nil {
@@ -355,6 +394,11 @@ func (m *Manager) Interrupt(ctx context.Context, conversationID string) error {
 	state.mu.RUnlock()
 	if status != model.ConversationActive && status != model.ConversationWaiting {
 		return ErrConflict
+	}
+	if state.cancelDraft != nil {
+		state.cancelDraft()
+		m.endDraft(state, model.TurnInterrupted, "Generation cancelled.")
+		return nil
 	}
 	state.mu.Lock()
 	m.clearEphemeralLocked(state)
@@ -439,6 +483,7 @@ func (m *Manager) Subscribe(ctx context.Context, conversationID string, after ui
 func (m *Manager) Recover(ctx context.Context, bindings []RecoveryBinding) error {
 	m.recoveryMu.Lock()
 	defer m.recoveryMu.Unlock()
+	provider := m.options.Provider()
 	if !m.recoveryMarked {
 		if err := m.options.Repository.MarkActiveInterrupted(ctx); err != nil {
 			return err
@@ -446,7 +491,7 @@ func (m *Manager) Recover(ctx context.Context, bindings []RecoveryBinding) error
 		m.recoveryMarked = true
 	}
 	for _, binding := range bindings {
-		bindingKey := binding.WorkspaceID + "\x00" + binding.SiteID + "\x00" + m.options.Fingerprint(binding.WorkspaceID, binding.SiteID, binding.AppsRoot, binding.SiteRoot)
+		bindingKey := provider + "\x00" + binding.WorkspaceID + "\x00" + binding.SiteID + "\x00" + m.options.Fingerprint(binding.WorkspaceID, binding.SiteID, binding.AppsRoot, binding.SiteRoot)
 		if _, recovered := m.recoveredBindings[bindingKey]; recovered {
 			continue
 		}
@@ -455,6 +500,9 @@ func (m *Manager) Recover(ctx context.Context, bindings []RecoveryBinding) error
 			return err
 		}
 		for _, document := range documents {
+			if documentProvider(document) != provider {
+				continue
+			}
 			if _, exists := m.state(document.ConversationID); exists {
 				continue
 			}
@@ -468,6 +516,10 @@ func (m *Manager) Recover(ctx context.Context, bindings []RecoveryBinding) error
 			if !valid {
 				state.conversation.ReadOnly = true
 				state.conversation.BindingValid = false
+				m.addState(state)
+				continue
+			}
+			if provider == model.ProviderClaude || document.ReadOnly {
 				m.addState(state)
 				continue
 			}
@@ -838,7 +890,9 @@ func (m *Manager) publishLocked(state *conversationState, event model.Event) {
 func (m *Manager) addState(state *conversationState) {
 	m.mu.Lock()
 	m.states[state.conversation.ID] = state
-	m.threads[state.codexThreadID] = state.conversation.ID
+	if state.codexThreadID != "" {
+		m.threads[state.codexThreadID] = state.conversation.ID
+	}
 	m.mu.Unlock()
 }
 
@@ -1072,9 +1126,17 @@ func safeItemID(turnID, itemID string) string {
 	return hex.EncodeToString(digest[:16])
 }
 
+func documentProvider(document store.Document) string {
+	if document.Provider == "" {
+		return model.ProviderCodex
+	}
+	return document.Provider
+}
+
 func documentConversation(document store.Document, bindingValid bool) model.Conversation {
 	conversation := model.Conversation{
-		ID: document.ConversationID, WorkspaceID: document.WorkspaceID, SiteID: document.SiteID,
+		Provider: documentProvider(document),
+		ID:       document.ConversationID, WorkspaceID: document.WorkspaceID, SiteID: document.SiteID,
 		Title: document.Title, Status: model.ConversationStatus(document.Status),
 		GeneratedComponentID: document.GeneratedComponentID, BindingValid: bindingValid,
 		Registry: model.RegistryResult{State: model.RegistryNotNeeded},

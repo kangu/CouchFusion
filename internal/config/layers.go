@@ -45,6 +45,7 @@ type Effective struct {
 }
 
 type Override struct {
+	Agent *AgentOverride `yaml:"agent,omitempty" json:"agent,omitempty"`
 	// Review metadata is never part of a YAML file.
 	Revision  string                    `yaml:"-" json:"revision,omitempty"`
 	Reset     []string                  `yaml:"-" json:"reset,omitempty"`
@@ -52,6 +53,10 @@ type Override struct {
 	Modules   map[string]ModuleOverride `yaml:"modules,omitempty" json:"modules,omitempty"`
 	Workspace *WorkspaceOverride        `yaml:"workspace,omitempty" json:"workspace,omitempty"`
 	Prompts   *PromptOverride           `yaml:"prompts,omitempty" json:"prompts,omitempty"`
+}
+
+type AgentOverride struct {
+	Provider *string `yaml:"provider,omitempty" json:"provider,omitempty"`
 }
 
 type RepoOverride struct {
@@ -201,6 +206,10 @@ func loadEmbeddedConfig() (Config, SourceMap, error) {
 }
 
 func applyOverride(cfg *Config, sources SourceMap, override Override, source Source) {
+	if source == SourceGlobal && override.Agent != nil && override.Agent.Provider != nil {
+		cfg.Agent.Provider = *override.Agent.Provider
+		sources["agent.provider"] = source
+	}
 	if cfg.Repos == nil {
 		cfg.Repos = map[string]RepoConfig{}
 	}
@@ -257,6 +266,7 @@ func applyOverride(cfg *Config, sources SourceMap, override Override, source Sou
 
 func sourcesForConfig(cfg Config, source Source) SourceMap {
 	sources := SourceMap{
+		"agent.provider":                source,
 		"workspace.defaultRoot":         source,
 		"prompts.defaultLayerSelection": source,
 	}

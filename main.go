@@ -18,6 +18,7 @@ import (
 	"github.com/mattn/go-isatty"
 
 	"github.com/nuxt-apps/couchfusion/internal/agent/appserver"
+	"github.com/nuxt-apps/couchfusion/internal/agent/claude"
 	"github.com/nuxt-apps/couchfusion/internal/agent/conversations"
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	"github.com/nuxt-apps/couchfusion/internal/agent/prompt"
@@ -162,14 +163,46 @@ func newUIService(configPath string) (*app.Service, error) {
 		return app.NewService(dependencies)
 	}
 	supervisor := appserver.NewSupervisor(appserver.Options{SkillRoot: skill.Root, Version: version})
+	journey, _ := onboardingStore.Load(context.Background())
+	settings := app.LocalConfigs{LegacyCodex: journey.WorkspaceID != "" && journey.SettingsReviewedAt == nil}
+	dependencies.Configs = settings
+	localClaude := claude.Client{}
+	provider := func() string {
+		current, err := settings.Load(configPath, "")
+		if err == nil {
+			switch current.Config.Agent.Provider {
+			case model.ProviderCodex, model.ProviderClaude:
+				return current.Config.Agent.Provider
+			}
+		}
+		return model.ProviderOff
+	}
+	check := func(ctx context.Context, tool string) model.AgentReadiness {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		switch tool {
+		case model.ProviderCodex:
+			return supervisor.CheckSubscription(ctx)
+		case model.ProviderClaude:
+			return localClaude.Check(ctx)
+		default:
+			return model.AgentReadiness{Provider: model.ProviderOff, Status: model.AgentDisabled}
+		}
+	}
+	dependencies.CheckCodingTool = check
 	repository := agentstore.NewCouchDBRepository(agentstore.CouchDBOptions{
 		Credentials: credentials, CredentialFallbacks: credentialFallbacks,
 	})
 	manager := conversations.NewManager(conversations.Options{
-		Repository: repository,
-		Leases:     leases,
-		Skill:      skill,
+		Repository:  repository,
+		Leases:      leases,
+		Skill:       skill,
+		Provider:    provider,
+		ClaudeDraft: localClaude.Draft,
 		Client: func(ctx context.Context) (conversations.RPCClient, error) {
+			if !check(ctx, model.ProviderCodex).Available {
+				return nil, conversations.ErrUnavailable
+			}
 			return supervisor.Client(ctx)
 		},
 		Events:            supervisor.Events(),
@@ -178,10 +211,13 @@ func newUIService(configPath string) (*app.Service, error) {
 		ShutdownClient:    supervisor.Shutdown,
 		Completion:        app.NewRegistryCompletionHook(tasks, commands),
 		Readiness: func(ctx context.Context) model.AgentReadiness {
-			if err := repository.Ensure(ctx); err != nil {
-				return model.AgentReadiness{Status: model.AgentLaunchFailed, Problem: "CouchFusion control database is unavailable"}
+			readiness := check(ctx, provider())
+			if !readiness.Available {
+				return readiness
 			}
-			readiness, _ := supervisor.EnsureReady(ctx)
+			if err := repository.Ensure(ctx); err != nil {
+				return model.AgentReadiness{Provider: readiness.Provider, Status: model.AgentLaunchFailed, Problem: "CouchFusion control database is unavailable"}
+			}
 			return readiness
 		},
 	})

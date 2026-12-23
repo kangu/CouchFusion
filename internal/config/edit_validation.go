@@ -17,6 +17,16 @@ var (
 // Validate fields being changed, without invalidating unrelated settings from
 // older files. The complete result is checked separately after the merge.
 func validateEdit(edit Override) error {
+	if edit.Agent != nil {
+		if edit.Agent.Provider == nil {
+			return fmt.Errorf("%w: missing coding tool", ErrInvalidConfig)
+		}
+		switch *edit.Agent.Provider {
+		case "off", "codex", "claude":
+		default:
+			return fmt.Errorf("%w: unknown coding tool", ErrInvalidConfig)
+		}
+	}
 	if edit.Workspace != nil && edit.Workspace.DefaultRoot != nil {
 		root := *edit.Workspace.DefaultRoot
 		if root != strings.TrimSpace(root) || strings.IndexFunc(root, unicode.IsControl) >= 0 ||
@@ -67,7 +77,7 @@ func starterKey(key string) bool {
 }
 
 func resettable(path string) bool {
-	if path == "workspace.defaultRoot" || path == "prompts.defaultLayerSelection" {
+	if path == "workspace.defaultRoot" || path == "prompts.defaultLayerSelection" || path == "agent.provider" {
 		return true
 	}
 	parts := strings.Split(path, ".")

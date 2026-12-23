@@ -286,6 +286,7 @@ type Dependencies struct {
 	Processes          ProcessManager
 	PreviewHosts       ComponentPreviewHosts
 	AgentConversations AgentConversationService
+	CheckCodingTool    func(context.Context, string) model.AgentReadiness
 	Onboarding         OnboardingStore
 	GlobalConfigPath   string
 }

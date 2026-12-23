@@ -227,7 +227,7 @@ func TestWebRejectsInteractiveGitPromptsBeforeProvisioning(t *testing.T) {
 	provisioner := &provisionerFake{}
 	service := newServiceForTest(t, Dependencies{
 		Registry:         &registryFake{entries: []registry.Entry{{ID: "w1", Root: root, Available: true}}},
-		Configs:          configAdapter{},
+		Configs:          LocalConfigs{},
 		GlobalConfigPath: global,
 		Provisioner:      provisioner,
 	})

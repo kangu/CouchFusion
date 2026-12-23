@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/nuxt-apps/couchfusion/internal/agent/conversations"
@@ -43,7 +44,7 @@ func NewService(dependencies Dependencies) (*Service, error) {
 		dependencies.Registry = &registry.Service{Store: store}
 	}
 	if dependencies.Configs == nil {
-		dependencies.Configs = configAdapter{}
+		dependencies.Configs = LocalConfigs{}
 	}
 	if dependencies.Projects == nil {
 		dependencies.Projects = project.Inspector{}
@@ -160,6 +161,18 @@ func (s *Service) RenameWorkspace(ctx context.Context, workspaceID, name string)
 	return entry, MapError(err)
 }
 
+func (s *Service) CheckCodingTool(ctx context.Context, provider string) (model.AgentReadiness, error) {
+	if provider != model.ProviderCodex && provider != model.ProviderClaude {
+		return model.AgentReadiness{}, ValidationError("provider", "Choose Codex or Claude Code")
+	}
+	if s.dependencies.CheckCodingTool == nil {
+		return model.AgentReadiness{Provider: provider, Status: model.AgentMissing, Problem: "Local component generation is unavailable."}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return s.dependencies.CheckCodingTool(ctx, provider), nil
+}
+
 func (s *Service) GlobalConfig(context.Context) (config.Effective, error) {
 	effective, err := s.dependencies.Configs.Load(s.dependencies.GlobalConfigPath, "")
 	return effective, MapError(err)
@@ -212,7 +225,14 @@ func (s *Service) AgentConversationList(ctx context.Context, workspaceID, siteID
 	if err != nil {
 		return AgentConversationCollection{}, err
 	}
+	readiness := s.dependencies.AgentConversations.Readiness(ctx)
+	if readiness.Status == model.AgentDisabled {
+		return AgentConversationCollection{Readiness: readiness, Conversations: []model.Conversation{}}, nil
+	}
 	if err := s.recoverAgentBinding(ctx, workspaceID, siteID, binding); err != nil {
+		if !readiness.Available && readiness.Status != "" {
+			return AgentConversationCollection{Readiness: readiness, Conversations: []model.Conversation{}}, nil
+		}
 		return unavailableAgentCollection(), nil
 	}
 	items, err := s.dependencies.AgentConversations.ListSite(ctx, workspaceID, siteID)
@@ -220,7 +240,7 @@ func (s *Service) AgentConversationList(ctx context.Context, workspaceID, siteID
 		return unavailableAgentCollection(), nil
 	}
 	return AgentConversationCollection{
-		Readiness: s.dependencies.AgentConversations.Readiness(ctx), Conversations: items,
+		Readiness: readiness, Conversations: items,
 	}, nil
 }
 
@@ -840,15 +860,26 @@ func (unavailableAgentConversations) Shutdown(context.Context) error { return ni
 
 func NewCommandRunner() CommandRunner { return execCommandRunner{} }
 
-type configAdapter struct{}
+// LocalConfigs preserves the previous implicit Codex choice for journeys
+// already using a workspace before the system settings step existed.
+type LocalConfigs struct{ LegacyCodex bool }
 
-func (configAdapter) Load(globalPath, workspaceRoot string) (config.Effective, error) {
-	return config.LoadEffective(globalPath, workspaceRoot)
+func (c LocalConfigs) Load(globalPath, workspaceRoot string) (config.Effective, error) {
+	result, err := config.LoadEffective(globalPath, workspaceRoot)
+	if err == nil && c.LegacyCodex {
+		if result.Sources["agent.provider"] == config.SourceEmbedded {
+			result.Config.Agent.Provider = model.ProviderCodex
+		}
+		if result.Inherited.Sources["agent.provider"] == config.SourceEmbedded {
+			result.Inherited.Config.Agent.Provider = model.ProviderCodex
+		}
+	}
+	return result, err
 }
-func (configAdapter) WriteWorkspace(workspaceRoot, globalPath string, override config.Override) error {
+func (LocalConfigs) WriteWorkspace(workspaceRoot, globalPath string, override config.Override) error {
 	return config.WriteWorkspace(workspaceRoot, globalPath, override)
 }
-func (configAdapter) WriteGlobalOverride(path string, override config.Override) error {
+func (LocalConfigs) WriteGlobalOverride(path string, override config.Override) error {
 	return config.WriteGlobalOverride(path, override)
 }
 

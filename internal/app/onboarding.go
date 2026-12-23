@@ -53,8 +53,8 @@ func (s *Service) validateOnboardingAction(ctx context.Context, state onboarding
 		if err := s.validateOnboardingSite(ctx, state.WorkspaceID, action.ResourceID); err != nil {
 			return err
 		}
-	case onboarding.ActionSelectComponent:
-		if err := s.validateOnboardingComponent(ctx, state.WorkspaceID, state.SiteID, action.ResourceID, state.StartedAt); err != nil {
+	case onboarding.ActionSelectComponent, onboarding.ActionUseExistingComponent:
+		if err := s.validateOnboardingComponent(ctx, state.WorkspaceID, state.SiteID, action.ResourceID, state.StartedAt, action.Type == onboarding.ActionUseExistingComponent); err != nil {
 			return err
 		}
 	case onboarding.ActionTrackJob:
@@ -68,7 +68,7 @@ func (s *Service) validateOnboardingAction(ctx context.Context, state onboarding
 		if state.WorkspaceID == "" || state.SiteID == "" || state.ComponentID == "" {
 			return ValidationError("action", "Select a generated component before confirming its preview")
 		}
-		if err := s.validateOnboardingComponent(ctx, state.WorkspaceID, state.SiteID, state.ComponentID, state.StartedAt); err != nil {
+		if err := s.validateOnboardingComponent(ctx, state.WorkspaceID, state.SiteID, state.ComponentID, state.StartedAt, state.ExistingComponent); err != nil {
 			return err
 		}
 		view, err := s.dependencies.PreviewHosts.Status(ctx, state.WorkspaceID, state.SiteID)
@@ -79,7 +79,7 @@ func (s *Service) validateOnboardingAction(ctx context.Context, state onboarding
 		if state.PreviewConfirmedAt == nil {
 			return ValidationError("action", "Confirm the component preview before placement")
 		}
-	case onboarding.ActionClearJob, onboarding.ActionPause, onboarding.ActionResume, onboarding.ActionReset:
+	case onboarding.ActionReviewSettings, onboarding.ActionClearJob, onboarding.ActionPause, onboarding.ActionResume, onboarding.ActionReset:
 		// Pure state transitions are validated by onboarding.Apply.
 	default:
 		return ValidationError("action", "Unknown onboarding action")
@@ -118,7 +118,7 @@ func (s *Service) validateOnboardingSite(ctx context.Context, workspaceID, siteI
 	return nil
 }
 
-func (s *Service) validateOnboardingComponent(ctx context.Context, workspaceID, siteID, componentID string, journeyStartedAt *time.Time) error {
+func (s *Service) validateOnboardingComponent(ctx context.Context, workspaceID, siteID, componentID string, journeyStartedAt *time.Time, existing bool) error {
 	if err := s.validateOnboardingSite(ctx, workspaceID, siteID); err != nil {
 		return err
 	}
@@ -138,7 +138,10 @@ func (s *Service) validateOnboardingComponent(ctx context.Context, workspaceID, 
 		}
 	}
 	if !found {
-		return ValidationError("resourceId", "The generated component is not in the registry")
+		return ValidationError("resourceId", "The selected component is not in the registry")
+	}
+	if existing {
+		return nil
 	}
 	conversations, err := s.dependencies.AgentConversations.ListSite(ctx, workspaceID, siteID)
 	if err != nil {

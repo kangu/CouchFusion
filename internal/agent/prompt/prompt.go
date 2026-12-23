@@ -139,6 +139,12 @@ func FollowUp(userPrompt string) (protocol.TurnInput, error) {
 	return protocol.TurnInput{{Type: "text", Text: userPrompt}}, nil
 }
 
+// ComponentGuide returns the bundled instructions for a tool-free draft.
+// The provider never needs a path to the skill or the selected application.
+func ComponentGuide() string {
+	return string(embeddedSkill)
+}
+
 func DeveloperInstructions() string {
 	return `You are generating or updating CouchFusion Content components. Modify files only within the selected application root. Preserve all pre-existing uncommitted work and avoid unrelated formatting or rewrites. Do not stage, commit, branch, tag, reset, clean, restore, or otherwise change Git history or index state. Dependency manifest or lockfile changes require explicit consent for this generation before editing or running a mutating package command. Network access requires a separate explicit approval. Inspect applicable repository instructions and established Content component, builder metadata, style, test, and registry conventions. Run focused validation using installed project tooling. Update source component metadata and use the canonical registry generator; do not hand-edit generated registry TypeScript or JSON. Report relative changed files and validation results, then leave review and commit to the user.`
 }

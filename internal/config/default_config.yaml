@@ -1,3 +1,5 @@
+agent:
+  provider: "off"
 repos:
   init:
     url: https://github.com/kangu/CouchFusion-BaseLayers.git
