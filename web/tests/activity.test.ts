@@ -151,6 +151,9 @@ describe('activity surfaces', () => {
     expect(wrapper.get('button').attributes('disabled')).toBeDefined()
     await wrapper.setProps({ reconnecting: false, cancelling: true })
     expect(wrapper.get('button').attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ job: { ...installed, status: 'stopping' }, cancelling: false })
+    expect(wrapper.text()).toContain('current package command')
+    expect(wrapper.get('button').attributes('disabled')).toBeDefined()
   })
 
   it('renders bounded logs and reconnect state accessibly', () => {

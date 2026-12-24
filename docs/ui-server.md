@@ -137,6 +137,8 @@ Component generation never starts the preview host automatically. Start it manua
 
 Use **System → Run checks** before creating a workspace. On the local launcher, use **Set up** for an offered repair. Review the method and confirm the installation. Managed servers report health according to their capabilities and never offer these local installs.
 
+**Cancel job** lets the current package command finish before stopping setup. Wait for **Cancelled** and run the checks again. Changes already made by the package manager stay in place.
+
 - Git and CouchDB need Bash and existing Homebrew on macOS, or apt and noninteractive sudo on Debian or Ubuntu. Automatic CouchDB setup on Linux also needs systemd and a distribution codename. CouchFusion does not collect a sudo password. If CouchDB is stopped or its port is busy, check your existing service and credentials before trying again.
 - Bun setup on macOS or Linux requires Bash, curl and unzip. Install Node.js LTS separately. On Windows or when an installer is unavailable, install the missing tool manually and run the checks again. Restart CouchFusion if you changed its PATH.
 - After a new local CouchDB installation, **Show password once** retrieves the generated admin password for the session that started the job. Save it privately before dismissing it or leaving the page. A lost response can consume the reveal. The protected file `~/.couchfusion/couchdb.env` still supplies the local login. Use the saved login or reset the password through CouchDB if you lose access.

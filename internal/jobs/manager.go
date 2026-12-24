@@ -29,6 +29,7 @@ type Status string
 const (
 	Queued    Status = "queued"
 	Running   Status = "running"
+	Stopping  Status = "stopping"
 	Succeeded Status = "succeeded"
 	Failed    Status = "failed"
 	Cancelled Status = "cancelled"
@@ -273,10 +274,12 @@ func (m *Manager) Cancel(id string) error {
 		m.mu.Unlock()
 		return ErrNotFound
 	}
-	if terminal(state.snapshot.Status) {
+	if terminal(state.snapshot.Status) || state.snapshot.Status == Stopping {
 		m.mu.Unlock()
 		return nil
 	}
+	state.snapshot.Status = Stopping
+	m.addEventLocked(state, "info", "job.stopping", "Cancellation requested")
 	cancel := state.cancel
 	m.mu.Unlock()
 	cancel()
@@ -397,6 +400,11 @@ func (m *Manager) execute(ctx context.Context, id string, run func(context.Conte
 	m.mu.Lock()
 	state, exists := m.jobs[id]
 	if !exists {
+		m.mu.Unlock()
+		return
+	}
+	if state.snapshot.Status == Stopping || ctx.Err() != nil {
+		state.cancel()
 		m.mu.Unlock()
 		return
 	}

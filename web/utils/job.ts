@@ -33,7 +33,9 @@ export function jobSummary(job: JobSnapshot, workspaceName?: string) {
   let link: { to: string; label: string } | undefined
   const workspace = job.workspaceId ? `/workspaces/${encodeURIComponent(job.workspaceId)}` : ''
   if (running) {
-    guidance = 'You can leave this page and check progress in Activity.'
+    guidance = job.status === 'stopping' && job.type.startsWith('dependency.install.')
+      ? 'Waiting for the current package command to finish safely. Run checks before retrying.'
+      : 'You can leave this page and check progress in Activity.'
   } else if (job.type.startsWith('dependency.install.')) {
     guidance = success ? 'Check that the tool is available before continuing.' : 'Run checks again to see what still needs setup.'
     if (!success && job.type === 'dependency.install.couchdb') {

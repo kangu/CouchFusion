@@ -8,10 +8,94 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nuxt-apps/couchfusion/internal/gitsetup"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
 )
+
+func TestCancelledRepairKeepsLeaseUntilPackageCommandSettles(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("uses a POSIX package stub")
+	}
+	for _, component := range []string{"git", "bun"} {
+		t.Run(component, func(t *testing.T) { checkCancelledRepair(t, component) })
+	}
+}
+
+func checkCancelledRepair(t *testing.T, component string) {
+	dir := t.TempDir()
+	t.Setenv("REPAIR", dir)
+	release := func() { _ = os.WriteFile(filepath.Join(dir, "release"), nil, 0600) }
+	child := `#!/bin/sh
+touch "$REPAIR/started"
+while [ ! -e "$REPAIR/release" ]; do sleep 0.02; done
+touch "$REPAIR/finished"
+`
+	if err := os.WriteFile(filepath.Join(dir, "package"), []byte(child), 0700); err != nil {
+		t.Fatal(err)
+	}
+	waitFile := func(name string) {
+		t.Helper()
+		deadline := time.Now().Add(4 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %s", name)
+	}
+	manager := jobs.NewManager(jobs.Options{})
+	defer func() {
+		release()
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		_ = manager.Shutdown(ctx)
+	}()
+	done := make(chan struct{})
+	first, err := manager.Start(jobs.Request{Type: "dependency.install." + component, SystemScope: "dependencies",
+		Run: func(ctx context.Context, _ jobs.Reporter) error {
+			defer close(done)
+			if component == "bun" {
+				return (webBunRunner{}).Run(ctx, os.Environ(), "bash", "-c", `printf '%s\n' 'exec "$REPAIR/package" >/dev/null 2>&1' | bash
+touch "$REPAIR/next"`)
+			}
+			return (webInstallRunner{}).Run(ctx, "bash", "-lc", `"$REPAIR/package" >/dev/null 2>&1
+touch "$REPAIR/next"`)
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFile("started")
+	if err := manager.Cancel(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+		t.Error("shell left a running package child")
+	case <-time.After(150 * time.Millisecond):
+	}
+	if snapshot, err := manager.Get(first.ID); err != nil || snapshot.Status != "stopping" {
+		t.Errorf("repair must stay stopping, got %s", snapshot.Status)
+	}
+	other := jobs.Request{Type: "dependency.install.bun", SystemScope: "dependencies",
+		Run: func(context.Context, jobs.Reporter) error { return nil }}
+	var conflict jobs.ConflictError
+	if _, err := manager.Start(other); !errors.As(err, &conflict) {
+		t.Error("a second repair started while the package child was still running")
+	}
+	release()
+	waitFile("finished")
+	service := newServiceForTest(t, Dependencies{Jobs: manager})
+	waitForJobStatus(t, service, first.ID, jobs.Cancelled)
+	if _, err := os.Stat(filepath.Join(dir, "next")); !os.IsNotExist(err) {
+		t.Error("a cancelled repair started another command")
+	}
+	if _, err := manager.Start(other); err != nil {
+		t.Fatalf("lease did not release: %v", err)
+	}
+}
 
 func TestWebGitInstallationCannotAskForInput(t *testing.T) {
 	if runtime.GOOS != "linux" {

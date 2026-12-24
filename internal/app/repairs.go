@@ -145,15 +145,22 @@ sudo() {
     command sudo -n "$@"
   fi
 }
-{
 `
-	cmd := exec.CommandContext(ctx, "bash", "--noprofile", "--norc", "-s")
-	cmd.Env = append(os.Environ(), "BASH_ENV=/dev/null")
-	cmd.Stdin = strings.NewReader(prelude + args[1] + "\n} </dev/null\n")
-	cmd.WaitDelay = 3 * time.Second
-	output, err := cmd.Output()
-	if err != nil {
-		return nil, errors.New("noninteractive install failed")
+	return runRepairCommand(ctx, os.Environ(), prelude+args[1])
+}
+
+// Bun supplies its own environment, including BUN_INSTALL and PATH. Give
+// its download pipeline the same cancellation behavior as apt and Homebrew.
+type webBunRunner struct{}
+
+func (r webBunRunner) Run(ctx context.Context, env []string, name string, args ...string) error {
+	_, err := r.Output(ctx, env, name, args...)
+	return err
+}
+
+func (webBunRunner) Output(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+	if name != "bash" || len(args) != 2 || args[0] != "-c" {
+		return nil, errors.New("unsupported installer command")
 	}
-	return output, nil
+	return runRepairCommand(ctx, env, args[1])
 }

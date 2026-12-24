@@ -1106,7 +1106,7 @@ func (systemInstaller) Install(ctx context.Context, component string, reporter j
 		}
 		return err
 	case "bun":
-		result, err := (bun.Manager{AutoApprove: true, Shell: os.Getenv("SHELL"), Installer: bun.SystemInstaller{NonInteractive: true}}).Ensure(ctx)
+		result, err := (bun.Manager{AutoApprove: true, Shell: os.Getenv("SHELL"), Installer: bun.SystemInstaller{NonInteractive: true, Runner: webBunRunner{}}}).Ensure(ctx)
 		if err == nil {
 			reporter.Event("success", "bun.ready", "Bun is ready ("+result.Status.Version+")")
 		}
