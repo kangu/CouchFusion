@@ -5,7 +5,7 @@ function Invoke-WebRequest {
     param([string] $Uri, [string] $OutFile, [switch] $UseBasicParsing)
     if (-not $env:COUCHFUSION_VERSION) {
         if ($Uri -eq 'https://api.github.com/repos/kangu/CouchFusion/releases/latest') {
-            return @{ Content = '{"tag_name":"0.6.0"}' }
+            return @{ Content = '{"id":42,"author":{"login":"fixture"},"tag_name":"0.6.0","assets":[]}' }
         }
         if ($Uri -ne 'https://github.com/kangu/CouchFusion/releases/download/0.6.0/couchfusion_windows_amd64.zip') {
             throw 'Unexpected stable asset'

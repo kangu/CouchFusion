@@ -58,7 +58,7 @@ function saveMockTools() {
 set -eu
 prefix="https://github.com/kangu/CouchFusion/releases/download/$COUCHFUSION_VERSION/"
 case "$2" in
-  "https://api.github.com/repos/kangu/CouchFusion/releases/latest") echo '{"tag_name":"0.6.0"}';;
+  "https://api.github.com/repos/kangu/CouchFusion/releases/latest") echo '{"id":42,"author":{"login":"fixture"},"tag_name":"0.6.0","assets":[]}';;
   "https://github.com/kangu/CouchFusion/releases/download/0.6.0/$CF_TEST_FILE")
     tar -czf "$4" -C "$CF_TEST_STABLE" couchfusion;;
   "$prefix$CF_TEST_FILE") cp "$CF_TEST_DIST/$CF_TEST_FILE" "$4";;

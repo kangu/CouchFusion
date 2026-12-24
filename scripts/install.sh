@@ -30,8 +30,18 @@ detect_arch() {
 }
 
 fetch_latest_version() {
+  # GitHub can return compact or indented JSON. Consume the full response
+  # under pipefail and let main validate the tag before building a URL.
   curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
-    | awk -F '"' '$2 == "tag_name" && !found { print $4; found = 1 }'
+    | tr '\n' ' ' \
+    | awk -F '"' '{
+        for (i = 2; i + 2 <= NF; i++) {
+          if ($i == "tag_name" && $(i + 1) ~ /^[[:space:]]*:[[:space:]]*$/) {
+            print $(i + 2)
+            exit
+          }
+        }
+      }'
 }
 
 main() {
