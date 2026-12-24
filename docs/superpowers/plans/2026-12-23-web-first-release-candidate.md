@@ -119,10 +119,12 @@ Repeated onboarding without a page reload and delayed the health check to verify
 
 ### 5. Switch the default while preserving automation
 
-- [ ] Extend `internal/cli/{run,ui}_test.go`, `main_test.go` and `ui_runtime_test.go`. Test interactive and piped invocations, invalid arguments, aliases, occupied ports, browser failure, signals and child cleanup. The current missing-command test must still cover automation.
-- [ ] In `main.go` and `internal/cli/run.go`, dispatch an interactive bare launch to the existing `RunUI` path. Instantiate the legacy service only for legacy commands. Preserve explicit `ui` for scripts. Unknown commands still exit 2. Keep deprecation messages on interactive stderr only. Never redirect a provisioning command to a long-running server.
-- [ ] Update `README.md` and `docs/ui-server.md` with a browser quick start, command mapping, supported platform limits and recovery. Check downstream scripts and installer use before scheduling removal. No tracked automation calling the three provisioning commands was found here. External usage remains unknown.
-- [ ] Run `go test ./... -count=1`, `go test -race ./...`, `go vet ./...` and subprocess checks with a pseudo-terminal and redirected streams. Compare legacy output, exit codes and generated files. Commit the launch switch independently.
+- [x] Extend `internal/cli/{run,ui}_test.go`, `main_test.go` and `ui_runtime_test.go`. Test interactive and piped invocations, invalid arguments, aliases, occupied ports, browser failure, signals and child cleanup. The current missing-command test must still cover automation.
+- [x] In `main.go` and `internal/cli/run.go`, dispatch an interactive bare launch to the existing `RunUI` path. Instantiate the legacy service only for legacy commands. Preserve explicit `ui` for scripts. Unknown commands still exit 2. Keep deprecation messages on interactive stderr only. Never redirect a provisioning command to a long-running server.
+- [x] Update `README.md` and `docs/ui-server.md` with a browser quick start, command mapping, supported platform limits and recovery. Check downstream scripts and installer use before scheduling removal. No tracked automation calling the three provisioning commands was found here. External usage remains unknown.
+- [x] Run `go test ./... -count=1`, `go test -race ./...`, `go vet ./...` and subprocess checks with a pseudo-terminal and redirected streams. Compare legacy output, exit codes and generated files. Commit the launch switch independently.
+
+**Verified 24 December 2026** — In the isolated Linux ARM64 VM, the Go tests, race detector, vet, real pseudo-terminal and individually redirected streams passed. The browser helper failed after launch and the printed link still opened a working session. Compared with `75e157c`, all three commands retained their output, exit behavior and generated project files. The browser produced equivalent site files with the same private login and permissions. No tracked installer or automation uses these verbs. Keep them available until external use is confirmed.
 
 ### 6. Rehearse the candidate and rollback
 

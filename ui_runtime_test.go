@@ -15,6 +15,29 @@ func TestUIRuntimeWithoutDevelopmentHasNoCompletionChannel(t *testing.T) {
 	}
 }
 
+func TestRuntimeFailureStillCleansUpBothChildren(t *testing.T) {
+	done := make(chan error, 1)
+	done <- errors.New("dev failed")
+	close(done)
+	var stopped []string
+	child := func(name string) func(context.Context) error {
+		return func(ctx context.Context) error {
+			if ctx.Err() != nil {
+				t.Errorf("cancelled cleanup for %s", name)
+			}
+			stopped = append(stopped, name)
+			return nil
+		}
+	}
+	runtime := uiRuntime{development: &developmentRuntimeFake{done: done, shutdown: child("dev")}, application: &runtimeApplicationFake{shutdown: child("app")}}
+	if err := <-runtime.Done(); err == nil {
+		t.Fatal("missed child failure")
+	}
+	if err := shutdownUIRuntime(runtime); err != nil || !reflect.DeepEqual(stopped, []string{"dev", "app"}) {
+		t.Fatalf("cleanup: %v, %v", stopped, err)
+	}
+}
+
 func TestUIRuntimeStopsDevelopmentBeforeApplicationAndJoinsErrors(t *testing.T) {
 	order := []string{}
 	done := make(chan error)

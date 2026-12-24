@@ -51,32 +51,43 @@ func main() {
 func runMain() int {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
-	service, err := app.NewDefaultService("")
-	if err != nil {
-		logging.Errorf("%v", err)
-		return 1
-	}
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = service.Shutdown(ctx)
-	}()
 
-	streams := cli.IO{
-		In:  os.Stdin,
-		Out: os.Stdout,
-		Err: os.Stderr,
+	streams := cli.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}
+	err := cli.Run(ctx, os.Args[1:], streams, launcherCommands(streams, app.NewDefaultService))
+	if err == nil {
+		return 0
 	}
-	err = cli.Run(ctx, os.Args[1:], streams, cli.Commands{
-		Init: func(ctx context.Context, args []string) error {
-			return runInit(ctx, service, args)
-		},
-		New: func(ctx context.Context, args []string) error {
-			return runNew(ctx, service, args)
-		},
-		CreateLayer: func(ctx context.Context, args []string) error {
-			return runCreateLayer(ctx, service, args)
-		},
+
+	logging.Errorf("%v", err)
+	var exitErr cli.ExitError
+	if errors.As(err, &exitErr) && exitErr.Code == 2 {
+		printUsage()
+	}
+	if errors.As(err, &exitErr) {
+		return exitErr.Code
+	}
+	return 1
+}
+
+func launcherCommands(streams cli.IO, newService func(string) (*app.Service, error)) cli.Commands {
+	legacy := func(workflow func(context.Context, *app.Service, []string) error) cli.Command {
+		return func(ctx context.Context, args []string) error {
+			service, err := newService("")
+			if err != nil {
+				return err
+			}
+			defer func() {
+				shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_ = service.Shutdown(shutdown)
+			}()
+			return workflow(ctx, service, args)
+		}
+	}
+	return cli.Commands{
+		Init:        legacy(runInit),
+		New:         legacy(runNew),
+		CreateLayer: legacy(runCreateLayer),
 		UI: func(ctx context.Context, args []string) error {
 			return cli.RunUI(ctx, args, streams, cli.UIOptions{NewServer: func(listener net.Listener, configPath string, development bool) (cli.UIServer, cli.UIApplication, error) {
 				uiApplication, err := newUIService(configPath)
@@ -108,20 +119,7 @@ func runMain() int {
 				return server, runtime, nil
 			}})
 		},
-	})
-	if err == nil {
-		return 0
 	}
-
-	logging.Errorf("%v", err)
-	var exitErr cli.ExitError
-	if errors.As(err, &exitErr) && exitErr.Code == 2 {
-		printUsage()
-	}
-	if errors.As(err, &exitErr) {
-		return exitErr.Code
-	}
-	return 1
 }
 
 func newUIService(configPath string) (*app.Service, error) {

@@ -7,30 +7,30 @@ CouchFusion is the opinionated developer platform that powers our Nuxt applicati
 ## Platform Overview
 - **Stack** – [Nuxt 4](https://nuxt.com/) with [VueJS](https://vuejs.org/), TypeScript, [Bun](https://bun.sh/) + Node for local dev parity, and [CouchDB](https://couchdb.apache.org/) for persistence. ([Why not React?](./docs/specs/why-not-react.md))
 - **Workspace** – A single repository where Nuxt apps extend layers such as analytics, auth, content, and more. Each layer ships with docs and upgrade guidance.
-- **Automation** – The Go-based couchfusion CLI bootstraps workspaces, scaffolds new apps or layers, writes configuration handoff files, and seeds CouchDB credentials.
+- **Automation** – The local web workbench initializes workspaces, creates sites and layers, and configures CouchDB access. Existing Go commands remain available to scripts during this compatibility release.
 
 ## Why It Matters
 - **Velocity** – Spin up new apps or layers in minutes with consistent routing, env files, and module wiring instructions.
 - **Reliability** – Shared layers encapsulate battle-tested behaviours (auth, database access, analytics) so teams ship features instead of plumbing.
 
 ## Vision
-Deliver a batteries-included platform where any contributor can clone the repo, run one command, and start building features with confidence. The CLI and documentation evolve together so CouchFusion remains the source of truth for Nuxt + CouchDB development.
+Deliver a batteries-included platform where any contributor can clone the repo, run one command, and start building features with confidence. The workbench and documentation evolve together so CouchFusion remains the source of truth for Nuxt + CouchDB development.
 
 ---
 
-## CouchFusion CLI
+## CouchFusion launcher
 
-`couchfusion` is the Go CLI that provisions the workspace, scaffolds Nuxt apps and layers, and performs post-clone setup (environment docs, CouchDB admin seeding, etc.).
+The Go executable includes the web workbench. You can configure a fresh installation before installing project dependencies or signing in to a coding tool.
 
 ### Web UI quick start
 
-Start the local workbench with:
+In an interactive terminal, run the launcher and keep it open while you work.
 
 ```bash
-couchfusion ui
+couchfusion
 ```
 
-The command binds to a random `127.0.0.1` port and opens a one-time, tokenized URL in your browser. If the browser cannot be opened, copy the URL printed in the terminal. Useful options:
+The command binds to a random `127.0.0.1` port and opens a one-time, tokenized URL in your browser. If your browser stays closed, open the printed link manually. Keep the link private. Press Ctrl+C to stop the server and its managed processes. Use the explicit `ui` command for options, redirected streams or headless operation.
 
 ```bash
 couchfusion ui --no-open
@@ -65,30 +65,15 @@ go run . ui --dev
 
 The browser still connects to the authenticated Go server. Go forwards page, asset, and HMR WebSocket traffic to a managed Nuxt development server, so edits under `web/` update without rebuilding `internal/web/dist`. This mode reloads only Nuxt and CSS, not Go code. Stop it with Ctrl-C to terminate both servers.
 
-### Installation & Setup
-
-### CouchDB
-
-This amazing open source project is a rather unknown gem to most people and companies in the industry.
-It is rock solid, runs on any platform, great performance and network-native will a full HTTP API which exposes
-JSON data.
-
-It's a perfect match for a generic website CMS/builder as it can integrate tightly with any kind of data thrown at it.
+## Installation and setup
 
 ### Prerequisites
-- `CouchDB` 3.x - couchfusion now manages local CouchDB setup during command preflight on macOS and Debian/Ubuntu. If CouchDB is already running at `http://127.0.0.1:5984`, the CLI shows the detected version and records first-time acknowledgement. If it is missing, the CLI can install and configure it in the background.
-  - macOS installs through Homebrew, bootstraps Homebrew when missing, and persists Homebrew shellenv setup into zsh/bash profile files.
-  - Debian/Ubuntu installs through the Apache CouchDB apt repository.
-  - Windows managed installation is not supported yet; use the [official installer](https://couchdb.apache.org/#download).
-- `bun` - couchfusion manages local Bun setup during command preflight on macOS and Linux. If Bun is missing from `PATH`, the CLI can install it with the official Bun installer, refresh the current process environment, and update the user shell profile so `bun -v` works after setup.
-- `git` - couchfusion manages local Git setup during command preflight on macOS and Debian/Ubuntu. If Git is missing from `PATH`, the CLI can install it before any starter repository clone runs.
-- `node` - install Node separately for full Nuxt/Nitro dev parity.
-> With only Bun on the box you can install dependencies and run Nuxt’s CLI,
-  but Bun’s Node-compat layer isn’t yet complete enough to host Nitro/H3 in dev mode. You’ll
-  hit 400s because the request pipeline breaks before it reaches the handler. For
-  full parity we still need a real Node runtime (18/20) alongside Bun, at least until the
-  Nitro/H3 team finishes their Bun support work or Bun closes the remaining gaps.
-- Git authentication still needs to be configured by the user when cloning private repositories. Managed Git installation only installs the binary; SSH keys, HTTPS tokens, and credential helpers remain environment-specific.
+
+For a full site, install Git, Bun, Node.js LTS and CouchDB 3.x. Run CouchDB on `127.0.0.1:5984`. Configure an SSH agent or Git credential helper for private starters. The [System checks](./docs/ui-server.md#readiness-and-repair) offer an installation review for supported tools before making changes.
+
+- Git and CouchDB setup use existing Homebrew on macOS, or apt with noninteractive sudo on Debian or Ubuntu. CouchDB setup on Linux also needs systemd and a distribution codename. Start an existing database yourself.
+- Bun setup requires Bash, curl and unzip on macOS or Linux. Install Node separately.
+- On Windows and other unsupported hosts, install dependencies manually. Select **Run checks** in **System** after installation. Restart the launcher if its PATH changed.
 
 ### Quick Install
 macOS / Linux:
@@ -105,8 +90,17 @@ powershell -ExecutionPolicy Bypass -NoLogo -Command "iwr https://raw.githubuserc
 
 The installers place the binary in `~/.couchfusion/bin` (or `%USERPROFILE%\.couchfusion\bin`) and add that directory to your shell PATH if needed.
 
-### Interactive UI
-By default, commands run with a Bubble Tea + Lip Gloss terminal interface when executed in an interactive TTY. Set `COUCHFUSION_NO_TUI=1` to disable the TUI and fall back to plain prompts.
+### Moving setup to the browser
+
+| Existing command | Workbench action |
+| --- | --- |
+| `couchfusion init --path <dir>` | **All workspaces → Initialize new**. Choose **Register existing** for a populated workspace. |
+| `couchfusion new` | Select a workspace, then **Sites → Create site**. |
+| `couchfusion create_layer` | Select a workspace, then **Layers → Create layer**. |
+| `--config <path>` | Start with `couchfusion ui --config <path>`. Edit defaults in **Settings** and overrides in **Configuration**. |
+| `--yes` or `--force` | Review each action in the browser. Choose an empty target or a different name. The browser refuses forced replacement. |
+
+The three provisioning commands are deprecated and remain available in this release. Their notice appears only on interactive stderr. Existing flags and exit codes remain available to scripts. `COUCHFUSION_NO_TUI=1` disables the legacy terminal forms. A bare launch with **any** of stdin, stdout or stderr redirected still prints usage and exits 2. Use `couchfusion ui --no-open` to run a headless server explicitly.
 
 ### Build from Source
 
@@ -122,7 +116,7 @@ go build -o couchfusion .
 Add the binary to your PATH or run it directly via `./couchfusion` from the build directory.
 
 ### Configuration File
-The default global file is `~/.couchfusion/config.yaml`. Use `--config /path/to/config.yaml` to choose another file at launch. In the local web workbench, a workspace can override inherited values in `<workspace>/couchfusion.yaml`. The **Reset** action removes an override so the field follows its parent again. Clearing all default modules explicitly saves an empty list.
+The default global file is `~/.couchfusion/config.yaml`. Use `couchfusion ui --config /path/to/config.yaml` to choose another file at launch. In the local web workbench, a workspace can override inherited values in `<workspace>/couchfusion.yaml`. The **Reset** action removes an override so the field follows its parent again. Clearing all default modules explicitly saves an empty list.
 
 A global file can contain just the settings you change. This example shows the main sections.
 ```yaml
@@ -170,8 +164,9 @@ prompts:
 
 ---
 
-## Global Behaviour
-Every command performs the following before executing its workflow:
+## Legacy provisioning preflight
+
+The terminal commands `init`, `new` and `create_layer` retain the following preflight steps.
 1. Loads configuration (YAML or JSON).
 2. Falls back to the embedded default config when no user config is present.
 3. Checks whether the current directory already contains `/apps` and `/layers` for workspace commands that operate on existing workspaces.
@@ -214,7 +209,9 @@ The web form also accepts a login for a single site. The launcher never imports 
 
 ---
 
-## Commands
+## Legacy commands
+
+Use the [browser equivalents](#moving-setup-to-the-browser) for new projects. The examples below document the compatibility interface.
 
 ### `couchfusion init`
 Initialises a fresh workspace. Creates `/apps` and `/layers`, cloning the base layers repo into `/layers`.
@@ -231,7 +228,7 @@ couchfusion init \
 Flags:
 - `--path` – target directory to initialise (defaults to `.`).
 - `--layers-branch` – override the branch defined in config for the layers clone.
-- `--force` – re-clone if directories already exist but are empty. The CLI never deletes non-empty directories unless `--force` is provided.
+- `--force` – re-clone if directories already exist but are empty. **This legacy flag can delete existing files.** Use an empty target instead.
 - `--yes`, `-y` – approve managed Git/Bun/CouchDB setup without interactive prompts.
 
 Example output:
@@ -324,7 +321,8 @@ When using HTTPS repositories with `authPrompt: true`, the CLI prompts for usern
 ---
 
 ## Logging & Exit Codes
-- Logs follow `[LEVEL] timestamp | version message` format.
+- `couchfusion version`, `--version` and `-v` print the installed version and exit 0. Unknown commands and invalid launcher options exit 2. An occupied UI port exits 1. Omit `--port` for automatic selection.
+- Logs follow `[LEVEL] timestamp version | message` format.
 - Additional `--verbose` and `--quiet` modes are planned; by default git output is streamed during clone operations.
 - Non-zero exit codes indicate fatal errors (config missing, git failure, invalid inputs). Warnings do not change the exit code.
 
@@ -334,9 +332,9 @@ When using HTTPS repositories with `authPrompt: true`, the CLI prompts for usern
 | Issue | Resolution |
 |-------|------------|
 | `config file not found` | Create the YAML or pass `--config` pointing to it. |
-| `workspace not initialized` | Run `couchfusion init` from the workspace root first. |
+| `workspace not initialized` | Open **All workspaces** and initialize a new workspace or register the existing root. |
 | `git clone failed` | Verify repository URL, credentials, and access rights. For HTTPS, ensure tokens permit repo access. |
-| `git preflight failed` | Re-run in an interactive terminal or pass `--yes` / `-y` so the CLI can install Git before cloning. |
+| `git preflight failed` | Check **System**, install Git if needed and run the checks again. |
 | `managed Git installation is supported on macOS and Linux only` | Install Git manually for your OS and re-run the command. |
 | `bun installation requires interactive confirmation or --yes` | Re-run in an interactive terminal or pass `--yes` / `-y` for automation. |
 | `managed Bun installation is supported on macOS and Linux only` | Install Bun manually for your OS and re-run the command. |
@@ -405,7 +403,7 @@ Follow these steps to cut and publish a new GitHub release (`kangu/CouchFusion`)
 
 ## 🔗 Related Repositories
 
-This CLI depends on the following projects:
+The default starter configuration uses these repositories.
 
 - [layers](https://github.com/kangu/CouchFusion-BaseLayers) — provides core functionality and shared logic.
 - [starter-app](https://github.com/kangu/CouchFusion-StarterApp) — starter boilerplate app.

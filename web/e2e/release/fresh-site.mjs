@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import { expect } from '@playwright/test'
 import { browser, environment, launch } from './launcher.mjs'
+import { checkLegacy } from './legacy.mjs'
 
 const passwordFile = process.env.CF_TEST_COUCHDB_PASSWORD_FILE
 assert(process.argv[2] && passwordFile, 'Supply a launcher path and CF_TEST_COUCHDB_PASSWORD_FILE')
@@ -49,10 +50,12 @@ try {
     'package.json': JSON.stringify({ name: 'studio', dependencies: {}, scripts: { dev: 'node dev.js', 'registry:build': 'node registry.js' } }),
     'nuxt.config.ts': "export default defineNuxtConfig({ extends: [], runtimeConfig: { dbLoginPrefix: 'ns-' } })\n",
   })
+  const layer = starter('layer', { 'README.md': 'Local layer starter\n' })
   mkdirSync(settings)
   writeFileSync(join(settings, 'config.yaml'), JSON.stringify({
     agent: { provider: 'off' },
-    repos: { init: { url: layers, branch }, new: { url: app, branch } },
+    inherits: 'embedded',
+    repos: { init: { url: layers, branch }, new: { url: app, branch }, create_layer: { url: layer, branch } },
     workspace: { defaultRoot: root }, prompts: { defaultLayerSelection: [] },
   }))
   const version = execFileSync(binary, ['--version'], { cwd: home, env, encoding: 'utf8' }).trim()
@@ -130,6 +133,7 @@ try {
   clean(server.output())
   for (const result of await Promise.all(responses)) clean(result)
   console.log('PASS fresh Content + Auth, missing login, explicit retry, reload, generated files, private login, version ' + version)
+  if (process.argv[3]) checkLegacy({ home, site, baseline: resolve(process.argv[3]), binary, version, auth, clean })
 } finally {
   try {
     await chromium?.close()

@@ -5,8 +5,12 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	webserver "github.com/nuxt-apps/couchfusion/internal/web"
 )
@@ -64,6 +68,60 @@ func TestUIHonorsExplicitPortAndNoOpen(t *testing.T) {
 func TestUIRejectsInvalidPort(t *testing.T) {
 	err := RunUI(context.Background(), []string{"--port", "70000"}, IO{}, UIOptions{})
 	assertExitError(t, err, 2, "port must be between 0 and 65535")
+}
+
+func TestUIRefusesOccupiedPortBeforeServiceOrBrowser(t *testing.T) {
+	listener := loopbackListener(t)
+	defer listener.Close()
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = RunUI(t.Context(), []string{"--port", port}, IO{}, UIOptions{
+		NewServer: func(net.Listener, string, bool) (UIServer, UIApplication, error) {
+			t.Fatal("allocated an application for an occupied port")
+			return nil, nil, nil
+		},
+		OpenBrowser: func(string) error { t.Fatal("opened browser"); return nil },
+	})
+	if err == nil || !strings.Contains(err.Error(), "listener") {
+		t.Fatalf("occupied port: %v", err)
+	}
+}
+
+func TestUIReportsOpenerExitAndKeepsServingUntilShutdown(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses an xdg-open fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	if err := os.WriteFile(filepath.Join(dir, "xdg-open"), []byte("#!/bin/sh\nexit 7\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	server := &uiServerFake{launch: webserver.LaunchInfo{URL: "http://127.0.0.1:1234/?token=test"}}
+	application := &uiApplicationFake{}
+	var stderr bytes.Buffer
+	err := RunUI(ctx, nil, IO{Err: warningWriter{&stderr, cancel}}, UIOptions{
+		NewServer: func(listener net.Listener, _ string, _ bool) (UIServer, UIApplication, error) {
+			t.Cleanup(func() { listener.Close() })
+			return server, application, nil
+		},
+	})
+	if err != nil || !strings.Contains(stderr.String(), "Open "+server.launch.URL+" manually") || server.shutdownCalls != 1 || application.shutdownCalls != 1 {
+		t.Fatalf("exit %v, warning %q, shutdown %d/%d", err, stderr.String(), server.shutdownCalls, application.shutdownCalls)
+	}
+}
+
+type warningWriter struct {
+	buffer *bytes.Buffer
+	cancel context.CancelFunc
+}
+
+func (w warningWriter) Write(data []byte) (int, error) {
+	defer w.cancel()
+	return w.buffer.Write(data)
 }
 
 func TestUIBrowserFailureIsWarningNotServerFailure(t *testing.T) {

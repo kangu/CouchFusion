@@ -47,6 +47,47 @@ func TestRunRejectsMissingCommand(t *testing.T) {
 	assertExitError(t, err, 2, "command required")
 }
 
+func TestInteractiveDispatchNeverRedirectsLegacyOrInvalidCommands(t *testing.T) {
+	for _, test := range []struct {
+		args        []string
+		interactive bool
+		command     string
+		usage, warn bool
+	}{
+		{nil, true, "ui", false, false},
+		{nil, false, "", true, false},
+		{[]string{"ui", "--no-open"}, false, "ui", false, false},
+		{[]string{"--no-open"}, true, "", true, false},
+		{[]string{"bad"}, true, "", true, false},
+		{[]string{"init", "--yes"}, true, "init", false, true},
+		{[]string{"new", "--name", "demo"}, true, "new", false, true},
+		{[]string{"create_layer", "content"}, true, "create_layer", false, true},
+		{[]string{"new", "--name", "demo"}, false, "new", false, false},
+	} {
+		var out, stderr bytes.Buffer
+		var called string
+		command := func(name string) Command {
+			return func(_ context.Context, args []string) error {
+				called += name
+				if len(test.args) == 0 && len(args) != 0 || len(test.args) > 0 && !reflect.DeepEqual(args, test.args[1:]) {
+					t.Errorf("arguments changed: %q -> %q", test.args, args)
+				}
+				return nil
+			}
+		}
+		err := run(t.Context(), test.args, IO{Out: &out, Err: &stderr}, Commands{
+			UI: command("ui"), Init: command("init"), New: command("new"), CreateLayer: command("create_layer"),
+		}, test.interactive)
+		var exit ExitError
+		if test.usage && (!errors.As(err, &exit) || exit.Code != 2) || !test.usage && err != nil {
+			t.Errorf("%+v: %v", test, err)
+		}
+		if called != test.command || out.Len() != 0 || test.warn != strings.Contains(stderr.String(), "deprecated") || !test.warn && stderr.Len() != 0 {
+			t.Errorf("%+v: dispatch %q, out %q, err %q", test, called, out.String(), stderr.String())
+		}
+	}
+}
+
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := Run(context.Background(), []string{"unknown"}, IO{Out: io.Discard, Err: io.Discard}, Commands{})
 

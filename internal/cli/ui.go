@@ -76,13 +76,17 @@ func RunUI(ctx context.Context, args []string, streams IO, options UIOptions) er
 		return fmt.Errorf("start UI server: %w", err)
 	}
 	_, _ = fmt.Fprintf(streams.Out, "CouchFusion UI: %s\n", launch.URL)
-	if !*noOpen {
-		open := options.OpenBrowser
-		if open == nil {
-			open = openBrowser
-		}
-		if err := open(launch.URL); err != nil {
+	warn := func(err error) {
+		if err != nil {
 			_, _ = fmt.Fprintf(streams.Err, "Could not open a browser: %v\nOpen %s manually.\n", err, launch.URL)
+		}
+	}
+	var browserDone <-chan error
+	if !*noOpen {
+		if options.OpenBrowser != nil {
+			warn(options.OpenBrowser(launch.URL))
+		} else {
+			browserDone = openBrowser(launch.URL)
 		}
 	}
 	var runtimeDone <-chan error
@@ -90,16 +94,24 @@ func RunUI(ctx context.Context, args []string, streams IO, options UIOptions) er
 		runtimeDone = completion.Done()
 	}
 	var runtimeErr error
-	select {
-	case <-ctx.Done():
-	case runtimeErr = <-runtimeDone:
+serving:
+	for {
+		select {
+		case <-ctx.Done():
+			break serving
+		case runtimeErr = <-runtimeDone:
+			break serving
+		case err := <-browserDone:
+			browserDone = nil
+			warn(err)
+		}
 	}
 	shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return errors.Join(runtimeErr, server.Shutdown(shutdownContext), application.Shutdown(shutdownContext))
 }
 
-func openBrowser(url string) error {
+func openBrowser(url string) <-chan error {
 	var name string
 	var args []string
 	switch runtime.GOOS {
@@ -110,5 +122,9 @@ func openBrowser(url string) error {
 	default:
 		name, args = "xdg-open", []string{url}
 	}
-	return exec.Command(name, args...).Start()
+	// Some desktop helpers return before the browser opens. Others remain
+	// attached to it. Reap the helper without blocking server shutdown.
+	done := make(chan error, 1)
+	go func() { done <- exec.Command(name, args...).Run() }()
+	return done
 }

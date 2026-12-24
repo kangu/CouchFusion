@@ -7,8 +7,12 @@ This guide covers the local launcher. For a configured VPS workspace, see the [m
 Start the local workbench from an installed release. You can configure it before installing a coding tool or connecting CouchDB.
 
 ```bash
-couchfusion ui
+couchfusion
 ```
+
+With all three streams attached to terminals, this opens a browser and prints a private, single-use link. When a stream is redirected, a bare invocation prints usage and exits 2. Use `couchfusion ui --no-open` for scripts, remote terminals and manual launch. If the browser helper fails, the server stays available on the printed link. If the link has already been used, restart the launcher to get a new one. An occupied port prevents startup. Omit `--port` or choose another port.
+
+Closing the browser leaves the server and its current jobs running. Press Ctrl+C in the terminal to stop it. Restart any development or preview processes you need in the next session.
 
 For live Vue and CSS updates in a source checkout, use development mode.
 
@@ -33,9 +37,15 @@ Select the workspace name under the illustration to switch workspaces. Choose **
 
 The activity chart shows retained job and process events in the last 30 or 60 minutes. Hover over the chart or focus it and use the arrow keys to inspect an interval. Home and End jump to the earliest and latest intervals.
 
-The local launcher refreshes the selected workspace summary every ten seconds while the tab is visible. The summary contains counts and running site IDs with local ports. Log text, command arguments and full URLs stay out of it. History is limited by the launcher's event buffers and resets on restart. Without a selected workspace the chart uses events observed in this tab. Choose **Activity** to inspect the jobs and processes tracked in this tab, which can differ from the workspace summary.
+The local launcher refreshes the selected workspace summary every ten seconds while the tab is visible. The summary contains counts and running site IDs with local ports. Log text, command arguments and full URLs stay out of it. Without a selected workspace the chart uses events observed in this tab.
 
-On the managed Rust server, **Activity** remains a navigation link. The local chart, running filters, setup wizard and configuration controls are hidden. **Services** appears when the server supports it.
+**Activity** restores active and recent jobs from your current local session when you reload. The launcher retains limited history until it stops. If an update fails, reconnect to the job or reload Activity before submitting anything again. A lost connection does not cancel the underlying work. After a partial failure, inspect the target listed on the job and preserve any files you need. Register an existing workspace or choose a fresh target before retrying.
+
+On the managed Rust and Go servers, **Activity** remains a navigation link. The local chart, running filters, setup wizard and configuration controls are hidden. **Services** appears when the server supports it.
+
+### Move provisioning to the browser
+
+The legacy `init` command maps to **All workspaces → Initialize new**. In the selected workspace, use **Sites → Create site** for `new` or **Layers → Create layer** for `create_layer`. These commands continue to work in scripts during this compatibility release. The browser asks for confirmation before writing and rejects forced replacement. It cannot answer interactive Git prompts. Set up an SSH agent or credential helper first.
 
 ## Configure the system
 
@@ -124,6 +134,14 @@ The preview host is explicit, separate from the site's normal development task, 
 Component generation never starts the preview host automatically. Start it manually only after the registry is ready.
 
 ## Readiness and repair
+
+Use **System → Run checks** before creating a workspace. On the local launcher, use **Set up** for an offered repair. Review the method and confirm the installation. Managed servers report health according to their capabilities and never offer these local installs.
+
+- Git and CouchDB need Bash and existing Homebrew on macOS, or apt and noninteractive sudo on Debian or Ubuntu. Automatic CouchDB setup on Linux also needs systemd and a distribution codename. CouchFusion does not collect a sudo password. If CouchDB is stopped or its port is busy, check your existing service and credentials before trying again.
+- Bun setup on macOS or Linux requires Bash, curl and unzip. Install Node.js LTS separately. On Windows or when an installer is unavailable, install the missing tool manually and run the checks again. Restart CouchFusion if you changed its PATH.
+- After a new local CouchDB installation, **Show password once** retrieves the generated admin password for the session that started the job. Save it privately before dismissing it or leaving the page. A lost response can consume the reveal. The protected file `~/.couchfusion/couchdb.env` still supplies the local login. Use the saved login or reset the password through CouchDB if you lose access.
+
+### Coding tools
 
 - If a tool is missing, verify `codex --version` or `claude --version` in the environment that starts CouchFusion. Restart the launcher if you changed its `PATH`.
 - If sign-in is missing, sign in through the local tool and select **Check again**. Choose **Off** to continue setup without an account.

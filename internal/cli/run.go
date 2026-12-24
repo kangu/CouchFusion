@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+
+	"github.com/mattn/go-isatty"
 )
 
 const Version = "0.6.0"
@@ -43,10 +46,27 @@ func (e ExitError) Unwrap() error {
 
 func Run(ctx context.Context, args []string, streams IO, commands Commands) error {
 	streams = streams.withDefaults()
+	// Any redirected stream is enough to preserve the automation contract.
+	interactive := terminal(streams.In) && terminal(streams.Out) && terminal(streams.Err)
+	return run(ctx, args, streams, commands, interactive)
+}
+
+func terminal(stream any) bool {
+	file, ok := stream.(*os.File)
+	return ok && file != nil && (isatty.IsTerminal(file.Fd()) || isatty.IsCygwinTerminal(file.Fd()))
+}
+
+func run(ctx context.Context, args []string, streams IO, commands Commands, interactive bool) error {
 	if len(args) == 0 {
+		if interactive {
+			return dispatch(ctx, "ui", nil, commands.UI)
+		}
 		return ExitError{Code: 2, Err: errors.New("command required")}
 	}
 
+	if interactive && (args[0] == "init" || args[0] == "new" || args[0] == "create_layer") {
+		_, _ = fmt.Fprintf(streams.Err, "Terminal setup with %s is deprecated. Run couchfusion to use the web workbench.\n", args[0])
+	}
 	switch args[0] {
 	case "version", "--version", "-v":
 		_, err := fmt.Fprintln(streams.Out, Version)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
+	"github.com/nuxt-apps/couchfusion/internal/app"
+	"github.com/nuxt-apps/couchfusion/internal/cli"
 	"github.com/nuxt-apps/couchfusion/internal/config"
 	"github.com/nuxt-apps/couchfusion/internal/couchdb"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
@@ -201,6 +204,29 @@ func TestSiteLoginNeverBecomesAGlobalControlLoginOnRestart(t *testing.T) {
 		if string(before) != string(after) || attempts.Load() != 0 {
 			t.Errorf("used site credentials implicitly on restart (expired=%v)", expired)
 		}
+	}
+}
+
+func TestOnlyLegacyWorkflowsConstructTheLegacyService(t *testing.T) {
+	calls := 0
+	failure := errors.New("legacy service")
+	commands := launcherCommands(cli.IO{}, func(string) (*app.Service, error) {
+		calls++
+		return nil, failure
+	})
+	for _, args := range [][]string{nil, {"ui", "--bad"}, {"version"}, {"-v"}, {"--version"}, {"unknown"}} {
+		_ = cli.Run(t.Context(), args, cli.IO{}, commands)
+	}
+	if calls != 0 {
+		t.Fatalf("unexpected legacy services: %d", calls)
+	}
+	for _, name := range []string{"init", "new", "create_layer"} {
+		if err := cli.Run(t.Context(), []string{name}, cli.IO{}, commands); !errors.Is(err, failure) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if calls != 3 {
+		t.Fatalf("expected 3 legacy services, got %d", calls)
 	}
 }
 
