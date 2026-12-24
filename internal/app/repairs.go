@@ -18,6 +18,7 @@ type repairHost struct {
 	system, distro, codename   string
 	has                        func(string) bool
 	canElevate, couchDBPresent func() bool
+	pendingLogin               bool
 }
 
 // These checks never run an installer, read a password or refresh a sudo ticket.
@@ -38,6 +39,9 @@ func inspectRepairHost(ctx context.Context) repairHost {
 		}),
 		couchDBPresent: existingCouchDB,
 	}
+	if store, err := couchdb.DefaultStore(); err == nil {
+		host.pendingLogin = store.HasPending()
+	}
 	if host.system == "linux" {
 		release, _ := os.ReadFile("/etc/os-release")
 		for line := range strings.Lines(string(release)) {
@@ -56,6 +60,8 @@ func inspectRepairHost(ctx context.Context) repairHost {
 
 func (h repairHost) describe(component string, status *DependencyHealth) {
 	switch {
+	case component == "couchdb" && h.pendingLogin:
+		status.Problem = "Setup saved a private login in ~/.couchfusion/couchdb.env.pending. Check the service and verify this login before retrying."
 	case status.Available:
 		return
 	case status.Path != "":

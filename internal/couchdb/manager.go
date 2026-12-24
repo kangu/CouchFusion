@@ -15,8 +15,9 @@ type Installer interface {
 }
 
 type InstallOptions struct {
-	URL       string
-	AdminUser string
+	URL           string
+	AdminUser     string
+	adminPassword string
 }
 
 type InstallResult struct {
@@ -41,6 +42,9 @@ type Manager struct {
 	Installer   Installer
 	Interactive bool
 	AutoApprove bool
+	// FreshInstall refuses an existing service or login and saves recovery
+	// credentials before the first system change.
+	FreshInstall bool
 
 	PromptProceed func(Status) (bool, error)
 	PromptInstall func() (bool, error)
@@ -70,6 +74,9 @@ func (m Manager) Ensure(ctx context.Context) (Result, error) {
 	}
 
 	if status.Running {
+		if m.FreshInstall {
+			return Result{}, errors.New("CouchDB is already running")
+		}
 		if err := m.ensureAccepted(store, status); err != nil {
 			return Result{}, err
 		}
@@ -93,10 +100,24 @@ func (m Manager) Ensure(ctx context.Context) (Result, error) {
 	if installer == nil {
 		installer = SystemInstaller{}
 	}
-	installResult, err := installer.Install(ctx, InstallOptions{
-		URL:       status.URL,
-		AdminUser: defaultAdmin,
-	})
+	opts := InstallOptions{URL: status.URL, AdminUser: defaultAdmin}
+	var removePending func()
+	if m.FreshInstall {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
+		opts.adminPassword, err = generatePassword()
+		if err != nil {
+			return Result{}, err
+		}
+		removePending, err = store.stageLogin(Credentials{
+			URL: opts.URL, AdminUser: opts.AdminUser, AdminAuth: EncodeAdminAuth(opts.AdminUser, opts.adminPassword),
+		})
+		if err != nil {
+			return Result{}, err
+		}
+	}
+	installResult, err := installer.Install(ctx, opts)
 	if err != nil {
 		return Result{}, err
 	}
@@ -107,14 +128,22 @@ func (m Manager) Ensure(ctx context.Context) (Result, error) {
 		installResult.AdminUser = defaultAdmin
 	}
 
-	acceptedAt := time.Now().UTC()
-	if err := store.Save(Credentials{
+	creds := Credentials{
 		URL:             installResult.URL,
 		AdminUser:       installResult.AdminUser,
 		AdminAuth:       installResult.AdminAuth,
 		AcceptedVersion: installResult.Version,
-		AcceptedAt:      acceptedAt,
-	}); err != nil {
+		AcceptedAt:      time.Now().UTC(),
+	}
+	if m.FreshInstall {
+		if creds.AdminAuth != EncodeAdminAuth(opts.AdminUser, opts.adminPassword) {
+			return Result{}, errors.New("CouchDB login changed during installation")
+		}
+		if _, err := createLogin(store.Path, creds); err != nil {
+			return Result{}, err
+		}
+		removePending()
+	} else if err := store.Save(creds); err != nil {
 		return Result{}, err
 	}
 

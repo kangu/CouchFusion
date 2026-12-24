@@ -93,6 +93,12 @@ describe('activity surfaces', () => {
     expect(wrapper.find('button').exists()).toBe(false)
   })
 
+  it.each(['failed', 'cancelled'] as const)('guides recovery of a %s CouchDB install without a reveal', (status) => {
+    const wrapper = mount(JobStatus, { props: { job: { ...installed, status }, allowHandoff: true } })
+    expect(wrapper.text()).toContain('~/.couchfusion/couchdb.env.pending')
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
   it('distinguishes a finished job from an interrupted connection', () => {
     const wrapper = mount(LogViewer, { props: { events: [], complete: true, connected: false } })
     expect(wrapper.text()).toContain('Final output')

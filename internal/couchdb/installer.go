@@ -24,8 +24,19 @@ type CommandRunner interface {
 type execRunner struct{}
 
 func (execRunner) Run(ctx context.Context, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdin = os.Stdin
+	var cmd *exec.Cmd
+	if name == "bash" && len(args) == 2 && args[0] == "-lc" {
+		// The package scripts contain generated secrets. Read them over a
+		// pipe, preserving the original terminal for interactive CLI setup.
+		script := args[1]
+		args = []string{"-l", "-s"}
+		cmd = exec.CommandContext(ctx, name, args...)
+		cmd.ExtraFiles = []*os.File{os.Stdin}
+		cmd.Stdin = strings.NewReader("{\n" + script + "\n} <&3\n")
+	} else {
+		cmd = exec.CommandContext(ctx, name, args...)
+		cmd.Stdin = os.Stdin
+	}
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return commandError{name: name, args: args, err: err, output: string(output)}
@@ -81,9 +92,13 @@ func (i SystemInstaller) Install(ctx context.Context, opts InstallOptions) (Inst
 	if adminUser == "" {
 		adminUser = defaultAdmin
 	}
-	password, err := generatePassword()
-	if err != nil {
-		return InstallResult{}, err
+	password := opts.adminPassword
+	if password == "" {
+		var err error
+		password, err = generatePassword()
+		if err != nil {
+			return InstallResult{}, err
+		}
 	}
 	auth := EncodeAdminAuth(adminUser, password)
 
@@ -140,11 +155,6 @@ ensure_homebrew
 ensure_homebrew_shellenv_profiles
 brew update
 brew list couchdb >/dev/null 2>&1 || brew install couchdb
-BREW_PREFIX="$(brew --prefix)"
-CONF_FILE="$BREW_PREFIX/etc/local.ini"
-LOCAL_D="$BREW_PREFIX/etc/local.d"
-mkdir -p "$LOCAL_D"
-touch "$CONF_FILE"
 `
 }
 
@@ -156,20 +166,34 @@ ensure_homebrew_shellenv_profiles
 BREW_PREFIX="$(brew --prefix)"
 CONF_FILE="$BREW_PREFIX/etc/local.ini"
 LOCAL_D="$BREW_PREFIX/etc/local.d"
+umask 077
+[[ ! -L "$CONF_FILE" && ! -L "$LOCAL_D" && ! -L "$LOCAL_D/10-single-node.ini" ]] || exit 1
 mkdir -p "$LOCAL_D"
 touch "$CONF_FILE"
-if ! grep -q '^\[admins\]' "$CONF_FILE"; then printf "\n[admins]\n" >> "$CONF_FILE"; fi
-if grep -q '^%[1]s *= *' "$CONF_FILE"; then
-  sed -i '' 's|^%[1]s *= *.*|%[1]s = %[2]s|g' "$CONF_FILE"
-else
-  printf "%%s = %%s\n" "%[1]s" "%[2]s" >> "$CONF_FILE"
-fi
-if ! grep -q '^\[couchdb\]' "$CONF_FILE"; then printf "\n[couchdb]\n" >> "$CONF_FILE"; fi
-if grep -q '^single_node *= *' "$CONF_FILE"; then
-  sed -i '' 's|^single_node *= *.*|single_node = true|g' "$CONF_FILE"
-else
-  printf "single_node = true\n" >> "$CONF_FILE"
-fi
+chmod 0600 "$CONF_FILE"
+tmp="$(mktemp "$CONF_FILE.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+# Read the password on stdin. Keep it out of awk arguments and preserve
+# unrelated settings, including similarly named keys in other sections.
+awk -v user='%[1]s' '
+NR == 1 { password = $0; next }
+/^[[:space:]]*\[/ {
+  section = $1
+  print
+  if (section == "[admins]") { print user " = " password; admins = 1 }
+  if (section == "[couchdb]") { print "single_node = true"; couch = 1 }
+  next
+}
+section == "[admins]" && $0 ~ ("^[[:space:]]*" user "[[:space:]]*=") { next }
+section == "[couchdb]" && /^[[:space:]]*single_node[[:space:]]*=/ { next }
+{ print }
+END {
+  if (!admins) print "[admins]\n" user " = " password
+  if (!couch) print "[couchdb]\nsingle_node = true"
+}' - "$CONF_FILE" >"$tmp" <<'LOGIN'
+%[2]s
+LOGIN
+mv "$tmp" "$CONF_FILE"
 cat > "$LOCAL_D/10-single-node.ini" <<'EOF'
 [chttpd]
 bind_address = 127.0.0.1
@@ -178,7 +202,6 @@ port = 5984
 [cluster]
 n = 1
 EOF
-chmod 0600 "$CONF_FILE"
 chmod 0644 "$LOCAL_D/10-single-node.ini"
 brew services stop couchdb >/dev/null 2>&1 || true
 brew services start couchdb

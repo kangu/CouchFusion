@@ -2,6 +2,7 @@ package couchdb
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -128,33 +129,96 @@ func (s Store) Save(creds Credentials) error {
 	if strings.TrimSpace(s.Path) == "" {
 		return errors.New("couchdb credential store path is empty")
 	}
+	if creds.AcceptedAt.IsZero() {
+		creds.AcceptedAt = time.Now().UTC()
+	}
+	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
+		return fmt.Errorf("failed to create %s: %w", filepath.Dir(s.Path), err)
+	}
+	if err := os.WriteFile(s.Path, credentialsFile(creds), 0o600); err != nil {
+		return fmt.Errorf("failed to write %s: %w", s.Path, err)
+	}
+	return os.Chmod(s.Path, 0o600)
+}
+
+func credentialsFile(creds Credentials) []byte {
 	if creds.URL == "" {
 		creds.URL = DefaultURL
 	}
 	if creds.AdminUser == "" {
 		creds.AdminUser = defaultAdmin
 	}
-	if creds.AcceptedAt.IsZero() {
-		creds.AcceptedAt = time.Now().UTC()
+	var accepted string
+	if !creds.AcceptedAt.IsZero() {
+		accepted = creds.AcceptedAt.UTC().Format(time.RFC3339)
 	}
-
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
-		return fmt.Errorf("failed to create %s: %w", filepath.Dir(s.Path), err)
-	}
-
-	content := strings.Join([]string{
+	return []byte(strings.Join([]string{
 		"COUCHDB_URL=" + creds.URL,
 		"COUCHDB_ADMIN_USER=" + creds.AdminUser,
 		envAdminAuthKey + "=" + creds.AdminAuth,
 		"COUCHDB_ACCEPTED_VERSION=" + creds.AcceptedVersion,
-		"COUCHDB_ACCEPTED_AT=" + creds.AcceptedAt.UTC().Format(time.RFC3339),
+		"COUCHDB_ACCEPTED_AT=" + accepted,
 		"",
-	}, "\n")
+	}, "\n"))
+}
 
-	if err := os.WriteFile(s.Path, []byte(content), 0o600); err != nil {
-		return fmt.Errorf("failed to write %s: %w", s.Path, err)
+func (s Store) pendingPath() string { return s.Path + ".pending" }
+
+// HasPending checks only for the recovery record. Never use an unverified
+// login in a health probe or to provision a site.
+func (s Store) HasPending() bool {
+	_, err := os.Lstat(s.pendingPath())
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+// Publish a complete, private file without following links or replacing
+// another installer's credentials, even if they appeared after the probe.
+func createLogin(path string, creds Credentials) (os.FileInfo, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
 	}
-	return os.Chmod(s.Path, 0o600)
+	f, err := os.CreateTemp(dir, ".couchdb-login-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, err := f.Write(credentialsFile(creds)); err != nil {
+		return nil, err
+	}
+	if err := f.Sync(); err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	return info, os.Link(f.Name(), path)
+}
+
+func (s Store) stageLogin(creds Credentials) (func(), error) {
+	if _, err := os.Lstat(s.Path); !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("cannot establish that the CouchDB login is absent")
+	}
+	path := s.pendingPath()
+	original, err := createLogin(path, creds)
+	if err != nil {
+		return nil, err
+	}
+	// Never discard a recovery record modified or replaced during setup.
+	return func() {
+		current, err := os.Lstat(path)
+		if err != nil || !os.SameFile(original, current) {
+			return
+		}
+		if data, err := os.ReadFile(path); err == nil && bytes.Equal(data, credentialsFile(creds)) {
+			_ = os.Remove(path)
+		}
+	}, nil
 }
 
 func LoadAdminAuth(store Store) (string, bool, error) {

@@ -40,6 +40,7 @@ function submit() {
       Available <code v-if="health.version">{{ health.version }}</code>
     </p>
     <p v-else class="health-card__state">{{ health.problem || (method ? 'Missing' : 'Unavailable') }}</p>
+    <small v-if="health.available && health.problem">{{ health.problem }}</small>
     <small v-if="health.path">{{ health.path }}</small>
     <template v-if="method">
       <button v-if="!confirming" ref="opener" type="button" class="compact-button" :disabled="busy" @click="review(true)">Set up {{ name }}</button>
@@ -67,6 +68,7 @@ function submit() {
 .health-card { min-width: 0; overflow-wrap: anywhere; }
 .health-card header h2 { margin: 0; font-size: 1.15rem; text-transform: none; }
 .health-card .health-card__state { min-height: 0; margin: .65rem 0; }
+.health-card small, .health-card__state { overflow-wrap: anywhere; }
 .health-card__state code { display: block; margin-top: .2rem; }
 .runway-section .health-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem; padding: .85rem 0; border: 0; border-bottom: 1px solid var(--line-paper); background: transparent; }
 .runway-section .health-card .health-card__state { margin: 0; font-size: .9rem; }

@@ -2,10 +2,75 @@ package couchdb
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestInstallerShellHidesLoginFromArgumentsAndErrors(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses procfs")
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("CHECK_ARGS", filepath.Join(dir, "args"))
+	err := (execRunner{}).Run(t.Context(), "bash", "-lc", `secret=fixturelogin
+cat /proc/$$/cmdline >"$CHECK_ARGS"
+exit 2`)
+	args, readErr := os.ReadFile(os.Getenv("CHECK_ARGS"))
+	if readErr != nil || len(args) == 0 || err == nil || strings.Contains(string(args), "fixturelogin") || strings.Contains(err.Error(), "fixturelogin") {
+		t.Error("installer must keep shell source out of process arguments and errors")
+	}
+}
+
+func TestDarwinConfigWritesPrivateLoginWithoutPasswordArguments(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses an isolated Homebrew prefix and Linux command shims")
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("COUCHFUSION_WEB_INSTALL", "1")
+	if err := os.Mkdir(filepath.Join(dir, "etc"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(dir, "etc/local.ini")
+	if err := os.WriteFile(conf, []byte("[admins]\nadmin = old\nother = retain\n[couchdb]\nsingle_node = false\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for command, script := range map[string]string{
+		"brew": `if [ "$1" = --prefix ]; then echo "$HOME"; fi`,
+		"awk": `case "$*" in *fixturelogin*) touch "$HOME/leaked";; esac
+exec /usr/bin/awk "$@"`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, command), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := buildDarwinConfigScript("admin", "fixturelogin")
+	private := strings.Index(script, `chmod 0600 "$CONF_FILE"`)
+	if private < 0 || private > strings.Index(script, "fixturelogin") {
+		t.Error("configuration must be private before the first password write")
+	}
+	cmd := exec.Command("bash", "--noprofile", "--norc", "-s")
+	cmd.Stdin = strings.NewReader(script)
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "leaked")); !os.IsNotExist(err) {
+		t.Error("password was passed in a process argument")
+	}
+	body, err := os.ReadFile(conf)
+	if err != nil || !strings.Contains(string(body), "admin = fixturelogin") || !strings.Contains(string(body), "other = retain") || !strings.Contains(string(body), "single_node = true") {
+		t.Fatal("login or existing settings were lost")
+	}
+	if info, err := os.Stat(conf); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("configuration must stay private")
+	}
+}
 
 func TestInstallerScriptsUseLocalBindAddressAndValidBash(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {

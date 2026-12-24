@@ -1112,7 +1112,10 @@ func (systemInstaller) Install(ctx context.Context, component string, reporter j
 		}
 		return err
 	case "couchdb":
-		result, err := (couchdb.Manager{AutoApprove: true, Installer: couchdb.SystemInstaller{Runner: webInstallRunner{}, SkipPhoton: true}}).Ensure(ctx)
+		result, err := (couchdb.Manager{
+			AutoApprove: true, FreshInstall: true,
+			Installer: couchdb.SystemInstaller{Runner: webInstallRunner{}, SkipPhoton: true},
+		}).Ensure(ctx)
 		if err == nil {
 			reporter.Event("success", "couchdb.ready", "CouchDB is ready ("+result.Status.Version+")")
 			if result.AdminPassword != "" {

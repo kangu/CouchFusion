@@ -98,6 +98,27 @@ func TestRepairOptionsRequireSupportedNoninteractiveHost(t *testing.T) {
 	}
 }
 
+func TestInterruptedCouchDBRepairDirectsOwnerToPrivateLogin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".couchfusion")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "couchdb.env.pending"), []byte("private-fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	host := inspectRepairHost(t.Context())
+	for _, available := range []bool{false, true} {
+		status := DependencyHealth{Available: available}
+		host.describe("couchdb", &status)
+		if status.InstallMethod != "" || !strings.Contains(status.Problem, "couchdb.env.pending") || strings.Contains(status.Problem, "private-fixture") {
+			t.Error("missing safe recovery guidance or offered a second install")
+		}
+	}
+}
+
 func TestRepairPreservesStoredOrStoppedCouchDB(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

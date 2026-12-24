@@ -107,6 +107,15 @@ describe('dependency repairs', () => {
     wrapper.unmount()
   })
 
+  it('keeps recovery advice visible even if CouchDB started after an interrupted install', () => {
+    const problem = 'Check ~/.couchfusion/couchdb.env.pending before continuing.'
+    const wrapper = mount(HealthCard, {
+      props: { name: 'CouchDB', component: 'couchdb', repairable: true, health: { available: true, problem } },
+    })
+    expect(wrapper.text()).toContain(problem)
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
   it.each([undefined, 'unknown', 'bun'])('fails closed for missing or incompatible repair methods (%s)', (method) => {
     const wrapper = mount(HealthCard, {
       props: { name: 'Git', component: 'git', repairable: true, health: { available: false, ...(method ? { installMethod: method } : {}) } },

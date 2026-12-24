@@ -141,6 +141,12 @@ Use **System → Run checks** before creating a workspace. On the local launcher
 - Bun setup on macOS or Linux requires Bash, curl and unzip. Install Node.js LTS separately. On Windows or when an installer is unavailable, install the missing tool manually and run the checks again. Restart CouchFusion if you changed its PATH.
 - After a new local CouchDB installation, **Show password once** retrieves the generated admin password for the session that started the job. Save it privately before dismissing it or leaving the page. A lost response can consume the reveal. The protected file `~/.couchfusion/couchdb.env` still supplies the local login. Use the saved login or reset the password through CouchDB if you lose access.
 
+### Recover an interrupted CouchDB installation
+
+Before changing the system, browser setup saves the generated login in `~/.couchfusion/couchdb.env.pending` with owner-only permissions. This file contains a reversible Base64 login. Keep it private. CouchFusion uses only the verified `couchdb.env` for new sites. A successful install normally removes its own pending copy.
+
+If setup stops, run **System → Run checks** and check whether CouchDB is already installed. Keep any existing `couchdb.env`. On an installed service, verify the pending login locally against `127.0.0.1:5984` and finish the single-node setup before using it. If the login works and there is no existing `couchdb.env`, rename the verified file to `couchdb.env` and retain mode `0600`. If a login already exists, preserve both until you know which one works. If no installation took place, move the pending file to a private backup before retrying. Never paste the contents into logs, a command line or a support request.
+
 ### Coding tools
 
 - If a tool is missing, verify `codex --version` or `claude --version` in the environment that starts CouchFusion. Restart the launcher if you changed its `PATH`.

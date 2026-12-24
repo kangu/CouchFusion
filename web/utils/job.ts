@@ -36,6 +36,9 @@ export function jobSummary(job: JobSnapshot, workspaceName?: string) {
     guidance = 'You can leave this page and check progress in Activity.'
   } else if (job.type.startsWith('dependency.install.')) {
     guidance = success ? 'Check that the tool is available before continuing.' : 'Run checks again to see what still needs setup.'
+    if (!success && job.type === 'dependency.install.couchdb') {
+      guidance = 'Check the service before retrying. If setup saved a private login, look in ~/.couchfusion/couchdb.env.pending.'
+    }
     link = { to: '/system', label: 'Check system' }
   } else if (job.type === 'workspace.initialize') {
     guidance = success ? 'Select the workspace to continue.'
