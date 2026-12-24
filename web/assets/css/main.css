@@ -198,6 +198,7 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .agent-history__row > code { color: var(--cyan-deep); font: .6rem/1.2 var(--mono); }
 
 .onboarding-page {
+  container-type: inline-size;
   --body: Figtree, system-ui, sans-serif;
   --display: var(--body);
   --cyan-deep: #116d69;
@@ -209,7 +210,8 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 }
 .onboarding-page :is(button,input,select,[tabindex]) { scroll-margin-block: 5rem; }
 .onboarding-page :focus-visible { outline-color: var(--cyan-deep); outline-offset: 3px; }
-.onboarding-page :is(.compact-button,.action-button) { font: 600 .93rem/1.25 var(--body); text-transform: none; letter-spacing: normal; border-radius: .35rem; }
+.onboarding-page .button-row { flex-wrap: wrap; }
+.onboarding-page :is(.compact-button,.action-button) { max-width: 100%; overflow-wrap: normal; font: 600 .93rem/1.25 var(--body); text-transform: none; letter-spacing: normal; border-radius: .35rem; }
 .onboarding-page :is(.action-button--primary,.compact-button--primary) { background: #0e605a; border-color: #0e605a; color: white; }
 .onboarding-page :is(.action-button--primary,.compact-button--primary):hover:enabled { background: #07433f; }
 .onboarding-page .embedded-form :is(h2,label,legend) { text-transform: none; letter-spacing: normal; }
@@ -223,10 +225,11 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .onboarding-page .milestone-rail li button b { font-family: var(--body); font-size: .9rem; }
 .onboarding-page .milestone-rail li button small { font-size: .82rem; }
 .onboarding-page .runway-section h3 { text-transform: none; }
-.onboarding-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; margin-bottom: 2rem; padding-bottom: 1.4rem; border-bottom: 1px solid var(--line-paper); }
+.onboarding-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1.25rem; margin-bottom: 2rem; padding-bottom: 1.4rem; border-bottom: 1px solid var(--line-paper); }
+.onboarding-header > div:first-child { flex: 1 1 25rem; }
 .onboarding-header h1 { margin: 0; font: 560 clamp(2rem, 3.2vw, 3rem)/1.1 var(--display); }
 .onboarding-header p:not(.eyebrow) { max-width: 42rem; margin: .8rem 0 0; color: #4c5651; font-size: 1rem; line-height: 1.5; }
-.onboarding-layout { display: grid; grid-template-columns: minmax(13rem, .55fr) minmax(25rem, 1.5fr) minmax(15rem, .72fr); gap: 1rem; align-items: start; }
+.onboarding-layout { display: grid; grid-template-columns: minmax(12.5rem, .55fr) minmax(24rem, 1.5fr) minmax(14rem, .72fr); gap: 1rem; align-items: start; }
 .milestone-rail, .runway-action, .runway-evidence { border: 1px solid var(--line-paper); background: rgba(255,253,245,.42); }
 .milestone-rail ol { margin: 0; padding: 0; list-style: none; }
 .milestone-rail li { min-height: 4.2rem; border-bottom: 1px solid var(--line-paper); }
@@ -244,15 +247,18 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .milestone-rail li.is-current b { color: var(--cyan); }
 .milestone-rail li.is-complete b { color: #4f7e1f; }
 .milestone-mobile-summary { display: none; }
-.runway-action { min-width: 0; padding: clamp(1.2rem, 3vw, 2rem); }
+.runway-action { min-width: 0; padding: clamp(1.125rem, 2.2cqi, 2rem); }
 .runway-action > header { margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line-paper); }
 .runway-action > header h2 { margin: 0; font: 620 1.6rem/1.18 var(--display); }
 .runway-action > header p:not(.eyebrow) { margin: .6rem 0 0; color: #58625d; }
 .runway-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .existing-component { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
 .existing-component label { flex-basis: 100%; font-weight: 650; }
-.existing-component select { flex: 1 1 10rem; min-width: 0; min-height: 2.85rem; padding: .5rem; border: 1px solid var(--ink); background: var(--paper-bright); color: var(--ink); }
-.existing-component button { min-height: 2.85rem; }
+.existing-component select { flex: 1 1 13rem; min-width: 0; min-height: 2.85rem; padding: .5rem; border: 1px solid var(--ink); background: var(--paper-bright); color: var(--ink); }
+.existing-component button { flex: 1 0 auto; min-height: 2.85rem; }
+.onboarding-page :is(.component-generator,.agent-composer) { grid-template-columns: minmax(0, 1fr); }
+.onboarding-page .component-generator__header { flex-wrap: wrap; }
+.onboarding-page .agent-composer textarea { min-width: 0; }
 .runway-note { margin: 0; color: #4f5a55; line-height: 1.55; }
 .manual-repair { padding: .85rem; border: 1px dashed var(--line-paper); }
 .manual-repair .eyebrow { margin-bottom: .5rem; }
@@ -276,9 +282,13 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .selection-list > button strong { font: 650 .97rem/1.3 var(--body); }
 .selection-list > button code { overflow-wrap: anywhere; color: #4f5a55; font: .78rem/1.4 var(--mono); }
 .selection-list > button span { color: var(--cyan-deep); font: 600 .88rem/1.3 var(--body); }
-.run-local-card, .preview-control, .generated-component, .builder-handoff { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem; border: 1px solid var(--line-paper); }
+.run-local-card, .preview-control, .generated-component, .builder-handoff { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem; border: 1px solid var(--line-paper); }
+.run-local-card { display: grid; grid-template-columns: minmax(0, 1fr); padding: clamp(.85rem, 2cqi, 1.25rem); }
+.run-local-card h3 { line-height: 1.25; }
+.run-local-card .button-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
+.onboarding-page .runway-section :is(.compact-button,.action-button):disabled { background: #f0f0eb; color: #606963; border-color: #d3d6d0; opacity: 1; }
+.preview-control > div { flex: 1 1 14rem; }
 .run-local-card p, .preview-control p, .builder-handoff p { margin: .45rem 0 0; color: #56615b; line-height: 1.45; }
-.runway-link { width: fit-content; color: var(--cyan-deep); font: 700 .72rem/1.3 var(--mono); }
 .generated-component { align-items: flex-start; flex-direction: column; }
 .generated-component code { color: #5f6a65; font: .62rem/1.3 var(--mono); }
 .builder-handoff { align-items: flex-start; flex-direction: column; }
@@ -303,9 +313,10 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .runway-evidence .log-viewer { color: var(--paper); }
 .evidence-change { width: 100%; padding: .6rem; border: 0; background: transparent; color: var(--cyan-deep); cursor: pointer; font: 700 .58rem/1.3 var(--mono); text-decoration: underline; text-transform: uppercase; }
 
-@media (max-width: 1180px) {
+@container (max-width: 52.5rem) {
   .onboarding-layout { grid-template-columns: minmax(12rem, .45fr) minmax(0, 1.3fr); }
-  .runway-evidence { grid-column: 1 / -1; }
+  .milestone-rail { grid-row: span 2; }
+  .runway-evidence { grid-column: 2; }
 }
 
 @media (max-width: 880px) {
@@ -313,11 +324,25 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
   .page-sheet { padding: 2rem .3rem; }
   .page-header { align-items: flex-start; flex-direction: column; }
   .detail-grid { grid-template-columns: 1fr; }
+}
+
+@container (max-width: 38rem) {
   .onboarding-header { align-items: flex-start; flex-direction: column; }
+  .onboarding-header > div:first-child { flex: auto; }
+  .runway-action { padding: clamp(.875rem, 4cqi, 1.5rem); }
+  .runway-action > header .eyebrow { display: none; }
   .onboarding-layout { grid-template-columns: minmax(0, 1fr); }
+  .milestone-rail { grid-row: auto; }
   .milestone-rail ol { display: none; }
   .milestone-mobile-summary { display: block; margin: 0; padding: .8rem; font: 700 .66rem/1.3 var(--mono); text-transform: uppercase; }
   .runway-evidence { grid-column: auto; }
+}
+
+@container (max-width: 20rem) {
+  .onboarding-page :is(.compact-button,.action-button),
+  .onboarding-page .runway-section :is(.compact-button,.action-button),
+  .onboarding-page :is(.run-local-card,.running-site,.agent-composer,.builder-handoff,.preview-control,.generated-component),
+  .onboarding-page .running-site a { padding-inline: 4cqi; max-width: 100%; }
 }
 
 @media (max-width: 560px) {
@@ -328,7 +353,8 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
   .button-row { width: 100%; flex-direction: column; }
   .metric-grid, .health-grid { grid-template-columns: 1fr; }
   .review-list div { grid-template-columns: 1fr; gap: .3rem; }
-  .run-local-card, .preview-control { align-items: stretch; flex-direction: column; }
+  .preview-control { align-items: stretch; flex-direction: column; }
+  .preview-control > div { flex: auto; }
   .selection-list > button { grid-template-columns: 1fr; }
 }
 

@@ -215,9 +215,42 @@ test('takes an empty installation through generation, preview, and manual Builde
 
   await expect(page.getByRole('heading', { name: 'Run locally' })).toBeVisible()
   await initialCheck
-  await page.getByRole('button', { name: 'Run install' }).click()
-  await page.getByRole('button', { name: 'Start dev server' }).click()
+  const install = page.getByRole('button', { name: 'Run install' })
+  const start = page.getByRole('button', { name: 'Start dev server' })
+  const openSite = page.getByRole('link', { name: 'Open site', exact: true })
+  await expect(start).toBeDisabled()
+  await expect(openSite).toHaveCount(0)
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [1440, 1280, 1181, 980, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const action of [install, start]) {
+      const fits = await action.evaluate(button => {
+        const label = document.createRange()
+        label.selectNodeContents(button)
+        const rect = button.getBoundingClientRect()
+        return label.getClientRects().length === 1 && button.scrollWidth <= button.clientWidth &&
+          rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth
+      })
+      expect(fits, `${await action.innerText()} at ${width}px`).toBe(true)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await install.click()
+  await expect(start).toBeEnabled()
+  await expect(openSite).toHaveCount(0)
+  await start.click()
   await expect(page.getByRole('heading', { name: 'Create and preview' })).toBeVisible()
+  await expect(openSite).toHaveAttribute('href', 'http://127.0.0.1:4310/')
+  await page.context().route('http://127.0.0.1:4310/', route => route.fulfill({ contentType: 'text/html', body: '<h1>Home</h1>' }))
+  const siteOpened = page.context().waitForEvent('page')
+  await openSite.press('Enter')
+  const homepage = await siteOpened
+  await expect(homepage).toHaveURL('http://127.0.0.1:4310/')
+  await expect(homepage.getByRole('heading', { name: 'Home' })).toBeVisible()
+  expect(await homepage.evaluate(() => window.opener === null)).toBe(true)
+  await homepage.close()
+  await expect(page).toHaveURL(/\/getting-started$/)
 
   await expect(page.getByLabel('Preview an existing component')).toBeVisible()
   await page.getByLabel('Preview an existing component').selectOption({ label: 'Parallax' })
@@ -252,6 +285,7 @@ test('takes an empty installation through generation, preview, and manual Builde
   await page.getByRole('button', { name: 'Confirm preview' }).click()
 
   await expect(page.getByRole('heading', { name: 'Place and verify' })).toBeVisible()
+  await expect(openSite).toBeVisible()
   // A failed read must never trigger select_site. That transition clears
   // the saved component, its confirmed preview and any active job.
   const savedProgress = async () => (await (await page.request.get('/api/v1/onboarding')).json()).data
@@ -298,6 +332,7 @@ test('takes an empty installation through generation, preview, and manual Builde
 
   await page.getByRole('link', { name: 'Open site workbench' }).click()
   await expect(page).toHaveURL(/\/sites\/shop$/)
+  await expect(openSite).toHaveAttribute('href', 'http://127.0.0.1:4310/')
   await page.goBack()
   await page.reload()
   await expect(page).toHaveURL(/\/getting-started$/)

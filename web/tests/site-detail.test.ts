@@ -593,6 +593,55 @@ describe('site detail', () => {
   })
 })
 
+describe('local site link', () => {
+  it('opens the running dev homepage in a separate window and removes the link when it stops', async () => {
+    const process = {
+      id: 'dev', workspaceId: 'w1', siteId: 'shop', taskId: 'script:dev', status: 'running',
+      urls: [] as string[], events: [],
+    }
+    const get = vi.fn(async (path: string) => {
+      if (path.endsWith('/tasks')) return [{ id: 'script:dev', name: 'Dev server', longRunning: true }]
+      if (path.endsWith('/components/preview-host')) return readyPreviewHost
+      if (path.endsWith('/components')) return readyRegistry
+      if (path.endsWith('/agent-conversations')) return { conversations: [] }
+      if (path.endsWith('/processes/script%3Adev')) throw new Error('No dev server')
+      if (path === '/processes/dev') return { ...process }
+      return { id: 'shop', name: 'Shop', modules: [], lockfiles: [], dependencies: {}, devDependencies: {}, dependenciesInstalled: true }
+    })
+    let update!: () => Promise<void>
+    const subscribe = vi.fn((_kind, _id, refresh) => { update = refresh; return vi.fn() })
+    vi.stubGlobal('definePageMeta', vi.fn())
+    vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
+    vi.stubGlobal('useApi', () => ({ get, post: async () => ({ ...process }) }))
+    vi.stubGlobal('useBootstrap', () => localBootstrap)
+    vi.stubGlobal('useActivity', () => ({ subscribe }))
+    vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn(), trackProcess: vi.fn() }))
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = mount(SiteDetailPage)
+    await flushPromises()
+    await wrapper.get('[data-task="script:dev"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.running-site a').exists()).toBe(false)
+    process.urls = ['http://127.0.0.1:6018/builder/']
+    await update()
+    const link = wrapper.get('.running-site a')
+    expect(link.attributes('href')).toBe('http://127.0.0.1:6018/')
+    expect(open).not.toHaveBeenCalled()
+    await link.trigger('click')
+    expect(open).toHaveBeenCalledWith('http://127.0.0.1:6018/', '_blank', 'popup,noopener,noreferrer')
+    process.status = 'stopping'
+    await update()
+    expect(wrapper.find('.running-site a').exists()).toBe(false)
+    expect(wrapper.get('[data-task="script:dev"]').attributes('disabled')).toBeDefined()
+    process.status = 'stopped'
+    await update()
+    expect(wrapper.find('.running-site a').exists()).toBe(false)
+    expect(wrapper.get('[data-task="script:dev"]').attributes('disabled')).toBeUndefined()
+    open.mockRestore()
+    wrapper.unmount()
+  })
+})
+
 describe('site detail on the managed control plane', () => {
   afterEach(() => { vi.unstubAllGlobals() })
 

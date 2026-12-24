@@ -8,6 +8,7 @@ import LogViewer from '../components/activity/LogViewer.vue'
 import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
 import ComponentGenerator from '../components/sites/ComponentGenerator.vue'
 import ComponentPreviewOverlay from '../components/sites/ComponentPreviewOverlay.vue'
+import RunningSite from '../components/sites/RunningSite.vue'
 import AgentHealthCard from '../components/system/AgentHealthCard.vue'
 import HealthCard from '../components/system/HealthCard.vue'
 import WorkspaceForm from '../components/workspaces/WorkspaceForm.vue'
@@ -106,13 +107,19 @@ const currentStep = computed(() => deriveOnboardingMilestone({
   componentValid: componentValid.value,
 }))
 const devURL = computed(() => validatedDevURL(process.value))
+const startingDev = computed(() => busy.value === 'dev' || (process.value?.status === 'running' && !devURL.value))
+const installingSite = computed(() => busy.value === 'install' || (jobRunning.value && activeJob.value?.taskId === 'install'))
+const setupJobComplete = computed(() => activeJob.value?.status === 'succeeded' && (
+  (activeJob.value.type === 'site.create' && currentStep.value >= 4) ||
+  (activeJob.value.taskId === 'install' && selectedSite.value?.dependenciesInstalled)
+))
 const handoffURL = computed(() => builderURL(process.value))
 const generatedComponent = computed(() => registry.value.components.find(item => item.id === state.value?.componentId))
 const milestones = computed(() => [
   ['Prepare local tools', `Git, ${runtimeLabels[runtime.value]}, and CouchDB`],
   ['Connect workspace', 'Initialize new or register exact path'],
   ['Create or select site', 'Content and Auth enabled'],
-  ['Run locally', 'Install and start a managed dev server'],
+  ['Run locally', 'Install dependencies, then start the dev server.'],
   ['Create and preview', 'Generate a component or choose an existing one'],
   ['Place and verify', 'Save the homepage in Content Builder'],
 ] as const)
@@ -372,11 +379,14 @@ async function runInstall() {
 
 async function startDev() {
   const base = siteBase()
-  if (!base || busy.value || jobRunning.value || !bootstrap.isLocal.value) return
+  if (!base || busy.value || jobRunning.value || startingDev.value || !selectedSite.value?.dependenciesInstalled || !bootstrap.isLocal.value) return
   busy.value = 'dev'
+  error.value = ''
   try {
-    process.value = await api.post<ProcessSnapshot>(`${base}/processes/script%3Adev/start`)
-    activity.trackProcess(process.value)
+    const snapshot = await api.post<ProcessSnapshot>(`${base}/processes/script%3Adev/start`)
+    if (closed || siteBase() !== base || !bootstrap.isLocal.value) return
+    process.value = snapshot
+    activity.trackProcess(snapshot)
     pollProcess()
   } catch (cause) { error.value = message(cause, 'The dev server failed to start.') }
   finally { busy.value = '' }
@@ -384,12 +394,19 @@ async function startDev() {
 
 function pollProcess() {
   if (processTimer) clearTimeout(processTimer)
-  if (!process.value || process.value.status !== 'running') return
+  const current = process.value
+  if (closed || current?.status !== 'running') return
   processTimer = setTimeout(async () => {
+    if (current !== process.value) return
     try {
-      process.value = await api.get<ProcessSnapshot>(`/processes/${encodeURIComponent(process.value!.id)}`)
-      activity.trackProcess(process.value)
-    } catch { process.value = undefined }
+      const snapshot = await api.get<ProcessSnapshot>(`/processes/${encodeURIComponent(current.id)}`)
+      if (closed || current !== process.value || !bootstrap.isLocal.value) return
+      process.value = snapshot
+      activity.trackProcess(snapshot)
+    } catch {
+      if (current !== process.value) return
+      process.value = undefined
+    }
     pollProcess()
   }, 1000)
 }
@@ -732,9 +749,10 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
 
       <section class="runway-action" aria-labelledby="current-milestone">
         <header><p class="eyebrow">Current milestone · {{ currentStep }}/6</p><h2 id="current-milestone" ref="stepHeading" tabindex="-1">{{ currentMilestone[0] }}</h2><p>{{ currentMilestone[1] }}</p></header>
+        <RunningSite v-if="devURL" :origin="devURL" />
         <p v-if="activeJob?.status === 'failed' && activeJob.error" ref="jobFailure" class="notice notice--error" role="alert" tabindex="-1">{{ activeJob.error.message }}</p>
         <p v-if="reconnecting && !activeJob" class="notice" role="status">Reconnecting to your job. You don’t need to submit again.</p>
-        <JobStatus v-if="activeJob" :job="activeJob" :workspace-name="workspaces.find(item => item.id === activeJob?.workspaceId)?.name"
+        <JobStatus v-if="activeJob && !setupJobComplete" :job="activeJob" :workspace-name="workspaces.find(item => item.id === activeJob?.workspaceId)?.name"
           :reconnecting="reconnecting" :cancelling="cancelling" :local-actions="bootstrap.isLocal.value" @cancel="cancelJob" />
 
         <section v-if="currentStep === 1" class="runway-section">
@@ -785,9 +803,25 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         </section>
 
         <section v-else-if="currentStep === 4" class="runway-section">
-          <div class="run-local-card"><div><span class="status-lozenge">{{ selectedSite?.dependenciesInstalled ? 'Dependencies present' : 'Install required' }}</span><h3>{{ selectedSite?.name }}</h3><p>This site uses {{ runtimeLabels[runtime] }}. Install dependencies, then start the dev server.</p></div><div class="button-row"><button v-if="!selectedSite?.dependenciesInstalled" class="compact-button" type="button" :disabled="Boolean(busy) || jobRunning" @click="runInstall">Run install</button><button class="compact-button compact-button--primary" type="button" :disabled="Boolean(busy) || jobRunning || !selectedSite?.dependenciesInstalled" @click="startDev">Start dev server</button></div></div>
-          <p v-if="process && !devURL" class="notice">The process is running; waiting for a validated loopback HTTP(S) URL…</p>
-          <a v-if="devURL" class="runway-link" :href="devURL" target="_blank" rel="noopener noreferrer">Open local website ↗</a>
+          <div class="run-local-card">
+            <div>
+              <h3>{{ selectedSite?.name }}</h3>
+              <p role="status">{{ runtimeLabels[runtime] }} ·
+                <span v-if="startingDev">Starting dev server…</span>
+                <span v-else-if="installingSite">Installing dependencies…</span>
+                <span v-else>{{ selectedSite?.dependenciesInstalled ? 'Dependencies installed' : 'Install required' }}</span>
+              </p>
+            </div>
+            <div class="button-row">
+              <button v-if="!selectedSite?.dependenciesInstalled" class="compact-button compact-button--primary" type="button"
+                :disabled="Boolean(busy) || jobRunning || startingDev" @click="runInstall">Run install</button>
+              <button class="compact-button" :class="{ 'compact-button--primary': selectedSite?.dependenciesInstalled }" type="button"
+                :disabled="Boolean(busy) || jobRunning || !selectedSite?.dependenciesInstalled || startingDev" @click="startDev">Start dev server</button>
+            </div>
+          </div>
+          <p v-if="process?.status === 'failed' || process?.status === 'exited'" class="notice notice--error" role="alert">
+            {{ process.error?.message || 'The dev server exited. Check Activity for details and try again.' }}
+          </p>
         </section>
 
         <section v-else-if="currentStep === 5" class="runway-section">
@@ -820,10 +854,29 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
 
         <section v-else class="runway-section">
           <template v-if="state?.status !== 'completed'">
-            <div class="builder-handoff"><p class="eyebrow">Manual handoff</p><h3>{{ generatedComponent?.label || state?.componentId }}</h3><ol><li>Open Content Builder and add this component to the homepage.</li><li>Save the page.</li><li>Verify the component in the live preview.</li></ol><p>Builder authentication uses your configured CouchDB account. CouchFusion never displays or transfers its credentials.</p><button class="compact-button compact-button--primary" type="button" :disabled="!handoffURL" @click="openBuilder">Open Content Builder ↗</button></div>
+            <div class="builder-handoff">
+              <h3>{{ generatedComponent?.label || state?.componentId }}</h3>
+              <ol>
+                <li>Open the homepage in Content Builder.</li>
+                <li>Edit this component or add it if it’s missing.</li>
+                <li>Save the page and check the live preview.</li>
+              </ol>
+              <p>Sign in with your configured CouchDB account. CouchFusion never displays or transfers its credentials.</p>
+              <button class="compact-button compact-button--primary" type="button" :disabled="!handoffURL" @click="openBuilder">Open Content Builder ↗</button>
+            </div>
             <label class="placement-confirm"><input v-model="placementChecked" type="checkbox"> I saved the homepage and verified it in the live preview.</label><button class="action-button action-button--primary" type="button" :disabled="!placementChecked" @click="confirmPlacement">Complete getting started</button>
           </template>
-          <div v-else class="completion-summary"><span aria-hidden="true">✓</span><p class="eyebrow">Journey completed</p><h3>Your first website is running.</h3><p>{{ generatedComponent?.label || state.componentId }} was previewed and manually verified in Content Builder.</p><div class="button-row"><NuxtLink class="compact-button compact-button--primary" :to="`/workspaces/${state.workspaceId}/sites/${state.siteId}`">Open site workbench</NuxtLink><button class="compact-button" type="button" @click="reset">Start another journey</button></div></div>
+          <div v-else class="completion-summary">
+            <span aria-hidden="true">✓</span>
+            <p class="eyebrow">Journey completed</p>
+            <h3>{{ devURL ? 'Your first website is running.' : 'Your site is set up.' }}</h3>
+            <p v-if="!devURL">Start the dev server in the site workbench to view your homepage again.</p>
+            <p v-else>{{ generatedComponent?.label || state.componentId }} was previewed and manually verified in Content Builder.</p>
+            <div class="button-row">
+              <NuxtLink class="compact-button compact-button--primary" :to="`/workspaces/${state.workspaceId}/sites/${state.siteId}`">Open site workbench</NuxtLink>
+              <button class="compact-button" type="button" @click="reset">Start another journey</button>
+            </div>
+          </div>
         </section>
       </section>
 
@@ -831,7 +884,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         <header><p class="eyebrow">Evidence / recovery</p><strong>{{ state?.status?.replace('_', ' ') || 'loading' }}</strong></header>
         <p class="inspected-milestone"><strong>{{ String(inspectedStep).padStart(2, '0') }} · {{ milestones[inspectedStep - 1]![0] }}</strong><span>{{ milestones[inspectedStep - 1]![1] }}</span></p>
         <dl><div><dt>Workspace</dt><dd>{{ workspace?.name || 'Not selected' }}</dd></div><div><dt>Site</dt><dd>{{ selectedSite?.name || 'Not selected' }}</dd></div><div><dt>Dev URL</dt><dd>{{ devURL || 'Not running' }}</dd></div><div><dt>Component</dt><dd>{{ generatedComponent?.label || state?.componentId || 'Not selected' }}</dd></div></dl>
-        <LogViewer v-if="activeJob" :key="activeJob.id" :events="activeJob.events" :connected="!reconnecting" :complete="terminal(activeJob.status)" />
+        <LogViewer v-if="activeJob && !(process && setupJobComplete)" :key="activeJob.id" :events="activeJob.events" :connected="!reconnecting" :complete="terminal(activeJob.status)" />
         <template v-else-if="process"><p class="notice">Dev process: {{ process.status }}</p><LogViewer :events="process.events" :connected="process.status === 'running'" /></template>
         <button v-if="state?.workspaceId && currentStep > 2 && state.status !== 'completed'" class="evidence-change" type="button" @click="changeWorkspaceSelection">Change selection from workspace</button>
       </aside>

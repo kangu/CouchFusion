@@ -291,6 +291,7 @@ a.nav-choice:hover, .nav-choice[aria-current=page] { background: var(--nav-picke
 .app-frame.nav-folded { display: block; padding-top: 3.75rem; }
 .nav-folded .main-canvas { min-height: calc(100dvh - 3.75rem); }
 .studio-bar {
+  container-type: inline-size;
   display: none;
   position: fixed;
   inset: 0 0 auto;
@@ -302,6 +303,10 @@ a.nav-choice:hover, .nav-choice[aria-current=page] { background: var(--nav-picke
 }
 .nav-folded .studio-bar { display: flex; }
 .studio-bar .nav-tool:last-child { margin-left: auto; }
+@container (max-width: 16rem) {
+  .studio-bar .studio-brand span { display: none; }
+  .studio-bar .studio-brand { margin-inline: auto; }
+}
 @media (min-width: 881px) and (max-width: 1080px) {
   .app-frame { --nav-width: 17.625rem; }
   .studio-sidebar { padding-inline: .625rem; }
@@ -318,6 +323,7 @@ a.nav-choice:hover, .nav-choice[aria-current=page] { background: var(--nav-picke
   html:has(.nav-drawer) { overflow: hidden; }
 }
 @media (max-width: 350px) {
+  .main-canvas:has(.onboarding-page) { padding-inline: 3vw; }
   .studio-sidebar { padding-inline: .625rem; }
   .studio-brand span { font-size: 1.25rem; }
   .studio-bar { gap: .5rem; }

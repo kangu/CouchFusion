@@ -6,6 +6,8 @@ import ComponentGenerator from '../../../../components/sites/ComponentGenerator.
 import ComponentRegistryPanel from '../../../../components/sites/ComponentRegistryPanel.vue'
 import ComponentPreviewOverlay from '../../../../components/sites/ComponentPreviewOverlay.vue'
 import TaskList from '../../../../components/sites/TaskList.vue'
+import RunningSite from '../../../../components/sites/RunningSite.vue'
+import { validatedDevURL } from '../../../../composables/useOnboarding'
 import ProductionPanel from '../../../../components/prod/ProductionPanel.vue'
 import DevSessionCard from '../../../../components/sites/DevSessionCard.vue'
 import { modelLabel } from '../../../../composables/useLlmRequest'
@@ -56,6 +58,7 @@ const registry = ref<ComponentRegistryResponse>({ status: 'missing', components:
 const previewHost = ref<ComponentPreviewHost>({ status: 'stopped' })
 const activeJob = ref<JobSnapshot>()
 const activeProcess = ref<ProcessSnapshot>()
+const localSiteURL = computed(() => validatedDevURL(activeProcess.value))
 const connected = ref(true)
 const busyTask = ref('')
 const rebuilding = ref(false)
@@ -67,6 +70,8 @@ const previewingComponent = ref<ContentComponent>()
 const previewReturnFocus = ref<HTMLElement>()
 const registryPanel = ref<{ $el: HTMLElement }>()
 let unsubscribe: (() => void) | undefined
+let unsubscribeProcess: (() => void) | undefined
+let closed = false
 let previewPoll: ReturnType<typeof setTimeout> | undefined
 let highlightTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -78,8 +83,11 @@ const agentConversationView = computed<AgentConversation | undefined>(() => agen
 
 onMounted(load)
 function disconnectLocalActivity() {
+  closed = true
   unsubscribe?.()
   unsubscribe = undefined
+  unsubscribeProcess?.()
+  unsubscribeProcess = undefined
   if (previewPoll) clearTimeout(previewPoll)
   if (highlightTimer) clearTimeout(highlightTimer)
   agent.close()
@@ -125,13 +133,18 @@ async function load() {
     error.value = bootstrap.error.value || 'Could not verify access to local site tools. Open a fresh launch link.'
     return
   }
-  const [siteResult, taskResult, registryResult, previewResult] = await Promise.allSettled([
+  const [siteResult, taskResult, registryResult, previewResult, devResult] = await Promise.allSettled([
     api.get<Site>(base.value),
     api.get<Task[]>(`${base.value}/tasks`),
     api.get<ComponentRegistryResponse>(`${base.value}/components`),
     api.get<ComponentPreviewHost>(`${base.value}/components/preview-host`),
+    api.get<ProcessSnapshot>(`${base.value}/processes/script%3Adev`),
     agent.open(workspaceId.value, siteId.value),
   ])
+  if (closed) return
+  if (devResult.status === 'fulfilled' && devResult.value?.taskId === 'script:dev' && devResult.value.status === 'running') {
+    watchProcess(devResult.value)
+  }
   if (siteResult.status === 'fulfilled') site.value = siteResult.value
   else error.value = message(siteResult.reason, 'Could not inspect site.')
   if (taskResult.status === 'fulfilled') tasks.value = taskResult.value
@@ -212,6 +225,7 @@ async function run(taskId: string) {
 async function start(taskId: string) {
   if (!bootstrap.isLocal.value) return
   busyTask.value = taskId
+  error.value = ''
   try {
     watchProcess(await api.post<ProcessSnapshot>(`${base.value}/processes/${encodeURIComponent(taskId)}/start`))
   } catch (cause) {
@@ -331,23 +345,43 @@ function watchJob(job: JobSnapshot, onTerminal?: (job: JobSnapshot) => void | Pr
 }
 
 function watchProcess(process: ProcessSnapshot) {
-  unsubscribe?.()
+  if (closed || process.workspaceId !== workspaceId.value || process.siteId !== siteId.value) return
+  unsubscribeProcess?.()
+  unsubscribeProcess = undefined
   activeProcess.value = process
   activity.trackProcess(process)
   connected.value = true
-  unsubscribe = hub.subscribe('process', process.id, async () => {
+  if (process.status !== 'running' && process.status !== 'stopping') return
+  let latest = 0
+  const refresh = async () => {
+    const read = ++latest
     const snapshot = await api.get<ProcessSnapshot>(`/processes/${process.id}`)
+    if (closed || read !== latest || snapshot.id !== activeProcess.value?.id) return
+    if (activeProcess.value.status !== 'running' && activeProcess.value.status !== 'stopping') return
     activeProcess.value = snapshot
     activity.trackProcess(snapshot)
     connected.value = true
-  })
+    if (snapshot.status !== 'running' && snapshot.status !== 'stopping') {
+      unsubscribeProcess?.()
+      unsubscribeProcess = undefined
+    }
+  }
+  unsubscribeProcess = hub.subscribe('process', process.id, refresh, refresh)
 }
 
 async function processAction(action: 'stop' | 'restart') {
-  if (!bootstrap.isLocal.value || !activeProcess.value) return
-  const snapshot = await api.post<ProcessSnapshot>(`/processes/${activeProcess.value.id}/${action}`)
-  activeProcess.value = snapshot
-  activity.trackProcess(snapshot)
+  const current = activeProcess.value
+  if (!bootstrap.isLocal.value || !current || busyTask.value) return
+  busyTask.value = current.taskId
+  error.value = ''
+  try {
+    const snapshot = await api.post<ProcessSnapshot>(`/processes/${current.id}/${action}`)
+    if (activeProcess.value?.id === current.id) watchProcess(snapshot)
+  } catch (cause) {
+    error.value = message(cause, `Could not ${action} the process.`)
+  } finally {
+    busyTask.value = ''
+  }
 }
 
 function terminalJob(status: JobSnapshot['status']) {
@@ -371,6 +405,8 @@ function message(cause: unknown, fallback: string) {
         </div>
         <span class="status-lozenge">{{ site.dependenciesInstalled ? 'Ready' : 'Install required' }}</span>
       </header>
+
+      <RunningSite v-if="!isManaged && bootstrap.isLocal.value && localSiteURL" :origin="localSiteURL" />
 
       <div v-if="isManaged" class="site-detail-grid" data-testid="site-managed">
         <aside class="site-detail-rail">
@@ -421,7 +457,7 @@ function message(cause: unknown, fallback: string) {
           <section class="panel task-panel" aria-label="Curated tasks">
             <p class="eyebrow">Curated tasks</p>
             <h2>Operations</h2>
-            <TaskList :tasks="tasks" :busy-task="busyTask" @run="run" @start="start" />
+            <TaskList :tasks="tasks" :busy-task="busyTask" :active-process="activeProcess" @run="run" @start="start" />
           </section>
           <section class="panel fingerprint-panel">
             <p class="eyebrow">Project fingerprint</p>
@@ -486,11 +522,11 @@ function message(cause: unknown, fallback: string) {
             <code class="activity-kind">{{ activeProcess ? activeProcess.taskId : activeJob?.type }}</code>
           </div>
           <div v-if="activeProcess" class="button-row">
-            <button class="compact-button" type="button" @click="processAction('restart')">Restart</button>
-            <button class="compact-button compact-button--danger" type="button" @click="processAction('stop')">Stop</button>
+            <button class="compact-button" type="button" :disabled="Boolean(busyTask) || activeProcess.status === 'stopping'" @click="processAction('restart')">Restart</button>
+            <button class="compact-button compact-button--danger" type="button" :disabled="Boolean(busyTask) || activeProcess.status !== 'running'" @click="processAction('stop')">Stop</button>
           </div>
         </header>
-        <div v-if="activeProcess?.urls.length" class="url-list">
+        <div v-if="activeProcess?.status === 'running' && activeProcess.urls.length" class="url-list">
           <a v-for="url in activeProcess.urls" :key="url" :href="url" target="_blank" rel="noreferrer">{{ url }} ↗</a>
         </div>
         <LogViewer :events="activeProcess?.events || activeJob?.events || []" :connected="connected" />

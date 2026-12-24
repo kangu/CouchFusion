@@ -31,10 +31,11 @@ export function deriveOnboardingMilestone(evidence: MilestoneEvidence) {
 }
 
 export function validatedDevURL(process?: ProcessSnapshot) {
-  if (!process || process.status !== 'running') return ''
+  if (process?.taskId !== 'script:dev' || process.status !== 'running') return ''
   for (const candidate of process.urls) {
     try {
       const url = new URL(candidate)
+      if (url.username || url.password) continue
       if ((url.protocol === 'http:' || url.protocol === 'https:') && isLoopbackHost(url.hostname)) return url.origin
     } catch { /* ignore advisory output that is not a URL */ }
   }

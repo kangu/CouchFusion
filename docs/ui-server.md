@@ -93,9 +93,9 @@ After system setup, Getting Started follows six milestones.
 1. Choose **Bun** (default) or **Node.js with npm** in **Runtime for new sites**. Confirm Git, your chosen runtime and CouchDB. You can leave component coding off.
 2. Initialize a new workspace or register one exact existing path.
 3. Create or select a site with Content, Auth, `dev`, and `registry:build`. **Site runtime** lets you override the default for a new site. The choice stays with that site in `couchfusion.json`. Onboarding locks Content and Auth on for new sites. Check the CouchDB login under the module choices.
-4. Run dependency installation when required. Setup automatically reloads the component list after a successful install. Start the managed dev server and continue once it reports a loopback HTTP(S) URL.
+4. Choose **Run install** if required. Setup reloads the component list after installation. Choose **Start dev server**. Once it reports a local address, **Open site** opens the public homepage in a separate browser window. The link stays available during preview, in Content Builder setup and on the local site workbench while the server is running.
 5. Generate a new component or select **Preview an existing component** and **Use this component**. If the registry is empty and generation is unavailable, choose **Continue to site** to pause setup. Add a component and rebuild the registry when ready. To finish the preview step, select the component, start the preview host, open the fullscreen preview and confirm it.
-6. Open `/builder/`, add the component to the homepage, save, verify the live preview and explicitly confirm completion.
+6. Choose **Open Content Builder** and sign in. The current starter creates an editable homepage at `/` in an empty content database. Edit the existing section or add the component if it’s missing. Save, check the live preview and confirm completion.
 
 Provisioning job state and selections survive browser reloads. Restarting CouchFusion stops managed dev processes, so an active journey can return to **Run locally**. **Pause** opens the normal workbench. **Resume setup** continues your journey. **Start another journey** resets onboarding progress and keeps the projects and settings you saved.
 
