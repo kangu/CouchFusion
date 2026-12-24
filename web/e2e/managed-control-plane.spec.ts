@@ -7,7 +7,7 @@ test('opens the managed site, starts a slot and explicitly applies a reviewed pa
   page.on('request', request => {
     const path = new URL(request.url()).pathname
     if (/\/requests\/[^/]+\/apply$/.test(path)) applies.push(request.method())
-    if (/\/(register|initialize|config|tasks|preview-host|agent-conversations|processes)(\/|$)/.test(path) && path.startsWith('/api/')) unexpected.push(path)
+    if (/\/(register|initialize|config|tasks|preview-host|agent-conversations|processes|dependencies|onboarding)(\/|$)/.test(path) && path.startsWith('/api/')) unexpected.push(path)
   })
   page.on('response', response => {
     const path = new URL(response.url()).pathname
@@ -33,5 +33,11 @@ test('opens the managed site, starts a slot and explicitly applies a reviewed pa
   await page.getByRole('button', { name: 'Close request drawer' }).click()
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Start', exact: true }).first()).toBeVisible()
+  await page.getByRole('link', { name: 'Back to blog' }).click()
+  await page.getByRole('link', { name: 'System', exact: true }).click({ timeout: 5000 })
+  await expect(page.getByRole('heading', { name: 'Git', exact: true })).toBeVisible()
+  await expect(page.locator('.health-card')).toHaveCount(4)
+  await expect(page.locator('.health-card button')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Getting started', exact: true })).toHaveCount(0)
   expect(unexpected).toEqual([])
 })

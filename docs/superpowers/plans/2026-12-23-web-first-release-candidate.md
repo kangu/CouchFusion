@@ -1,6 +1,6 @@
 # CouchFusion web-first release candidate implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal** — Make the browser the normal place to set up and configure CouchFusion. Keep existing installations and scripts working while terminal provisioning is phased out.
 
@@ -92,10 +92,10 @@ Repeated onboarding without a page reload and delayed the health check to verify
 - [x] Feed effective settings into `WorkspaceForm.vue`, `SiteWizard.vue`, `SiteProvisionForm.vue` and `LayerWizard.vue` from both onboarding and workspace pages. Preserve required Content/Auth only for onboarding. Submit `ac` and verify the generated setting is `ac-`. Compare generated dependencies, Nuxt extends, metadata and module instructions with the legacy flow.
 - [x] Add an application job test and closed-stdin Auth checks in `internal/workspace/auth_preflight_test.go`. Check Auth readiness before cloning with either stored CouchDB credentials or one-site input. Verify missing and invalid credentials leave no site directory. Keep secrets out of reviews, logs, URLs, browser storage and error bodies.
 - [x] In `internal/gitutil/git.go` and the web provisioner, prevent terminal prompts for private clones. Use configured helpers or SSH agents and give actionable recovery when unavailable. Preserve legacy prompt behavior only on the CLI path.
-- [ ] In `web/pages/{getting-started,system}.vue` expose supported Git repairs alongside Bun and CouchDB. The Go installer already accepts Git. Require explicit confirmation, detect unsupported platforms and privilege requirements before starting, and provide manual setup and recheck where needed. Never collect sudo passwords. Keep Node guidance and Codex optional until generation.
-- [ ] In `web/components/activity/JobStatus.vue` and Getting Started, offer an explicit one-time password handoff after managed CouchDB installation via the existing `POST /api/v1/jobs/{jobId}/secret/consume` route. Test that only the initiating session can consume it once. Clear the display when dismissed and handle an unavailable secret without repeating installation.
+- [x] In `web/pages/{getting-started,system}.vue` expose supported Git repairs alongside Bun and CouchDB. The Go installer already accepts Git. Require explicit confirmation, detect unsupported platforms and privilege requirements before starting, and provide manual setup and recheck where needed. Never collect sudo passwords. Keep Node guidance and Codex optional until generation.
+- [x] In `web/components/activity/JobStatus.vue` and Getting Started, offer an explicit one-time password handoff after managed CouchDB installation via the existing `POST /api/v1/jobs/{jobId}/secret/consume` route. Test that only the initiating session can consume it once. Clear the display when dismissed and handle an unavailable secret without repeating installation.
 - [x] Run `go test ./internal/app ./internal/workspace ./internal/gitutil ./internal/jobs`, web tests and onboarding E2E. Exercise a fresh creation with local starters and a test database alongside the existing registration case. Cover failure, retry, pause, reload, restart and cancellation.
-- [ ] Move the disposable VM rehearsal for a real fresh Content + Auth site into repeatable release infrastructure. The checked-in Playwright journey still uses a fixture server.
+- [x] Move the disposable VM rehearsal for a real fresh Content + Auth site into repeatable release infrastructure. The checked-in Playwright journey still uses a fixture server.
 
 **Verified 24 December 2026** — Browser repairs check support at display and submission, serialize package changes and never prompt for sudo. Existing CouchDB configuration is preserved. The web install omits the optional Photon download. Passwords are available on request once to the owner. The disposable VM passed 269 web tests, type checking, generation, onboarding and the relevant Go packages. The new [fresh site check](../../../web/e2e/release/fresh-site.mjs) used local Git repositories and a marked CouchDB 3.5.4 instance. It verified a failed login preflight, one-site retry, reload, Content and Auth wiring, private credentials and matching generated metadata. Privileged package installs were simulated.
 
@@ -103,8 +103,10 @@ Repeated onboarding without a page reload and delayed the health check to verify
 
 - [x] Add Go, legacy version-only, Rust, loading and failed bootstrap fixtures in `web/tests/useBootstrap.test.ts`. Check navigation, direct settings routes, create actions, repair and expired-session guidance.
 - [x] In `web/composables/{useBootstrap,useApi}.ts`, `web/layouts/default.vue` and the affected pages, wait for a successful bootstrap. Recognize the existing Go response. Hide local-only settings, provisioning, repair and component generation actions on Rust and while unresolved. Preserve managed capabilities and use backend-specific session guidance.
-- [ ] In `server/couchfusion-server/src/workspace.rs`, sort candidate files before scanning to make the 200-reference limit deterministic. Run `cd server && cargo test --locked` before and after. Require all 82 existing tests to pass. Commit this independent Rust fix separately.
+- [x] In `server/couchfusion-server/src/workspace.rs`, sort candidate files before scanning to make the 200-reference limit deterministic. Run `cd server && cargo test --locked` before and after. Require all 82 existing tests to pass. Commit this independent Rust fix separately.
 - [x] Run web tests and typecheck against both backend fixtures. Verify the same generated assets with both backends before any shared frontend release.
+
+**Verified 24 December 2026** — The independent Rust fix in `cf10847` was already on local main. An isolated build of its parent reproduced the reference-order failure (81 passed, 1 failed). The current locked suite passed all 83 tests, including the 200-hit limit. A single generated workbench passed on local Go, managed Go and Rust. Both managed servers exposed read-only System checks and supported explicitly reviewed edits. The Rust → Go → Rust fixture preserved sessions, recovered jobs and restored components.
 
 ### 4a. Polish the first run and recovery paths
 
