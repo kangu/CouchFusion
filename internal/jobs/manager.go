@@ -54,6 +54,8 @@ type Snapshot struct {
 	Type        string     `json:"type"`
 	WorkspaceID string     `json:"workspaceId,omitempty"`
 	SiteID      string     `json:"siteId,omitempty"`
+	LayerID     string     `json:"layerId,omitempty"`
+	TaskID      string     `json:"taskId,omitempty"`
 	Status      Status     `json:"status"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	StartedAt   time.Time  `json:"startedAt,omitzero"`
@@ -75,6 +77,8 @@ type Request struct {
 	// System jobs may need an exclusive resource without a workspace.
 	SystemScope string
 	SiteID      string
+	LayerID     string
+	TaskID      string
 	SessionID   string
 	Run         func(context.Context, Reporter) error
 }
@@ -117,7 +121,7 @@ type job struct {
 	subscribers    map[uint64]chan Event
 	nextSubscriber uint64
 	secret         string
-	secretSession  string
+	sessionID      string
 	secretConsumed bool
 	releaseLease   func()
 }
@@ -213,14 +217,16 @@ func (m *Manager) Start(request Request) (Snapshot, error) {
 			Type:        request.Type,
 			WorkspaceID: request.WorkspaceID,
 			SiteID:      request.SiteID,
+			LayerID:     request.LayerID,
+			TaskID:      request.TaskID,
 			Status:      Queued,
 			CreatedAt:   created,
 			Events:      []Event{},
 		},
-		cancel:        cancel,
-		subscribers:   map[uint64]chan Event{},
-		secretSession: request.SessionID,
-		releaseLease:  releaseLease,
+		cancel:       cancel,
+		subscribers:  map[uint64]chan Event{},
+		sessionID:    request.SessionID,
+		releaseLease: releaseLease,
 	}
 	m.jobs[id] = state
 	m.order = append(m.order, id)
@@ -230,6 +236,24 @@ func (m *Manager) Start(request Request) (Snapshot, error) {
 
 	go m.execute(ctx, id, request.Run)
 	return snapshot, nil
+}
+
+// ForSession recovers the launcher's bounded history, newest first. A reload
+// must never turn an empty cookie, CLI run or other session into a match.
+func (m *Manager) ForSession(sessionID string) []Snapshot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	result := []Snapshot{}
+	if sessionID == "" {
+		return result
+	}
+	for i := len(m.order) - 1; i >= 0; i-- {
+		state := m.jobs[m.order[i]]
+		if state.sessionID == sessionID {
+			result = append(result, cloneSnapshot(state.snapshot))
+		}
+	}
+	return result
 }
 
 func (m *Manager) Get(id string) (Snapshot, error) {
@@ -311,7 +335,7 @@ func (m *Manager) ConsumeSecret(id, sessionID string) (string, error) {
 	if !exists {
 		return "", ErrNotFound
 	}
-	if state.secretSession == "" || state.secretSession != sessionID {
+	if state.sessionID == "" || state.sessionID != sessionID {
 		return "", ErrSecretForbidden
 	}
 	if state.snapshot.Status != Succeeded || state.secret == "" || state.secretConsumed {
@@ -440,7 +464,7 @@ func (r jobReporter) Secret(value string) {
 	r.manager.mu.Lock()
 	defer r.manager.mu.Unlock()
 	state, exists := r.manager.jobs[r.jobID]
-	if !exists || terminal(state.snapshot.Status) || state.secretSession == "" {
+	if !exists || terminal(state.snapshot.Status) || state.sessionID == "" {
 		return
 	}
 	state.secret = value

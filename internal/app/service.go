@@ -507,6 +507,7 @@ func (s *Service) startLayerJob(ctx context.Context, workspaceLock, root string,
 	snapshot, err := s.dependencies.Jobs.Start(jobs.Request{
 		Type:        "layer.create",
 		WorkspaceID: workspaceLock,
+		LayerID:     request.Name,
 		SessionID:   sessionID,
 		Run: func(jobContext context.Context, reporter jobs.Reporter) error {
 			cfg, err := s.provisioningConfig(request.ConfigPath, root, "create_layer", sessionID)
@@ -659,6 +660,7 @@ func (s *Service) RunTask(ctx context.Context, workspaceID, siteID, taskID, sess
 	job, err := s.dependencies.Jobs.Start(jobs.Request{
 		Type:        "task.run",
 		WorkspaceID: workspaceID,
+		TaskID:      task.ID,
 		SiteID:      site.ID,
 		SessionID:   sessionID,
 		Run: func(jobContext context.Context, reporter jobs.Reporter) error {
@@ -684,6 +686,10 @@ func (s *Service) StartProcess(ctx context.Context, workspaceID, siteID, taskID 
 	}
 	snapshot, err := s.dependencies.Processes.Start(ctx, processes.StartRequest{WorkspaceID: workspaceID, SiteID: site.ID, TaskID: task.ID, Command: command})
 	return snapshot, MapError(err)
+}
+
+func (s *Service) SessionJobs(sessionID string) []jobs.Snapshot {
+	return s.dependencies.Jobs.ForSession(sessionID)
 }
 
 func (s *Service) Job(id string) (jobs.Snapshot, error) {

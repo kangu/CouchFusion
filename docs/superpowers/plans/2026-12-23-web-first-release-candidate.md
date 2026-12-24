@@ -111,9 +111,11 @@ Repeated onboarding without a page reload and delayed the health check to verify
 ### 4a. Polish the first run and recovery paths
 
 - [x] Extend `web/e2e/{control-plane,onboarding}.spec.ts` at 390 × 844 and 1280 × 720. Exercise keyboard-only navigation, visible focus, long paths, field errors and review dialogs. Require a reachable primary action with no horizontal scrolling and focus returned to the opener after dismissal.
-- [ ] In `web/pages/{getting-started,activity}.vue` and `web/components/activity/JobStatus.vue`, show the affected workspace or site and a clear next action after each job. Distinguish cancellation, partial creation and completion. Test double submission, lost connection and refresh. Reconnect to the same job without resubmitting it.
+- [x] In `web/pages/{getting-started,activity}.vue` and `web/components/activity/JobStatus.vue`, show the affected workspace or site and a clear next action after each job. Distinguish cancellation, partial creation and completion. Test double submission, lost connection and refresh. Reconnect to the same job without resubmitting it.
 - [x] Verify a returning user can register a workspace and manage existing sites without completing the sample website journey or signing into Codex. Keep pause, resume and explicit Builder confirmation. Commit the tested usability changes before changing launch behavior.
 - [x] Integrate the selected Studio sidebar and activity chart. Keep workspace selection in sync with completed navigations, show real running state and expose the existing actions only where supported. Verify long lists, mobile dismissal, keyboard shortcuts, hidden-tab polling and managed workspaces.
+
+**Verified 24 December 2026** — The local session can read its bounded job history through `GET /api/v1/jobs`. The API returns no credentials or session identifiers. Activity and Getting Started identify targets, partial work and next steps, recover after dropped reads and prevent duplicate submissions. Verified 33 Go packages, 276 frontend tests, type checking, generation, both browser journeys and the real fresh-site rehearsal in isolation.
 
 ### 5. Switch the default while preserving automation
 

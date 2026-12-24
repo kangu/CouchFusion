@@ -369,6 +369,8 @@ export interface JobSnapshot {
   type: string
   workspaceId?: string
   siteId?: string
+  layerId?: string
+  taskId?: string
   status: ActivityStatus
   createdAt: string
   startedAt?: string

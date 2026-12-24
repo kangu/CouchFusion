@@ -62,6 +62,7 @@ type Application interface {
 	RestartProcess(context.Context, string) (processes.Snapshot, error)
 	SubscribeProcess(string, uint64) (<-chan processes.Event, func(), error)
 	Job(string) (jobs.Snapshot, error)
+	SessionJobs(string) []jobs.Snapshot
 	CancelJob(string) error
 	SubscribeJob(string, uint64) (<-chan jobs.Event, func(), error)
 	ConsumeJobSecret(string, string) (string, error)
@@ -117,6 +118,7 @@ func newAPIHandler(application Application) http.Handler {
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/sites/{siteId}/tasks/{taskId}/run", handler.runTask)
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/sites/{siteId}/processes/{taskId}/start", handler.startProcess)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/sites/{siteId}/processes/{taskId}", handler.findProcess)
+	mux.HandleFunc("GET /api/v1/jobs", handler.sessionJobs)
 	mux.HandleFunc("GET /api/v1/jobs/{jobId}", handler.getJob)
 	mux.HandleFunc("POST /api/v1/jobs/{jobId}/cancel", handler.cancelJob)
 	mux.HandleFunc("POST /api/v1/jobs/{jobId}/secret/consume", handler.consumeSecret)
@@ -607,6 +609,12 @@ func (h apiHandler) findProcess(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	writeData(writer, http.StatusOK, process)
+}
+
+func (h apiHandler) sessionJobs(writer http.ResponseWriter, request *http.Request) {
+	sessionID, _ := SessionID(request.Context())
+	writer.Header().Set("Cache-Control", "no-store")
+	writeData(writer, http.StatusOK, h.application.SessionJobs(sessionID))
 }
 
 func (h apiHandler) getJob(writer http.ResponseWriter, request *http.Request) {

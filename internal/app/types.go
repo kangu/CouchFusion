@@ -223,6 +223,7 @@ type CommandRunner interface {
 type JobManager interface {
 	CountActivity(string, string, *activity.Window)
 	Start(jobs.Request) (jobs.Snapshot, error)
+	ForSession(string) []jobs.Snapshot
 	Get(string) (jobs.Snapshot, error)
 	Cancel(string) error
 	Subscribe(string, uint64) (<-chan jobs.Event, func(), error)

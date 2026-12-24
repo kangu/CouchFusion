@@ -78,9 +78,30 @@ test('controls an explicit CouchFusion workspace from one local UI', async ({ pa
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('checkbox', { name: 'content' }).check()
   await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Create site' }).click()
+  let submissions = 0
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/sites')) submissions++
+  })
+  await page.getByRole('dialog').getByRole('button', { name: 'Create site' }).evaluate(node => {
+    const button = node as HTMLButtonElement
+    button.click()
+    button.click()
+  })
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible()
-  await expect(page.getByText('site.create', { exact: true })).toBeVisible()
+  await expect(page.locator('.activity-card')).toContainText('catalog')
+  let historyOffline = true
+  await page.route('**/api/v1/jobs', route => historyOffline ? route.fulfill({ status: 503, json: {
+    error: { code: 'unavailable', message: 'Interrupted' },
+  } }) : route.continue())
+  await page.reload()
+  await expect(page.getByText('Reconnecting', { exact: true }).first()).toBeVisible()
+  historyOffline = false
+  await expect(page.locator('.activity-card')).toContainText('E2E Workspace')
+  await expect(page.locator('.activity-card')).toContainText('catalog')
+  await expect(page.locator('.activity-card')).toContainText('Completed')
+  await expect(page.getByRole('link', { name: 'Open site', exact: true })).toHaveAttribute('href', /\/sites\/catalog$/)
+  await expect(page.getByText('Final output', { exact: true })).toBeVisible()
+  expect(submissions).toBe(1)
 
   await page.getByRole('link', { name: 'Sites', exact: true }).click()
   await page.getByRole('main').getByRole('link', { name: /Shop/ }).click()

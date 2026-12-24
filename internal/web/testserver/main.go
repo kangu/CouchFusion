@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"sync"
 	"syscall"
 	"time"
@@ -335,6 +336,16 @@ func (f *fixtureApplication) SubscribeProcess(string, uint64) (<-chan processes.
 	stream := make(chan processes.Event, 1)
 	stream <- processes.Event{ID: 2, Time: time.Now().UTC(), Stream: "stdout", Code: "process.snapshot", Text: "ready"}
 	return stream, func() {}, nil
+}
+func (f *fixtureApplication) SessionJobs(id string) []jobs.Snapshot {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	result := []jobs.Snapshot{}
+	for _, job := range f.jobs {
+		result = append(result, job)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].CreatedAt.After(result[j].CreatedAt) })
+	return result
 }
 func (f *fixtureApplication) Job(id string) (jobs.Snapshot, error) {
 	f.mu.Lock()

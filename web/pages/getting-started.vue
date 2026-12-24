@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiClientError } from '../composables/useApi'
 import JobStatus from '../components/activity/JobStatus.vue'
-import JobPassword from '../components/activity/JobPassword.vue'
+import { workspaceCreated } from '../utils/job'
+import { isAbsolutePath } from '../utils/configuration'
 import LogViewer from '../components/activity/LogViewer.vue'
 import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
 import ComponentGenerator from '../components/sites/ComponentGenerator.vue'
@@ -57,11 +58,15 @@ const previewOpenedThisSession = computed(() => Boolean(previewed.value && previ
   && previewHost.value.status === 'ready' && !requestedGeneration.value && !agent.busy.value && !busy.value))
 const placementChecked = ref(false)
 const lastInitializePayload = ref<WorkspaceFormValue>()
+const recoveredRoot = ref('')
 const stepHeading = ref<HTMLElement>()
 const inspectedStep = ref(1)
 const cancelling = ref(false)
+const reconnecting = ref(false)
+const finishing = ref(false)
+let jobRead = 0
 const jobFailure = ref<HTMLElement>()
-const jobRunning = computed(() => Boolean(activeJob.value && !terminal(activeJob.value.status)))
+const jobRunning = computed(() => reconnecting.value || finishing.value || Boolean(activeJob.value && !terminal(activeJob.value.status)))
 useHead({ link: [{ rel: 'stylesheet', href: '/fonts/figtree/font.css' }] })
 let jobTimer: ReturnType<typeof setTimeout> | undefined
 let closed = false
@@ -278,7 +283,7 @@ async function act(action: Parameters<typeof onboarding.dispatch>[0]['action'], 
 }
 
 async function submitWorkspace(payload: WorkspaceFormValue) {
-  if (jobRunning.value) return
+  if (busy.value || jobRunning.value || !bootstrap.isLocal.value) return
   busy.value = 'workspace'
   try {
     if (workspaceMode.value === 'register') {
@@ -308,7 +313,7 @@ async function selectWorkspace(id: string) {
 }
 
 async function submitSite(payload: SiteFormValue) {
-  if (jobRunning.value) return
+  if (busy.value || jobRunning.value || !bootstrap.isLocal.value) return
   busy.value = 'site'
   try {
     watchJob(await api.post<JobSnapshot>(`/workspaces/${encodeURIComponent(state.value!.workspaceId!)}/sites`, payload))
@@ -328,7 +333,7 @@ async function selectSite(site: Site) {
 
 async function runInstall() {
   const base = siteBase()
-  if (!base) return
+  if (!base || busy.value || jobRunning.value || !bootstrap.isLocal.value) return
   busy.value = 'install'
   try {
     const result = await api.post<TaskRunResult>(`${base}/tasks/install/run`)
@@ -339,7 +344,7 @@ async function runInstall() {
 
 async function startDev() {
   const base = siteBase()
-  if (!base) return
+  if (!base || busy.value || jobRunning.value || !bootstrap.isLocal.value) return
   busy.value = 'dev'
   try {
     process.value = await api.post<ProcessSnapshot>(`${base}/processes/script%3Adev/start`)
@@ -362,6 +367,9 @@ function pollProcess() {
 }
 
 function watchJob(job: JobSnapshot) {
+  jobRead++
+  reconnecting.value = false
+  error.value = ''
   activeJob.value = job
   activity.trackJob(job)
   // The job still runs if saving the resume marker fails.
@@ -369,12 +377,13 @@ function watchJob(job: JobSnapshot) {
 }
 
 async function cancelJob(id: string) {
-  if (cancelling.value || !jobRunning.value || activeJob.value?.id !== id) return
+  if (!bootstrap.isLocal.value || reconnecting.value || cancelling.value || !jobRunning.value || activeJob.value?.id !== id) return
   cancelling.value = true
+  jobRead++
   if (jobTimer) clearTimeout(jobTimer)
   try {
     const updated = await api.post<JobSnapshot>(`/jobs/${encodeURIComponent(id)}/cancel`)
-    if (activeJob.value?.id === id) {
+    if (!closed && activeJob.value?.id === id) {
       activeJob.value = updated
       activity.trackJob(updated)
     }
@@ -387,59 +396,65 @@ async function cancelJob(id: string) {
 }
 
 async function reconnectJob(id: string) {
+  if (closed || cancelling.value || !bootstrap.isLocal.value) return
+  const read = ++jobRead
   try {
-    activeJob.value = await api.get<JobSnapshot>(`/jobs/${encodeURIComponent(id)}`)
+    const job = await api.get<JobSnapshot>(`/jobs/${encodeURIComponent(id)}`)
+    if (closed || read !== jobRead) return
+    reconnecting.value = false
+    activeJob.value = job
+    activity.trackJob(job)
+    // The launcher stores the exact initialization target as its workspace
+    // lock. Recover it after reload without persisting form data or logins.
+    if (!lastInitializePayload.value && job.type === 'workspace.initialize' && job.workspaceId && isAbsolutePath(job.workspaceId)) {
+      lastInitializePayload.value = { root: job.workspaceId, name: '' }
+      recoveredRoot.value = job.workspaceId
+    }
     pollJob()
   } catch (cause) {
+    if (closed || read !== jobRead || !bootstrap.isLocal.value) return
     if (cause instanceof ApiClientError && cause.code === 'not_found') {
       activeJob.value = undefined
-      await act('clear_job')
-      await refreshInventory()
-    } else {
-      error.value = message(cause, 'Could not reconnect to this job.')
-      if (!closed && bootstrap.isLocal.value) jobTimer = setTimeout(() => reconnectJob(id), 2500)
+      try {
+        await refreshInventory()
+        if (state.value?.activeJobId === id) await act('clear_job')
+        reconnecting.value = false
+        error.value = 'Job history is no longer available. Check the workspace for existing files before trying again.'
+        return
+      } catch {
+        // Retry the read and inventory check, never the creation request.
+      }
     }
+    reconnecting.value = true
+    if (!closed && read === jobRead) jobTimer = setTimeout(() => reconnectJob(id), 1800)
   }
 }
 
 function pollJob() {
   if (jobTimer) clearTimeout(jobTimer)
-  if (closed || cancelling.value) return
-  if (!activeJob.value || terminal(activeJob.value.status)) {
-    if (activeJob.value) void finishJob(activeJob.value)
+  if (closed || cancelling.value || !activeJob.value) return
+  const job = activeJob.value
+  if (terminal(job.status)) {
+    void finishJob(job)
     return
   }
-  const job = activeJob.value
-  jobTimer = setTimeout(async () => {
-    try {
-      const updated = await api.get<JobSnapshot>(`/jobs/${encodeURIComponent(job.id)}`)
-      if (closed || cancelling.value || activeJob.value !== job) return
-      activeJob.value = updated
-      activity.trackJob(activeJob.value)
-    } catch (cause) {
-      if (closed || cancelling.value || activeJob.value !== job || !bootstrap.isLocal.value) return
-      if (cause instanceof ApiClientError && cause.code === 'not_found') {
-        activeJob.value = undefined
-        await act('clear_job')
-        await refreshInventory()
-        return
-      }
-      error.value = message(cause, 'Could not read job progress. Retrying…')
-    }
-    pollJob()
-  }, 700)
+  jobTimer = setTimeout(() => reconnectJob(job.id), 700)
 }
 
 async function finishJob(job: JobSnapshot) {
+  if (finishing.value || closed) return
+  finishing.value = true
   try {
+    if (job.status === 'succeeded' || workspaceCreated(job)) await refreshInventory(job)
     if (state.value?.activeJobId === job.id) await act('clear_job')
-    if (job.status === 'succeeded') await refreshInventory(job)
     if (job.status === 'failed') {
       await nextTick()
       jobFailure.value?.focus()
     }
   } catch (cause) {
     error.value = message(cause, 'Could not refresh the workspace after this job.')
+  } finally {
+    finishing.value = false
   }
 }
 
@@ -453,7 +468,7 @@ async function refreshInventory(job?: JobSnapshot) {
   if (!state.value?.workspaceId) return
   selection.select(state.value.workspaceId)
   workspace.value = await inspectWorkspace(state.value.workspaceId)
-  if (job?.siteId) {
+  if (job?.type === 'site.create' && job.siteId && job.workspaceId === state.value.workspaceId) {
     const site = workspace.value.sites.find(item => item.id === job.siteId)
     if (site && compatibleSite(site)) await selectSite(site)
   }
@@ -538,6 +553,9 @@ async function reset() {
   if (!window.confirm('Start another journey? This resets onboarding progress only.')) return
   await act('reset')
   workspace.value = undefined
+  activeJob.value = undefined
+  recoveredRoot.value = ''
+  lastInitializePayload.value = undefined
   selectedSite.value = undefined
   process.value = undefined
   registry.value = { status: 'missing', components: [], canRebuild: false }
@@ -634,8 +652,9 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
       <section class="runway-action" aria-labelledby="current-milestone">
         <header><p class="eyebrow">Current milestone · {{ currentStep }}/6</p><h2 id="current-milestone" ref="stepHeading" tabindex="-1">{{ currentMilestone[0] }}</h2><p>{{ currentMilestone[1] }}</p></header>
         <p v-if="activeJob?.status === 'failed' && activeJob.error" ref="jobFailure" class="notice notice--error" role="alert" tabindex="-1">{{ activeJob.error.message }}</p>
-        <JobPassword v-if="activeJob?.type === 'dependency.install.couchdb' && activeJob.status === 'succeeded'"
-          :key="activeJob.id" :job-id="activeJob.id" />
+        <p v-if="reconnecting && !activeJob" class="notice" role="status">Reconnecting to your job. You don’t need to submit again.</p>
+        <JobStatus v-if="activeJob" :job="activeJob" :workspace-name="workspaces.find(item => item.id === activeJob?.workspaceId)?.name"
+          :reconnecting="reconnecting" :cancelling="cancelling" allow-handoff @cancel="cancelJob" />
 
         <section v-if="currentStep === 1" class="runway-section">
           <div v-if="health" class="health-grid">
@@ -660,15 +679,15 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
           </div>
           <div id="workspace-form" role="tabpanel" :aria-labelledby="`workspace-tab-${workspaceMode}`" class="embedded-form">
             <WorkspaceForm v-if="globalConfig || workspaceMode === 'register'" :mode="workspaceMode"
-              :busy="busy === 'workspace' || jobRunning" :default-root="globalConfig?.workspace.defaultRoot"
+              :key="recoveredRoot" :busy="busy === 'workspace' || jobRunning" :default-root="recoveredRoot || globalConfig?.workspace.defaultRoot"
               :default-branch="globalConfig?.repos.init?.branch" @submit="submitWorkspace" />
             <p v-else-if="globalSettings.error.value" role="alert">{{ globalSettings.error.value }}
               <button type="button" class="compact-button" @click="globalSettings.load()">Reload settings</button>
             </p>
             <p v-else role="status">Loading workspace defaults…</p>
           </div>
-          <button v-if="activeJob?.type === 'workspace.initialize' && activeJob.status === 'failed' && lastInitializePayload" class="compact-button" type="button" @click="registerPartialInitialization">Register this exact path</button>
-          <div v-if="workspaces.length" class="selection-list"><h3>Or select a registered workspace</h3><button v-for="item in workspaces" :key="item.id" type="button" :disabled="!item.available" @click="selectWorkspace(item.id)"><strong>{{ item.name }}</strong><code>{{ item.root }}</code><span>{{ item.available ? 'Select →' : item.problem || 'Unavailable' }}</span></button></div>
+          <button v-if="activeJob && workspaceCreated(activeJob) && activeJob.status === 'failed' && lastInitializePayload" class="compact-button" type="button" :disabled="Boolean(busy) || jobRunning" @click="registerPartialInitialization">Register this exact path</button>
+          <div v-if="workspaces.length" class="selection-list"><h3>Or select a registered workspace</h3><button v-for="item in workspaces" :key="item.id" type="button" :disabled="Boolean(busy) || jobRunning || !item.available" @click="selectWorkspace(item.id)"><strong>{{ item.name }}</strong><code>{{ item.root }}</code><span>{{ item.available ? 'Select →' : item.problem || 'Unavailable' }}</span></button></div>
         </section>
 
         <section v-else-if="currentStep === 3" class="runway-section">
@@ -684,7 +703,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         </section>
 
         <section v-else-if="currentStep === 4" class="runway-section">
-          <div class="run-local-card"><div><span class="status-lozenge">{{ selectedSite?.dependenciesInstalled ? 'Dependencies present' : 'Install required' }}</span><h3>{{ selectedSite?.name }}</h3><p>Installation and the managed dev process are separate, explicit actions.</p></div><div class="button-row"><button v-if="!selectedSite?.dependenciesInstalled" class="compact-button" type="button" :disabled="busy === 'install'" @click="runInstall">Run install</button><button class="compact-button compact-button--primary" type="button" :disabled="busy === 'dev' || !selectedSite?.dependenciesInstalled" @click="startDev">Start dev server</button></div></div>
+          <div class="run-local-card"><div><span class="status-lozenge">{{ selectedSite?.dependenciesInstalled ? 'Dependencies present' : 'Install required' }}</span><h3>{{ selectedSite?.name }}</h3><p>Installation and the managed dev process are separate, explicit actions.</p></div><div class="button-row"><button v-if="!selectedSite?.dependenciesInstalled" class="compact-button" type="button" :disabled="Boolean(busy) || jobRunning" @click="runInstall">Run install</button><button class="compact-button compact-button--primary" type="button" :disabled="Boolean(busy) || jobRunning || !selectedSite?.dependenciesInstalled" @click="startDev">Start dev server</button></div></div>
           <p v-if="process && !devURL" class="notice">The process is running; waiting for a validated loopback HTTP(S) URL…</p>
           <a v-if="devURL" class="runway-link" :href="devURL" target="_blank" rel="noopener noreferrer">Open local website ↗</a>
         </section>
@@ -726,7 +745,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         <header><p class="eyebrow">Evidence / recovery</p><strong>{{ state?.status?.replace('_', ' ') || 'loading' }}</strong></header>
         <p class="inspected-milestone"><strong>{{ String(inspectedStep).padStart(2, '0') }} · {{ milestones[inspectedStep - 1]![0] }}</strong><span>{{ milestones[inspectedStep - 1]![1] }}</span></p>
         <dl><div><dt>Workspace</dt><dd>{{ workspace?.name || 'Not selected' }}</dd></div><div><dt>Site</dt><dd>{{ selectedSite?.name || 'Not selected' }}</dd></div><div><dt>Dev URL</dt><dd>{{ devURL || 'Not running' }}</dd></div><div><dt>Component</dt><dd>{{ generatedComponent?.label || state?.componentId || 'Not selected' }}</dd></div></dl>
-        <template v-if="activeJob"><JobStatus :job="activeJob" @cancel="cancelJob" /><LogViewer :events="activeJob.events" :complete="terminal(activeJob.status)" /></template>
+        <LogViewer v-if="activeJob" :events="activeJob.events" :connected="!reconnecting" :complete="terminal(activeJob.status)" />
         <template v-else-if="process"><p class="notice">Dev process: {{ process.status }}</p><LogViewer :events="process.events" :connected="process.status === 'running'" /></template>
         <button v-if="state?.workspaceId && currentStep > 2 && state.status !== 'completed'" class="evidence-change" type="button" @click="changeWorkspaceSelection">Change selection from workspace</button>
       </aside>

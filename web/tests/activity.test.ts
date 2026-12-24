@@ -2,9 +2,26 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import JobStatus from '../components/activity/JobStatus.vue'
 import LogViewer from '../components/activity/LogViewer.vue'
+import { useActivityStore } from '../composables/useActivityStore'
+import { ref } from 'vue'
 
 describe('activity surfaces', () => {
   const installed = { id: 'setup1', type: 'dependency.install.couchdb', status: 'succeeded' as const, createdAt: '', events: [] }
+
+  it('keeps focus order stable and ignores a late running snapshot after completion', () => {
+    vi.stubGlobal('useState', () => ref([]))
+    const store = useActivityStore()
+    store.trackJob({ ...installed, status: 'running' })
+    store.trackJob({ ...installed, id: 'setup2' })
+    store.trackJob(installed)
+    store.trackJob({ ...installed, status: 'running' })
+    expect(store.jobs.value.map(job => [job.id, job.status])).toEqual([['setup2', 'succeeded'], ['setup1', 'succeeded']])
+  })
+
+  it('identifies a single line of final output', () => {
+    const wrapper = mount(LogViewer, { props: { events: [{ id: 1, code: 'done', time: '', text: 'Ready' }], complete: true } })
+    expect(wrapper.get('small').text()).toBe('1 line')
+  })
 
   it('retrieves a password only on demand and clears it on dismissal', async () => {
     const post = vi.fn().mockResolvedValue({ secret: 'private-test-value' })
@@ -58,6 +75,46 @@ describe('activity surfaces', () => {
     expect(wrapper.emitted('cancel')?.[0]).toEqual(['j1'])
     await wrapper.setProps({ job: { id: 'j1', type: 'site.create', status: 'succeeded', createdAt: '2026-07-14', events: [] } })
     expect(wrapper.find('button').exists()).toBe(false)
+  })
+
+  it('identifies a partial site and never suggests blindly running creation again', async () => {
+    const job = {
+      ...installed, id: 'one', type: 'site.create', workspaceId: 'ws', siteId: 'shop', status: 'failed' as const,
+      events: [{ id: 1, code: 'provision.partial', time: '', text: 'Partial' }],
+    }
+    const wrapper = mount(JobStatus, { props: { job, workspaceName: 'North' } })
+    expect(wrapper.text()).toContain('North')
+    expect(wrapper.text()).toContain('shop')
+    expect(wrapper.text()).toContain('Partially created')
+    expect(wrapper.text()).toMatch(/inspect/i)
+    await wrapper.setProps({ job: { ...job, status: 'cancelled' } })
+    expect(wrapper.text()).toContain('Cancelled')
+    expect(wrapper.text()).toMatch(/inspect/i)
+    await wrapper.setProps({ job: { ...job, status: 'succeeded', events: [] } })
+    expect(wrapper.text()).toContain('Completed')
+    expect(wrapper.text()).toMatch(/run locally/i)
+  })
+
+  it('keeps task, layer and workspace targets readable and distinct', async () => {
+    const job = { ...installed, type: 'workspace.initialize', workspaceId: '/projects/Long name', status: 'failed' as const,
+      events: [{ id: 1, code: 'workspace.init.completed', time: '', text: 'Created' }] }
+    const wrapper = mount(JobStatus, { props: { job } })
+    expect(wrapper.text()).toContain('/projects/Long name')
+    expect(wrapper.text()).toMatch(/register/i)
+    await wrapper.setProps({ job: { ...installed, type: 'layer.create', layerId: 'search', workspaceId: 'North' } })
+    expect(wrapper.text()).toContain('search')
+    await wrapper.setProps({ job: { ...installed, type: 'task.run', taskId: 'script:build', siteId: 'site-one' } })
+    expect(wrapper.text()).toContain('build')
+    expect(wrapper.text()).toContain('site-one')
+  })
+
+  it('prevents more cancellation requests while offline or stopping', async () => {
+    const job = { ...installed, status: 'running' as const }
+    const wrapper = mount(JobStatus, { props: { job, reconnecting: true } })
+    expect(wrapper.text()).toMatch(/reconnecting/i)
+    expect(wrapper.get('button').attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ reconnecting: false, cancelling: true })
+    expect(wrapper.get('button').attributes('disabled')).toBeDefined()
   })
 
   it('renders bounded logs and reconnect state accessibly', () => {

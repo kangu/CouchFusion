@@ -1046,6 +1046,7 @@ func (f *shutdownJobManager) ConsumeSecret(string, string) (string, error) {
 	return "", jobs.ErrSecretUnavailable
 }
 func (*shutdownJobManager) CountActivity(string, string, *activity.Window) {}
+func (*shutdownJobManager) ForSession(string) []jobs.Snapshot              { return nil }
 func (f *shutdownJobManager) Shutdown(context.Context) error {
 	if !f.agent.shutdown {
 		return errors.New("agent was not shut down first")

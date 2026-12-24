@@ -579,6 +579,16 @@ func TestWorkspaceDTOContainsNoCredentials(t *testing.T) {
 	}
 }
 
+func TestSessionJobHistoryIsPrivate(t *testing.T) {
+	application := newAPIApplicationStub()
+	server, cookie := newAuthenticatedAPIServer(t, application)
+	response := authenticatedAPIRequest(server, cookie, http.MethodGet, "/api/v1/jobs", "")
+	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" ||
+		!strings.Contains(response.Body.String(), "job-1") || strings.Contains(response.Body.String(), cookie.Value) {
+		t.Fatalf("job recovery: %d %s", response.Code, response.Body)
+	}
+}
+
 func TestSecretConsumptionRejectsForeignSessionAndUnknownRoutesStayJSON(t *testing.T) {
 	application := newAPIApplicationStub()
 	application.errors["job.secret"] = jobs.ErrSecretForbidden
@@ -808,6 +818,12 @@ func (s *apiApplicationStub) SubscribeProcess(string, uint64) (<-chan processes.
 	stream <- processes.Event{ID: 2, Time: time.Now(), Stream: "stdout", Code: "process.output", Text: "ready"}
 	close(stream)
 	return stream, func() {}, s.errors["process.events"]
+}
+func (s *apiApplicationStub) SessionJobs(id string) []jobs.Snapshot {
+	if id == "" {
+		return nil
+	}
+	return []jobs.Snapshot{s.job}
 }
 func (s *apiApplicationStub) Job(string) (jobs.Snapshot, error) {
 	s.calls["job.get"]++

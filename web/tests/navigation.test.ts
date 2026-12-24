@@ -3,6 +3,11 @@ import { activityColumns, activityReadout, sessionActivity, siteStatus, type Act
 import type { JobSnapshot, ProcessSnapshot } from '../types/api'
 
 describe('sidebar activity', () => {
+  it('only treats a running process as a live dev server', () => {
+    const jobs: JobSnapshot[] = [{ id: 'one', workspaceId: 'ws', type: 'task.run', siteId: 'a', taskId: 'script:dev', status: 'running', createdAt: '', events: [] }]
+    expect(siteStatus(sessionActivity('ws', jobs, [], Date.now()), 'a').label).toBe('Idle')
+  })
+
   it('uses the same latest events for both ranges without inventing half-interval counts', () => {
     const buckets = Array.from({ length: 48 }, (_, index) => index)
     expect(activityColumns(buckets, 60)).toEqual(Array.from({ length: 24 }, (_, i) => i * 4 + 1))

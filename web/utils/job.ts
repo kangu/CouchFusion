@@ -1,0 +1,65 @@
+import type { JobSnapshot } from '../types/api'
+
+const titles: Record<string, string> = {
+  'site.create': 'Create site',
+  'layer.create': 'Create layer',
+  'workspace.initialize': 'Initialize workspace',
+  'component-registry.rebuild': 'Rebuild component registry',
+  'dependency.install.git': 'Install Git',
+  'dependency.install.bun': 'Install Bun',
+  'dependency.install.couchdb': 'Install CouchDB',
+}
+
+export function runningJob(job: JobSnapshot) {
+  return ['queued', 'running', 'stopping'].includes(job.status)
+}
+
+export function workspaceCreated(job: JobSnapshot) {
+  return job.type === 'workspace.initialize' && job.events.some(event => event.code === 'workspace.init.completed')
+}
+
+export function jobSummary(job: JobSnapshot, workspaceName?: string) {
+  const running = runningJob(job)
+  const success = job.status === 'succeeded'
+  const cancelled = job.status === 'cancelled'
+  const partial = !success && !running && (workspaceCreated(job) || job.events.some(event =>
+    ['provision.partial', 'site.create.completed', 'layer.create.completed'].includes(event.code)))
+  const title = job.type === 'task.run' ? (job.taskId?.replace(/^script:/, '') || 'Site task') : titles[job.type] || job.type
+  const context = job.type === 'workspace.initialize' ? job.workspaceId : workspaceName || job.workspaceId
+  const target = [context, job.siteId || job.layerId].filter(Boolean).join(' · ')
+  const status = running ? (job.status === 'stopping' ? 'Stopping' : job.status === 'queued' ? 'Queued' : 'Running')
+    : success ? 'Completed' : cancelled ? 'Cancelled' : partial ? 'Partially created' : 'Failed'
+  let guidance = ''
+  let link: { to: string; label: string } | undefined
+  const workspace = job.workspaceId ? `/workspaces/${encodeURIComponent(job.workspaceId)}` : ''
+  if (running) {
+    guidance = 'You can leave this page and check progress in Activity.'
+  } else if (job.type.startsWith('dependency.install.')) {
+    guidance = success ? 'Check that the tool is available before continuing.' : 'Run checks again to see what still needs setup.'
+    link = { to: '/system', label: 'Check system' }
+  } else if (job.type === 'workspace.initialize') {
+    guidance = success ? 'Select the workspace to continue.'
+      : workspaceCreated(job) ? 'Files were created. Check the workspace list before registering this exact path.'
+      : partial ? 'Inspect the layers folder before choosing a new path or registering existing files.'
+      : 'Check the destination and starter branch before trying again.'
+    link = { to: '/', label: 'View workspaces' }
+  } else if (job.type === 'layer.create') {
+    guidance = success ? 'Check the layer in your workspace.'
+      : partial ? 'Inspect the files left in layers before choosing a new name.' : 'Check the layer name and starter branch before trying again.'
+    if (workspace) link = { to: workspace + '/layers', label: 'View layers' }
+  } else if (job.siteId) {
+    const newSite = job.type === 'site.create'
+    if (newSite) {
+      guidance = success ? 'Install dependencies to run locally.'
+        : partial ? 'Inspect the files left in apps before choosing a new name.' : 'Check the site settings before trying again.'
+    } else {
+      guidance = success ? 'Return to the site to continue.' : 'Review the output before running the task again.'
+    }
+    if (workspace) link = newSite && !success
+      ? { to: workspace + '/sites', label: 'View sites' }
+      : { to: workspace + '/sites/' + encodeURIComponent(job.siteId), label: 'Open site' }
+  } else {
+    guidance = success ? 'Review the final output.' : 'Review the output before trying again.'
+  }
+  return { title, status, target, guidance, link, running }
+}

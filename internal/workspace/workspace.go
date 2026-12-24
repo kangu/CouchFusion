@@ -84,7 +84,18 @@ func (d Dependencies) emit(level EventLevel, code, message string) {
 	}
 }
 
-func Init(ctx context.Context, cfg *config.Config, request InitRequest, dependencies Dependencies) error {
+// Only report partial files after the destination passed prepareForClone.
+// A rejected nonempty directory belongs to a previous attempt or the user.
+func (d Dependencies) notePartial(target string, result *error) {
+	if d.Events == nil || *result == nil {
+		return
+	}
+	if empty, err := isDirEmpty(target); err == nil && !empty {
+		d.emit(EventInfo, "provision.partial", "Setup stopped with files in the destination. Inspect them before retrying.")
+	}
+}
+
+func Init(ctx context.Context, cfg *config.Config, request InitRequest, dependencies Dependencies) (err error) {
 	dependencies = dependencies.withDefaults()
 	root, err := resolveExplicitRoot(request.Root)
 	if err != nil {
@@ -107,6 +118,7 @@ func Init(ctx context.Context, cfg *config.Config, request InitRequest, dependen
 		return err
 	}
 
+	defer dependencies.notePartial(layersDir, &err)
 	repo := cfg.Repos["init"]
 	branch := repo.Branch
 	if strings.TrimSpace(request.LayerBranch) != "" {
@@ -119,7 +131,7 @@ func Init(ctx context.Context, cfg *config.Config, request InitRequest, dependen
 	return nil
 }
 
-func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteRequest, dependencies Dependencies) error {
+func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteRequest, dependencies Dependencies) (err error) {
 	dependencies = dependencies.withDefaults()
 	root, err := resolveExplicitRoot(request.Root)
 	if err != nil {
@@ -159,6 +171,7 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 		}
 	}
 
+	defer dependencies.notePartial(targetDir, &err)
 	repo := cfg.Repos["new"]
 	branch := repo.Branch
 	if strings.TrimSpace(request.Branch) != "" {
@@ -196,7 +209,7 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 	return nil
 }
 
-func CreateLayer(ctx context.Context, cfg *config.Config, request CreateLayerRequest, dependencies Dependencies) error {
+func CreateLayer(ctx context.Context, cfg *config.Config, request CreateLayerRequest, dependencies Dependencies) (err error) {
 	dependencies = dependencies.withDefaults()
 	root, err := resolveExplicitRoot(request.Root)
 	if err != nil {
@@ -218,6 +231,7 @@ func CreateLayer(ctx context.Context, cfg *config.Config, request CreateLayerReq
 		return err
 	}
 
+	defer dependencies.notePartial(targetDir, &err)
 	repo := cfg.Repos["create_layer"]
 	branch := repo.Branch
 	if strings.TrimSpace(request.Branch) != "" {

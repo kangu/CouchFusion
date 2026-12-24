@@ -39,7 +39,7 @@ export function sessionActivity(id: string | undefined, jobs: JobSnapshot[], pro
         buckets[index] = (buckets[index] ?? 0) + 1
       }
     }
-    if (!id || !('taskId' in item) || item.status !== 'running' || item.taskId !== 'script:dev') continue
+    if (!id || !('urls' in item) || item.status !== 'running' || item.taskId !== 'script:dev') continue
     const origin = validatedDevURL(item)
     running[item.siteId] = origin ? Number(new URL(origin).port) : 0
   }

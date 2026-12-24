@@ -56,6 +56,38 @@ func TestManagerCompletesJobAndStoresSafeEvents(t *testing.T) {
 	}
 }
 
+func TestSessionJobsRecoverOnlyOwnedSnapshotsInReverseOrder(t *testing.T) {
+	manager := newTestManager(Options{})
+	var ids []string
+	for _, owner := range []string{"browser-a", "browser-b", "", "browser-a"} {
+		job, err := manager.Start(Request{Type: "layer.create", WorkspaceID: "one", LayerID: "catalog",
+			SessionID: owner, Run: func(_ context.Context, reporter Reporter) error {
+				reporter.Secret("private-login")
+				return nil
+			}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForStatus(t, manager, job.ID, Succeeded)
+		ids = append(ids, job.ID)
+	}
+	if got := manager.ForSession(""); len(got) != 0 {
+		t.Fatal("empty session matched unowned jobs")
+	}
+	history := manager.ForSession("browser-a")
+	if len(history) != 2 || history[0].ID != ids[3] || history[1].ID != ids[0] || history[0].LayerID != "catalog" {
+		t.Fatalf("wrong session history: %+v", history)
+	}
+	data, _ := json.Marshal(history)
+	if strings.Contains(string(data), "private-login") || strings.Contains(string(data), "browser-a") {
+		t.Fatal("history exposed a credential or session id")
+	}
+	history[0].Events[0].Text = "mutated"
+	if manager.ForSession("browser-a")[0].Events[0].Text == "mutated" {
+		t.Fatal("snapshots share event storage")
+	}
+}
+
 func TestManagerStoresRedactedFailure(t *testing.T) {
 	manager := newTestManager(Options{MaxEvents: 20, SecretKeys: []string{"DEPLOY_TOKEN"}})
 

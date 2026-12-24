@@ -75,6 +75,39 @@ func TestInitUsesExplicitRoot(t *testing.T) {
 	}
 }
 
+func TestPartialCreationOnlyReportedForFilesLeftByThisAttempt(t *testing.T) {
+	root := newWorkspaceFixture(t)
+	request := CreateSiteRequest{Root: root, Name: "studio", DBLoginPrefix: "ac"}
+	for _, attempt := range []string{"no files", "new files", "already existed"} {
+		sink := &recordingEventSink{}
+		clone := func(_ context.Context, _, _, dir, _ string, _ bool, _ ...gitutil.CloneOption) error {
+			if attempt == "new files" {
+				if err := os.MkdirAll(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "keep"), []byte("mine"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return context.Canceled
+		}
+		err := CreateSite(t.Context(), testWorkspaceConfig(), request, Dependencies{Clone: clone, Events: sink})
+		if err == nil {
+			t.Fatal("expected interrupted creation")
+		}
+		partial := false
+		for _, event := range sink.events {
+			partial = partial || event.Code == "provision.partial"
+		}
+		if partial != (attempt == "new files") {
+			t.Fatalf("%s: %+v", attempt, sink.events)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "apps/studio/keep")); err != nil || string(data) != "mine" {
+		t.Fatal("lost partial work")
+	}
+}
+
 func TestProvisioningPreservesExistingTargets(t *testing.T) {
 	for _, test := range []struct {
 		target string

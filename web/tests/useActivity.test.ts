@@ -30,6 +30,27 @@ class FakeEventSource implements EventSourceLike {
 }
 
 describe('activity hub', () => {
+  it('notifies the view on disconnect and retries after a failed snapshot without a rejected promise', async () => {
+    const sources: FakeEventSource[] = []
+    const scheduled: Array<() => void> = []
+    const recover = vi.fn().mockRejectedValue(new Error('offline'))
+    const hub = createActivityHub({
+      createEventSource: url => {
+        const source = new FakeEventSource(url)
+        sources.push(source)
+        return source
+      },
+      schedule: callback => { scheduled.push(callback); return 1 },
+    })
+    const stop = hub.subscribe('job', 'one', vi.fn(), recover)
+    sources[0]!.fail()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(recover).toHaveBeenCalledOnce()
+    expect(scheduled).toHaveLength(1)
+    scheduled[0]!()
+    expect(sources[1]!.url).toBe('/api/v1/jobs/one/events')
+    stop()
+  })
   it('shares one SSE connection per resource and tears it down after the last subscriber', () => {
     const sources: FakeEventSource[] = []
     const hub = createActivityHub({

@@ -12,7 +12,7 @@ export interface EventSourceLike {
 
 export interface ActivityHubOptions {
   createEventSource: (url: string) => EventSourceLike
-  refresh: (kind: ActivityKind, id: string) => Promise<void> | void
+  refresh?: (kind: ActivityKind, id: string) => Promise<void> | void
   schedule?: (callback: () => void, delay: number) => unknown
   cancelSchedule?: (handle: unknown) => void
   reconnectDelay?: number
@@ -22,6 +22,7 @@ interface ActivityConnection {
   kind: ActivityKind
   id: string
   listeners: Set<ActivityListener>
+  recovery: Map<ActivityListener, () => Promise<void> | void>
   lastEventId: number
   source: EventSourceLike | undefined
   reconnectHandle?: unknown
@@ -54,24 +55,32 @@ export function createActivityHub(options: ActivityHubOptions) {
       if (connection.source !== source) return
       source.close()
       connection.source = undefined
-      void Promise.resolve(options.refresh(connection.kind, connection.id)).finally(() => {
+      const reconnect = () => {
         if (connection.listeners.size === 0 || connections.get(connectionKey(connection.kind, connection.id)) !== connection) return
         connection.reconnectHandle = schedule(() => {
           connection.reconnectHandle = undefined
           connect(connection)
         }, reconnectDelay)
-      })
+      }
+      // The server also closes a stream after its final event. Recover a
+      // snapshot even if that event was missed and retry after network loss.
+      if (connection.recovery.size) {
+        void Promise.allSettled([...connection.recovery.values()].map(async refresh => refresh())).then(reconnect)
+      } else {
+        void Promise.resolve(options.refresh?.(connection.kind, connection.id)).then(reconnect, reconnect)
+      }
     }
   }
 
-  function subscribe(kind: ActivityKind, id: string, listener: ActivityListener) {
+  function subscribe(kind: ActivityKind, id: string, listener: ActivityListener, recover?: () => Promise<void> | void) {
     const key = connectionKey(kind, id)
     let connection = connections.get(key)
     if (!connection) {
-      connection = { kind, id, listeners: new Set(), lastEventId: 0, source: undefined }
+      connection = { kind, id, listeners: new Set(), recovery: new Map(), lastEventId: 0, source: undefined }
       connections.set(key, connection)
     }
     connection.listeners.add(listener)
+    if (recover) connection.recovery.set(listener, recover)
     if (!connection.source && connection.reconnectHandle === undefined) connect(connection)
 
     let subscribed = true
@@ -79,6 +88,7 @@ export function createActivityHub(options: ActivityHubOptions) {
       if (!subscribed || !connection) return
       subscribed = false
       connection.listeners.delete(listener)
+      connection.recovery.delete(listener)
       if (connection.listeners.size > 0) return
       connection.source?.close()
       connection.source = undefined
