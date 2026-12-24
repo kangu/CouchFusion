@@ -5,6 +5,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 label=${1:?Expected a pinned vX.Y.Z-rc.N label}
 baseline=${2:?Expected the pre-switch launcher}
+case "${3:-}" in
+  "") launcher_test=scripts/release/check-launch.py ;;
+  --rollback) launcher_test=scripts/release/check-fallback.py ;;
+  *) echo "Unexpected option. Only --rollback is supported." >&2; exit 1 ;;
+esac
+[[ -f "$launcher_test" ]] || { echo "Missing $launcher_test for this launch mode." >&2; exit 1; }
 : "${CF_TEST_COUCHDB_PASSWORD_FILE:?Supply the disposable CouchDB admin password file}"
 : "${CF_TEST_LAYERS:?Supply the pinned layers checkout}"
 [[ $label == *-rc.* && -x $baseline && -r $CF_TEST_COUCHDB_PASSWORD_FILE ]] || exit 1
@@ -48,6 +54,6 @@ grep -q 'embedded product version does not match' "$scratch/rejected"
 tar -xzf "dist/couchfusion_linux_$(go env GOARCH).tar.gz" -C "$scratch" couchfusion
 candidate="$scratch/couchfusion"
 [[ $("$candidate" --version) == "${label#v}" ]]
-python3 -B scripts/release/check-launch.py "$baseline" "$candidate"
+python3 -B "$launcher_test" "$baseline" "$candidate"
 node web/e2e/release/fresh-site.mjs "$candidate" "$baseline"
 node web/e2e/release/install.mjs "$label" "$baseline"

@@ -145,6 +145,7 @@ The review fixes passed all 34 Go test packages, race detection and vet, 281 fro
 - With a live child and an open Activity subscription, SIGTERM released the stream, stopped the child and returned success. Expired sessions no longer offered cancellation or a password reveal.
 - A registry outage and repeated failed reads preserved the selected component, preview confirmation and tracked job. Retrying recovered the Builder step. Stale, invalid and missing registries also preserved the selection.
 - Compact stable-release metadata with other keys before `tag_name` worked in the shell and PowerShell download fixtures.
+- In a disposable checkout, reverting only `5c304c1` applied cleanly. The [rollback check](../../release-candidate.md#rollback-and-decision) passed the full Linux rehearsal with explicit `ui`, exit 2 on a bare launch and an open Activity subscription during shutdown. The existing commands and data protections still worked.
 
 ## After the compatibility release
 

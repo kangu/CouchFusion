@@ -142,6 +142,7 @@ async function run() {
     const server = await launch(path, profile, env)
     const page = await chromium.newPage()
     page.setDefaultTimeout(15_000)
+    let childPid, stream
     try {
       await page.goto(server.url)
       await expect(page.getByRole('main')).toBeVisible()
@@ -186,9 +187,35 @@ async function run() {
         }
       }
       assert(!server.output().includes(auth) && !(await page.content()).includes(auth))
+      if (step === 'second' && !windows) {
+        // Leave the browser subscribed to a quiet site process through SIGTERM.
+        // The script replaces itself, so the PID belongs to one disposable child.
+        writeFileSync(join(tools, 'bun'), '#!/bin/sh\n[ "$*" = "run dev" ] || exit 1\nexec /bin/sleep 45\n', { mode: 0o755 })
+        const dev = await api(`workspaces/${id}/sites/studio/processes/script:dev/start`, 'POST', {})
+        assert(dev.status === 'running' && Number.isInteger(dev.pid) && dev.pid > 1)
+        childPid = dev.pid
+        stream = await page.evaluateHandle(async (processId) => {
+          const response = await fetch('/api/v1/processes/' + encodeURIComponent(processId) + '/events', { signal: AbortSignal.timeout(20_000) })
+          if (!response.ok || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
+            throw new Error('Could not subscribe to the site process')
+          }
+          const reader = response.body.getReader()
+          if ((await reader.read()).done) throw new Error('Activity stream closed early')
+          return reader
+        }, dev.id)
+        process.kill(childPid, 0)
+      }
     } finally {
-      await page.close()
-      await server.stop()
+      try {
+        await server.stop()
+      } finally {
+        await stream?.dispose()
+        await page.close()
+      }
+    }
+    if (childPid) {
+      assert.throws(() => process.kill(childPid, 0), { code: 'ESRCH' }, 'Launcher left a managed child running')
+      console.log('PASS SIGTERM with open Activity stream and live child')
     }
   }
   try {

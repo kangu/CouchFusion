@@ -111,6 +111,14 @@ Before cloning, CouchFusion checks access to the cookie secret on `127.0.0.1:598
 
 **Component conversations** use a separate control database. If the stored login is unavailable, you can select **Use site login for this session** on the generation panel. This gives all component conversations in this launcher access through the current site's local login until you close CouchFusion. The connection is limited to `http://127.0.0.1:5984` and refuses redirects, remote addresses and linked environment files. Nothing is copied into the global login file. Reopening CouchFusion requires a new choice if your stored login is still unavailable.
 
+### Recover an interrupted CouchDB installation
+
+**Cancel job** lets the current package command finish before stopping setup. Wait for **Cancelled** and run the checks again. Changes already made by the package manager stay in place.
+
+Before changing the system, browser setup saves the generated login in `~/.couchfusion/couchdb.env.pending` with owner-only permissions. This file contains a reversible Base64 login. Keep it private. CouchFusion uses only the verified `couchdb.env` for new sites. A successful install normally removes its own pending copy.
+
+If setup stops, run **System → Run checks** and check whether CouchDB is already installed. Keep any existing `couchdb.env`. On an installed service, verify the pending login locally against `127.0.0.1:5984` and finish the single-node setup before using it. If the login works and there is no existing `couchdb.env`, rename the verified file to `couchdb.env` and retain mode `0600`. If a login already exists, preserve both until you know which one works. If no installation took place, move the pending file to a private backup before retrying. Never paste the contents into logs, a command line or a support request.
+
 ## Generate a content component
 
 1. Open **System** and check the selected tool and CouchDB connection.
@@ -141,17 +149,9 @@ Component generation never starts the preview host automatically. Start it manua
 
 Use **System → Run checks** before creating a workspace. On the local launcher, use **Set up** for an offered repair. Review the method and confirm the installation. Managed servers report health according to their capabilities and never offer these local installs.
 
-**Cancel job** lets the current package command finish before stopping setup. Wait for **Cancelled** and run the checks again. Changes already made by the package manager stay in place.
-
 - Git and CouchDB need Bash and existing Homebrew on macOS, or apt and noninteractive sudo on Debian or Ubuntu. Automatic CouchDB setup on Linux also needs systemd and a distribution codename. CouchFusion does not collect a sudo password. If CouchDB is stopped or its port is busy, check your existing service and credentials before trying again.
 - Bun setup on macOS or Linux requires Bash, curl and unzip. Install Node.js LTS separately. On Windows or when an installer is unavailable, install the missing tool manually and run the checks again. Restart CouchFusion if you changed its PATH.
 - After a new local CouchDB installation, **Show password once** retrieves the generated admin password for the session that started the job. Save it privately before dismissing it or leaving the page. A lost response can consume the reveal. The protected file `~/.couchfusion/couchdb.env` still supplies the local login. Use the saved login or reset the password through CouchDB if you lose access.
-
-### Recover an interrupted CouchDB installation
-
-Before changing the system, browser setup saves the generated login in `~/.couchfusion/couchdb.env.pending` with owner-only permissions. This file contains a reversible Base64 login. Keep it private. CouchFusion uses only the verified `couchdb.env` for new sites. A successful install normally removes its own pending copy.
-
-If setup stops, run **System → Run checks** and check whether CouchDB is already installed. Keep any existing `couchdb.env`. On an installed service, verify the pending login locally against `127.0.0.1:5984` and finish the single-node setup before using it. If the login works and there is no existing `couchdb.env`, rename the verified file to `couchdb.env` and retain mode `0600`. If a login already exists, preserve both until you know which one works. If no installation took place, move the pending file to a private backup before retrying. Never paste the contents into logs, a command line or a support request.
 
 ### Coding tools
 
