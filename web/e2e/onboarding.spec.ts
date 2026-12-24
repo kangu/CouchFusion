@@ -186,6 +186,41 @@ test('takes an empty installation through generation, preview, and manual Builde
   await page.getByRole('button', { name: 'Confirm preview' }).click()
 
   await expect(page.getByRole('heading', { name: 'Place and verify' })).toBeVisible()
+  // A failed read must never trigger select_site. That transition clears
+  // the saved component, its confirmed preview and any active job.
+  const savedProgress = async () => (await (await page.request.get('/api/v1/onboarding')).json()).data
+  const tracked = await page.request.patch('/api/v1/onboarding', {
+    headers: { Origin: new URL(page.url()).origin }, data: { action: 'track_job', resourceId: 'registry-refresh' },
+  })
+  expect(tracked.ok()).toBe(true)
+  let refreshing = true
+  await page.route('**/api/v1/jobs/registry-refresh', route => route.fulfill({
+    json: { data: { id: 'registry-refresh', type: 'component-registry.rebuild', status: refreshing ? 'running' : 'cancelled', events: [] } },
+  }))
+  const progress = await savedProgress()
+  expect(progress.componentId).toBe('hero')
+  expect(progress.previewConfirmedAt).toBeTruthy()
+  expect(progress.activeJobId).toBe('registry-refresh')
+  const componentRoute = '**/api/v1/workspaces/*/sites/*/components'
+  await page.route(componentRoute, route => route.fulfill({
+    status: 503, json: { error: { code: 'unavailable', message: 'Registry temporarily unavailable' } },
+  }))
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Create and preview' })).toBeVisible()
+  expect(await savedProgress()).toEqual(progress)
+  await expect(page.locator('.activity-card')).toContainText('Rebuild component registry')
+  const retryComponents = page.getByRole('button', { name: 'Retry component check' })
+  const failedRead = page.waitForResponse(componentRoute)
+  await retryComponents.click()
+  expect((await failedRead).status()).toBe(503)
+  await expect(retryComponents).toBeEnabled()
+  expect(await savedProgress()).toEqual(progress)
+  await page.unroute(componentRoute)
+  await retryComponents.click()
+  await expect(page.getByRole('heading', { name: 'Place and verify' })).toBeVisible()
+  expect(await savedProgress()).toEqual(progress)
+  refreshing = false
+  await expect.poll(async () => (await savedProgress()).activeJobId).toBeFalsy()
   await page.context().route('http://127.0.0.1:4310/builder/', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Fixture Builder</title>' }))
   const builderOpened = page.waitForEvent('popup')
   await page.getByRole('button', { name: 'Open Content Builder' }).click()
@@ -234,10 +269,16 @@ test('takes an empty installation through generation, preview, and manual Builde
   await expect(page.getByRole('button', { name: 'Confirm preview' })).toBeDisabled()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
-  await page.route('**/api/v1/workspaces/*/sites/*/components', route => route.fulfill({
-    json: { data: { status: 'missing', components: [], canRebuild: true } },
-  }))
-  await page.reload()
+  for (const status of ['invalid', 'stale', 'missing', 'ready']) {
+    await page.route(componentRoute, route => route.fulfill({
+      json: { data: { status, components: [], canRebuild: true } },
+    }))
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Continue to site' })).toBeVisible()
+    if (status === 'ready') expect((await savedProgress()).componentId).toBeFalsy()
+    else expect((await savedProgress()).componentId).toBe('hero')
+    await page.unroute(componentRoute)
+  }
   await page.getByRole('button', { name: 'Continue to site' }).click()
   await expect(page).toHaveURL(/\/sites\/shop$/)
   expect((await (await page.request.get('/api/v1/onboarding')).json()).data.status).toBe('paused')

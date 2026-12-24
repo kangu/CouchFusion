@@ -40,6 +40,7 @@ const workspaces = ref<WorkspaceSummary[]>([])
 const workspace = ref<WorkspaceDetail>()
 const selectedSite = ref<Site>()
 const registry = ref<ComponentRegistryResponse>({ status: 'missing', components: [], canRebuild: false })
+const registryReadFailed = ref(false)
 const previewHost = ref<ComponentPreviewHost>({ status: 'stopped' })
 const process = ref<ProcessSnapshot>()
 const activeJob = ref<JobSnapshot>()
@@ -248,13 +249,14 @@ async function recoverSelections() {
 async function loadSiteResources() {
   const base = siteBase()
   if (!base) return
+  const component = state.value?.componentId
   const [registryResult, previewResult, processResult] = await Promise.allSettled([
-    api.get<ComponentRegistryResponse>(`${base}/components`),
+    loadRegistry(),
     api.get<ComponentPreviewHost>(`${base}/components/preview-host`),
     api.get<ProcessSnapshot>(`${base}/processes/script%3Adev`),
     agent.open(state.value!.workspaceId!, state.value!.siteId!),
   ])
-  if (registryResult.status === 'fulfilled') registry.value = registryResult.value
+  if (closed || base !== siteBase() || !bootstrap.isLocal.value) return
   if (previewResult.status === 'fulfilled') previewHost.value = previewResult.value
   if (processResult.status === 'fulfilled') {
     process.value = processResult.value
@@ -262,9 +264,16 @@ async function loadSiteResources() {
   } else {
     process.value = undefined
   }
-  if (state.value?.componentId && !registry.value.components.some(item => item.id === state.value?.componentId)) {
-    if (state.value.status !== 'completed') await act('select_site', state.value.siteId!)
-  }
+  // Selecting the site again clears the preview and active job. Only a
+  // fresh, ready registry for this selection can establish removal.
+  if (registryResult.status === 'fulfilled') await reconcileComponent(registryResult.value, component)
+}
+
+async function reconcileComponent(result?: ComponentRegistryResponse, component?: string) {
+  const saved = state.value
+  if (result?.status !== 'ready' || !component || component !== saved?.componentId
+    || !saved.siteId || saved.activeJobId || saved.status === 'completed') return
+  if (!result.components.some(item => item.id === component)) await act('select_site', saved.siteId)
 }
 
 function compatibleSite(site: Site) {
@@ -502,7 +511,30 @@ async function repair(component: string) {
 
 async function loadRegistry() {
   const base = siteBase()
-  if (base) registry.value = await api.get<ComponentRegistryResponse>(`${base}/components`)
+  if (!base) return
+  try {
+    const result = await api.get<ComponentRegistryResponse>(`${base}/components`)
+    if (closed || base !== siteBase() || !bootstrap.isLocal.value) return
+    registry.value = result
+    registryReadFailed.value = false
+    return result
+  } catch (cause) {
+    if (!closed && base === siteBase()) registryReadFailed.value = true
+    throw cause
+  }
+}
+
+async function retryRegistry() {
+  if (busy.value || !bootstrap.isLocal.value) return
+  busy.value = 'registry'
+  const component = state.value?.componentId
+  try {
+    await reconcileComponent(await loadRegistry(), component)
+  } catch {
+    // The failed read or onboarding action already has an inline retry/error.
+  } finally {
+    busy.value = ''
+  }
 }
 
 async function startPreviewHost() {
@@ -728,7 +760,11 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         </section>
 
         <section v-else-if="currentStep === 5" class="runway-section">
-          <form v-if="registry.status === 'ready' && registry.components.length" class="existing-component" @submit.prevent="selectExistingComponent">
+          <div v-if="registryReadFailed" class="notice notice--error" role="alert">
+            <p>Couldn’t load the component list. Your saved progress is unchanged.</p>
+            <button type="button" class="compact-button" :disabled="Boolean(busy)" @click="retryRegistry">Retry component check</button>
+          </div>
+          <form v-else-if="registry.status === 'ready' && registry.components.length" class="existing-component" @submit.prevent="selectExistingComponent">
             <label for="existing-component">Preview an existing component</label>
             <select id="existing-component" v-model="existingComponent">
               <option value="">Choose a component</option>
@@ -740,7 +776,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
             <p class="runway-note">Your site is running. You can continue to the site now and resume setup later. To preview a component here, add one to the site and rebuild its registry.</p>
             <div class="button-row">
               <button class="compact-button compact-button--primary" type="button" :disabled="Boolean(busy)" @click="pauseAndOpen(siteBase())">Continue to site</button>
-              <button class="compact-button" type="button" @click="loadRegistry">Refresh components</button>
+              <button class="compact-button" type="button" :disabled="Boolean(busy)" @click="retryRegistry">Refresh components</button>
             </div>
           </div>
           <ComponentGenerator :readiness="agent.readiness.value || health?.agent!" :conversations="agent.conversations.value as AgentConversation[]" :conversation="agent.conversation.value as AgentConversation | undefined" :busy="agent.busy.value || Boolean(busy)" :error="agent.error.value || ''" @create="generate" @connect-database="agent.connectDatabase" @open="id => agent.open(state!.workspaceId!, state!.siteId!, id)" @follow-up="prompt => generate(prompt, true)" @answer="agent.answer" @approve="agent.approve" @consent="agent.consent" @interrupt="agent.interrupt" />
