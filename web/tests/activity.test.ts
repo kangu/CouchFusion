@@ -9,6 +9,35 @@ import { ref } from 'vue'
 describe('activity surfaces', () => {
   const installed = { id: 'setup1', type: 'dependency.install.couchdb', status: 'succeeded' as const, createdAt: '', events: [] }
 
+  it('removes cancellation and password actions from cached jobs when the local session expires', async () => {
+    const isLocal = ref(true)
+    const jobs = [{ ...installed, id: 'running', status: 'running' }, installed]
+    const get = vi.fn().mockResolvedValue(jobs)
+    const post = vi.fn()
+    const unsubscribe = vi.fn()
+    vi.stubGlobal('useState', () => ref([]))
+    vi.stubGlobal('useApi', () => ({ get, post }))
+    vi.stubGlobal('useWorkspace', () => ({ workspaces: ref([]) }))
+    vi.stubGlobal('useActivity', () => ({ subscribe: () => unsubscribe }))
+    vi.stubGlobal('useActivityStore', useActivityStore)
+    vi.stubGlobal('useBootstrap', () => ({ isLocal, isManaged: ref(false) }))
+    const wrapper = mount(Activity, { global: { components: { JobStatus, LogViewer } } })
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('Cancel job')
+      expect(wrapper.text()).toContain('Show password once')
+      isLocal.value = false
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('Cancel job')
+      expect(wrapper.text()).not.toContain('Show password once')
+      expect(post).not.toHaveBeenCalled()
+      expect(unsubscribe).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('recovers a failed snapshot read even when the stream stays open and quiet', async () => {
     vi.useFakeTimers()
     const get = vi.fn().mockResolvedValueOnce([{ ...installed, status: 'running' }])
@@ -56,7 +85,7 @@ describe('activity surfaces', () => {
   it('retrieves a password only on demand and clears it on dismissal', async () => {
     const post = vi.fn().mockResolvedValue({ secret: 'private-test-value' })
     vi.stubGlobal('useApi', () => ({ post }))
-    const wrapper = mount(JobStatus, { props: { job: installed, allowHandoff: true } })
+    const wrapper = mount(JobStatus, { props: { job: installed, localActions: true } })
     expect(post).not.toHaveBeenCalled()
     const button = wrapper.get('button')
     await Promise.all([button.trigger('click'), button.trigger('click')])
@@ -74,7 +103,7 @@ describe('activity surfaces', () => {
   it('handles an unavailable handoff without showing response details or starting another repair', async () => {
     const post = vi.fn().mockRejectedValue({ code: 'conflict', message: 'private-test-value' })
     vi.stubGlobal('useApi', () => ({ post }))
-    const wrapper = mount(JobStatus, { props: { job: installed, allowHandoff: true } })
+    const wrapper = mount(JobStatus, { props: { job: installed, localActions: true } })
     await wrapper.get('button').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toMatch(/unavailable/i)
@@ -87,14 +116,14 @@ describe('activity surfaces', () => {
   it('never offers a password for managed, failed or unrelated jobs', async () => {
     const wrapper = mount(JobStatus, { props: { job: installed } })
     expect(wrapper.find('button').exists()).toBe(false)
-    await wrapper.setProps({ allowHandoff: true, job: { ...installed, status: 'failed' } })
+    await wrapper.setProps({ localActions: true, job: { ...installed, status: 'failed' } })
     expect(wrapper.find('button').exists()).toBe(false)
     await wrapper.setProps({ job: { ...installed, type: 'dependency.install.git' } })
     expect(wrapper.find('button').exists()).toBe(false)
   })
 
   it.each(['failed', 'cancelled'] as const)('guides recovery of a %s CouchDB install without a reveal', (status) => {
-    const wrapper = mount(JobStatus, { props: { job: { ...installed, status }, allowHandoff: true } })
+    const wrapper = mount(JobStatus, { props: { job: { ...installed, status }, localActions: true } })
     expect(wrapper.text()).toContain('~/.couchfusion/couchdb.env.pending')
     expect(wrapper.find('button').exists()).toBe(false)
   })
@@ -106,7 +135,7 @@ describe('activity surfaces', () => {
   })
 
   it('offers cancellation only while a job is active', async () => {
-    const wrapper = mount(JobStatus, { props: { job: { id: 'j1', type: 'site.create', status: 'running', createdAt: '2026-07-14', events: [] } } })
+    const wrapper = mount(JobStatus, { props: { localActions: true, job: { id: 'j1', type: 'site.create', status: 'running', createdAt: '2026-07-14', events: [] } } })
     await wrapper.get('button').trigger('click')
     expect(wrapper.emitted('cancel')?.[0]).toEqual(['j1'])
     await wrapper.setProps({ job: { id: 'j1', type: 'site.create', status: 'succeeded', createdAt: '2026-07-14', events: [] } })
@@ -146,7 +175,7 @@ describe('activity surfaces', () => {
 
   it('prevents more cancellation requests while offline or stopping', async () => {
     const job = { ...installed, status: 'running' as const }
-    const wrapper = mount(JobStatus, { props: { job, reconnecting: true } })
+    const wrapper = mount(JobStatus, { props: { job, localActions: true, reconnecting: true } })
     expect(wrapper.text()).toMatch(/reconnecting/i)
     expect(wrapper.get('button').attributes('disabled')).toBeDefined()
     await wrapper.setProps({ reconnecting: false, cancelling: true })

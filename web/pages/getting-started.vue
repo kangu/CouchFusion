@@ -673,7 +673,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         <p v-if="activeJob?.status === 'failed' && activeJob.error" ref="jobFailure" class="notice notice--error" role="alert" tabindex="-1">{{ activeJob.error.message }}</p>
         <p v-if="reconnecting && !activeJob" class="notice" role="status">Reconnecting to your job. You don’t need to submit again.</p>
         <JobStatus v-if="activeJob" :job="activeJob" :workspace-name="workspaces.find(item => item.id === activeJob?.workspaceId)?.name"
-          :reconnecting="reconnecting" :cancelling="cancelling" allow-handoff @cancel="cancelJob" />
+          :reconnecting="reconnecting" :cancelling="cancelling" :local-actions="bootstrap.isLocal.value" @cancel="cancelJob" />
 
         <section v-if="currentStep === 1" class="runway-section">
           <div v-if="health" class="health-grid">

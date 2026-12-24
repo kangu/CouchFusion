@@ -146,8 +146,8 @@ async function cancel(id: string) {
     <div v-else-if="hasEntries" class="activity-stack">
       <section v-if="store.jobs.value.length" aria-label="Recent jobs">
         <div v-for="job in store.jobs.value" :key="job.id" class="activity-detail">
-          <JobStatus :job="job" :workspace-name="workspaceName(job.workspaceId)" :actions="bootstrap.isLocal.value"
-            :allow-handoff="bootstrap.isLocal.value" :reconnecting="disconnected.has(job.id)"
+          <JobStatus :job="job" :workspace-name="workspaceName(job.workspaceId)" :show-details="bootstrap.isLocal.value"
+            :local-actions="bootstrap.isLocal.value && !loading" :reconnecting="disconnected.has(job.id)"
             :cancelling="cancelling.has(job.id)" @cancel="cancel" />
           <LogViewer :events="job.events" :connected="!disconnected.has(job.id)" :complete="!runningJob(job)" />
         </div>

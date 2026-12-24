@@ -7,10 +7,10 @@ import JobPassword from './JobPassword.vue'
 const props = defineProps<{
   job: JobSnapshot
   workspaceName?: string | undefined
-  allowHandoff?: boolean
+  localActions?: boolean
   reconnecting?: boolean
   cancelling?: boolean
-  actions?: boolean
+  showDetails?: boolean
 }>()
 const emit = defineEmits<{ cancel: [jobId: string] }>()
 const summary = computed(() => jobSummary(props.job, props.workspaceName))
@@ -26,15 +26,15 @@ const summary = computed(() => jobSummary(props.job, props.workspaceName))
         </span>
       </div>
       <p v-if="summary.target" class="job-target">{{ summary.target }}</p>
-      <p v-if="actions && job.status === 'failed' && job.error" role="alert" class="notice notice--error">{{ job.error.message }}</p>
+      <p v-if="showDetails && job.status === 'failed' && job.error" role="alert" class="notice notice--error">{{ job.error.message }}</p>
       <p>{{ reconnecting ? 'Checking the same job. You don’t need to submit again.' : summary.guidance }}</p>
-      <small v-if="actions">Job {{ job.id }}</small>
+      <small v-if="showDetails">Job {{ job.id }}</small>
     </div>
-    <button v-if="summary.running" class="compact-button compact-button--danger" type="button"
+    <button v-if="localActions && summary.running" class="compact-button compact-button--danger" type="button"
       :disabled="cancelling || reconnecting || job.status === 'stopping'" @click="emit('cancel', job.id)">Cancel job</button>
-    <NuxtLink v-else-if="actions && summary.link" class="compact-button" :to="summary.link.to">{{ summary.link.label }}</NuxtLink>
+    <NuxtLink v-else-if="showDetails && summary.link" class="compact-button" :to="summary.link.to">{{ summary.link.label }}</NuxtLink>
   </article>
-  <JobPassword v-if="allowHandoff && job.type === 'dependency.install.couchdb' && job.status === 'succeeded'"
+  <JobPassword v-if="localActions && job.type === 'dependency.install.couchdb' && job.status === 'succeeded'"
     :key="job.id" :job-id="job.id" />
 </template>
 
