@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiClientError } from '../composables/useApi'
 import JobStatus from '../components/activity/JobStatus.vue'
+import JobPassword from '../components/activity/JobPassword.vue'
 import LogViewer from '../components/activity/LogViewer.vue'
 import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
 import ComponentGenerator from '../components/sites/ComponentGenerator.vue'
@@ -112,7 +113,7 @@ watch(currentStep, async (step, previous) => {
   announcement.value = `Milestone ${step}: ${milestones[step - 1]![0]}`
   inspectedStep.value = step
   await nextTick()
-  stepHeading.value?.focus({ preventScroll: true })
+  stepHeading.value?.focus()
 })
 
 // A history snapshot must not override a manual selection. Only a turn
@@ -443,6 +444,10 @@ async function finishJob(job: JobSnapshot) {
 }
 
 async function refreshInventory(job?: JobSnapshot) {
+  if (job?.type.startsWith('dependency.install.')) {
+    health.value = await api.get<SystemHealth>('/system/health')
+    return
+  }
   workspaces.value = await api.get<WorkspaceSummary[]>('/workspaces')
   selection.syncRegistry(workspaces.value)
   if (!state.value?.workspaceId) return
@@ -456,6 +461,8 @@ async function refreshInventory(job?: JobSnapshot) {
 }
 
 async function repair(component: string) {
+  if (!bootstrap.isLocal.value || busy.value || jobRunning.value) return
+  error.value = ''
   busy.value = component
   try { watchJob(await api.post<JobSnapshot>(`/system/dependencies/${encodeURIComponent(component)}/install`)) }
   catch (cause) { error.value = message(cause, 'Repair failed to start.') }
@@ -627,22 +634,22 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
       <section class="runway-action" aria-labelledby="current-milestone">
         <header><p class="eyebrow">Current milestone · {{ currentStep }}/6</p><h2 id="current-milestone" ref="stepHeading" tabindex="-1">{{ currentMilestone[0] }}</h2><p>{{ currentMilestone[1] }}</p></header>
         <p v-if="activeJob?.status === 'failed' && activeJob.error" ref="jobFailure" class="notice notice--error" role="alert" tabindex="-1">{{ activeJob.error.message }}</p>
+        <JobPassword v-if="activeJob?.type === 'dependency.install.couchdb' && activeJob.status === 'succeeded'"
+          :key="activeJob.id" :job-id="activeJob.id" />
 
         <section v-if="currentStep === 1" class="runway-section">
           <div v-if="health" class="health-grid">
-            <HealthCard name="Git" component="git" :health="health.git" />
-            <HealthCard name="Bun" component="bun" :health="health.bun" repairable :busy="busy === 'bun'" @repair="repair" />
-            <HealthCard name="Node.js" component="node" :health="health.node" />
-            <HealthCard name="CouchDB" component="couchdb" :health="health.couchdb" repairable :busy="busy === 'couchdb'" @repair="repair" />
+            <HealthCard name="Git" component="git" :health="health.git" repairable :busy="Boolean(busy) || jobRunning" @repair="repair" />
+            <HealthCard name="Bun" component="bun" :health="health.bun" repairable :busy="Boolean(busy) || jobRunning" @repair="repair" />
+            <HealthCard name="Node.js" component="node" :health="health.node" repairable />
+            <HealthCard name="CouchDB" component="couchdb" :health="health.couchdb" repairable :busy="Boolean(busy) || jobRunning" @repair="repair" />
+          </div>
+          <button class="compact-button" type="button" :disabled="Boolean(busy) || jobRunning" @click="load">Run checks again</button>
+          <details v-if="health?.agent" class="optional-tool">
+            <summary>Coding tools (optional)</summary>
+            <p class="runway-note">You can preview an existing component without connecting a coding tool.</p>
             <AgentHealthCard :readiness="health.agent" />
-          </div>
-          <div v-if="health && (!health.git.available || !health.node.available)" class="manual-repair">
-            <p class="eyebrow">Manual repair</p>
-            <p v-if="!health.git.available">Git: run <code>xcode-select --install</code> on macOS, or <code>sudo apt-get install git</code> on Debian/Ubuntu.</p>
-            <p v-if="!health.node.available">Node: install the current LTS release from nodejs.org, then verify it with <code>node --version</code>.</p>
-          </div>
-          <p class="runway-note">Coding tools are optional. You can preview a component that is already in your site.</p>
-          <button class="compact-button" type="button" :disabled="busy === 'load'" @click="load">Run checks again</button>
+          </details>
         </section>
 
         <section v-else-if="currentStep === 2" class="runway-section">
@@ -728,3 +735,9 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
     <ComponentPreviewOverlay v-if="previewComponent" :open="true" :component="previewComponent" :preview-host="previewHost" @close="previewComponent = undefined" @restart-host="startPreviewHost" />
   </section>
 </template>
+
+<style scoped>
+.runway-section .health-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.optional-tool summary { padding-block: .6rem; font-weight: 600; cursor: pointer; }
+.optional-tool .runway-note { margin: .5rem 0 1rem; }
+</style>

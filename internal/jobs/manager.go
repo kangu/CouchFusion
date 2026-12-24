@@ -72,6 +72,8 @@ type Reporter interface {
 type Request struct {
 	Type        string
 	WorkspaceID string
+	// System jobs may need an exclusive resource without a workspace.
+	SystemScope string
 	SiteID      string
 	SessionID   string
 	Run         func(context.Context, Reporter) error
@@ -190,7 +192,11 @@ func (m *Manager) Start(request Request) (Snapshot, error) {
 		m.mu.Unlock()
 		return Snapshot{}, fmt.Errorf("create job id: duplicate id %q", id)
 	}
-	releaseLease, err := m.leases.Acquire(request.WorkspaceID, id, "job")
+	scope := request.WorkspaceID
+	if scope == "" && request.SystemScope != "" {
+		scope = "system:" + request.SystemScope
+	}
+	releaseLease, err := m.leases.Acquire(scope, id, "job")
 	if err != nil {
 		m.mu.Unlock()
 		var conflict mutationlease.ConflictError

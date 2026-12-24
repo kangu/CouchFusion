@@ -27,10 +27,18 @@ test('takes an empty installation through generation, preview, and manual Builde
   await page.getByRole('button', { name: 'Review changes' }).click()
   let releaseChecks!: () => void
   const checksReady = new Promise<void>((resolve) => { releaseChecks = resolve })
+  const installs: string[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('/install')) installs.push(new URL(request.url()).pathname)
+  })
   await page.route('**/api/v1/system/health', async route => {
     await checksReady
-    await route.continue()
-  }, { times: 1 })
+    const response = await route.fetch()
+    const { data } = await response.json()
+    if (!installs.length) data.git = { available: false, installMethod: 'apt' }
+    if (installs.length < 2) data.couchdb = { available: false, installMethod: 'apt' }
+    await route.fulfill({ response, json: { data } })
+  }, { times: 3 })
   const checking = page.waitForRequest('**/api/v1/system/health')
   const global = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/api/v1/config'))
   await page.getByRole('button', { name: 'Save and continue' }).click()
@@ -45,7 +53,38 @@ test('takes an empty installation through generation, preview, and manual Builde
   } finally {
     releaseChecks()
   }
+  const git = page.getByRole('button', { name: 'Set up Git' })
+  await git.press('Enter')
+  expect(await page.locator('.repair-confirm').evaluate(node => node.clientWidth)).toBeGreaterThan(240)
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(git).toBeFocused()
+  expect(installs).toHaveLength(0)
+  await git.click()
+  await page.getByRole('button', { name: 'Install Git' }).click()
+  await expect(git).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Set up CouchDB' }).click()
+  let reveals = 0
+  const fixture = 'fixture-only-'.repeat(4)
+  await page.route('**/api/v1/jobs/*/secret/consume', async route => {
+    reveals++
+    await route.fulfill({ json: { data: { secret: fixture } } })
+  })
+  await page.getByRole('button', { name: 'Install CouchDB' }).click()
   await expect(page.getByRole('heading', { name: 'Connect workspace' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Connect workspace' })).toBeInViewport()
+  expect(installs).toEqual(['/api/v1/system/dependencies/git/install', '/api/v1/system/dependencies/couchdb/install'])
+  expect(reveals).toBe(0)
+  await page.getByRole('button', { name: 'Show password once' }).click()
+  await expect(page.getByText(fixture)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Dismiss password' })).toBeFocused()
+  expect(await page.evaluate(() => JSON.stringify([sessionStorage, localStorage]))).not.toContain(fixture)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.keyboard.press('Escape')
+  await expect(page.getByText(fixture)).toHaveCount(0)
+  expect(reveals).toBe(1)
+  await page.setViewportSize({ width: 1280, height: 720 })
   await expect(page.getByLabel('Absolute path')).toHaveValue('/tmp/My first site')
   const initialize = page.getByRole('tab', { name: 'Initialize new' })
   const register = page.getByRole('tab', { name: 'Register existing' })

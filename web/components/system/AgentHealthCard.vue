@@ -43,7 +43,7 @@ const controlState = computed(() => props.readiness.problem?.toLowerCase().inclu
     <p class="health-card__state">{{ readiness.problem || (readiness.available ? 'Available for component generation' : readiness.status) }}</p>
     <dl class="review-list">
       <div><dt>{{ tool }} binary</dt><dd>{{ readiness.version || 'Not verified' }}</dd></div>
-      <div><dt>{{ readiness.provider === 'claude' ? 'Local CLI' : 'App server' }}</dt><dd>{{ readiness.available ? 'Ready' : readiness.status.replaceAll('_', ' ') }}</dd></div>
+      <div><dt>{{ readiness.provider === 'claude' ? 'Local CLI' : 'App server' }}</dt><dd>{{ readiness.available ? 'Ready' : readiness.status?.replaceAll('_', ' ') || 'Not checked' }}</dd></div>
       <div><dt>Local account</dt><dd>{{ readiness.accountType || (readiness.status === 'unauthenticated' ? 'Authentication required' : 'Not reported') }}</dd></div>
       <div><dt>couchfusion-control</dt><dd>{{ controlState }}</dd></div>
       <div><dt>Component skill</dt><dd>{{ readiness.available ? 'Registered' : 'Pending agent readiness' }}</dd></div>
@@ -51,3 +51,12 @@ const controlState = computed(() => props.readiness.problem?.toLowerCase().inclu
     <p v-if="guidance" class="notice" :class="{ 'notice--error': readiness.status !== 'restarting' }">{{ guidance }}</p>
   </article>
 </template>
+
+<style scoped>
+.agent-health-card { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
+.agent-health-card h2 { font-size: 1.15rem; text-transform: none; }
+.agent-health-card .health-card__state { min-height: 0; }
+@container (max-width: 23rem) {
+  .agent-health-card .review-list div { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+}
+</style>

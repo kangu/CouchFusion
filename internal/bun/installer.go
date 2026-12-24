@@ -70,10 +70,11 @@ type InstallResult struct {
 }
 
 type SystemInstaller struct {
-	Runner  CommandRunner
-	OS      string
-	HomeDir string
-	Env     []string
+	Runner         CommandRunner
+	NonInteractive bool
+	OS             string
+	HomeDir        string
+	Env            []string
 }
 
 func (i SystemInstaller) Install(ctx context.Context) (InstallResult, error) {
@@ -101,12 +102,18 @@ func (i SystemInstaller) Install(ctx context.Context) (InstallResult, error) {
 	if runner == nil {
 		runner = execRunner{}
 	}
-	if goos == "linux" {
+	install := "curl -fsSL https://bun.com/install | bash"
+	if i.NonInteractive {
+		// Browser repairs require curl and unzip up front. Never escalate
+		// to apt if either goes missing after the health check.
+		refreshed = refreshed.Set("BASH_ENV", "/dev/null").Set("NONINTERACTIVE", "1")
+		install = "set -eo pipefail; command -v unzip >/dev/null; " + install
+	} else if goos == "linux" {
 		if output, err := runner.Output(ctx, refreshed, "bash", "-c", buildLinuxPrereqScript()); err != nil {
 			return InstallResult{}, fmt.Errorf("failed to install Bun prerequisites: %w\n%s", err, strings.TrimSpace(string(output)))
 		}
 	}
-	installOutput, err := runner.Output(ctx, refreshed, "bash", "-c", "curl -fsSL https://bun.com/install | bash")
+	installOutput, err := runner.Output(ctx, refreshed, "bash", "-c", install)
 	if err != nil {
 		return InstallResult{}, fmt.Errorf("failed to install Bun: %w", err)
 	}

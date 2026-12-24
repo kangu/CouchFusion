@@ -1,9 +1,51 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
 import JobStatus from '../components/activity/JobStatus.vue'
 import LogViewer from '../components/activity/LogViewer.vue'
 
 describe('activity surfaces', () => {
+  const installed = { id: 'setup1', type: 'dependency.install.couchdb', status: 'succeeded' as const, createdAt: '', events: [] }
+
+  it('retrieves a password only on demand and clears it on dismissal', async () => {
+    const post = vi.fn().mockResolvedValue({ secret: 'private-test-value' })
+    vi.stubGlobal('useApi', () => ({ post }))
+    const wrapper = mount(JobStatus, { props: { job: installed, allowHandoff: true } })
+    expect(post).not.toHaveBeenCalled()
+    const button = wrapper.get('button')
+    await Promise.all([button.trigger('click'), button.trigger('click')])
+    await flushPromises()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/jobs/setup1/secret/consume')
+    expect(wrapper.text()).toContain('private-test-value')
+    expect(JSON.stringify(installed)).not.toContain('private-test-value')
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.html()).not.toContain('private-test-value')
+    expect(wrapper.find('button').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('handles an unavailable handoff without showing response details or starting another repair', async () => {
+    const post = vi.fn().mockRejectedValue({ code: 'conflict', message: 'private-test-value' })
+    vi.stubGlobal('useApi', () => ({ post }))
+    const wrapper = mount(JobStatus, { props: { job: installed, allowHandoff: true } })
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toMatch(/unavailable/i)
+    expect(wrapper.text()).not.toContain('private-test-value')
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(post).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('never offers a password for managed, failed or unrelated jobs', async () => {
+    const wrapper = mount(JobStatus, { props: { job: installed } })
+    expect(wrapper.find('button').exists()).toBe(false)
+    await wrapper.setProps({ allowHandoff: true, job: { ...installed, status: 'failed' } })
+    expect(wrapper.find('button').exists()).toBe(false)
+    await wrapper.setProps({ job: { ...installed, type: 'dependency.install.git' } })
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
   it('distinguishes a finished job from an interrupted connection', () => {
     const wrapper = mount(LogViewer, { props: { events: [], complete: true, connected: false } })
     expect(wrapper.text()).toContain('Final output')

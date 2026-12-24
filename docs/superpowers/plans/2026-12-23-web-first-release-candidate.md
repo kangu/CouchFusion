@@ -97,6 +97,8 @@ Repeated onboarding without a page reload and delayed the health check to verify
 - [x] Run `go test ./internal/app ./internal/workspace ./internal/gitutil ./internal/jobs`, web tests and onboarding E2E. Exercise a fresh creation with local starters and a test database alongside the existing registration case. Cover failure, retry, pause, reload, restart and cancellation.
 - [ ] Move the disposable VM rehearsal for a real fresh Content + Auth site into repeatable release infrastructure. The checked-in Playwright journey still uses a fixture server.
 
+**Verified 24 December 2026** — Browser repairs check support at display and submission, serialize package changes and never prompt for sudo. Existing CouchDB configuration is preserved. The web install omits the optional Photon download. Passwords are available on request once to the owner. The disposable VM passed 269 web tests, type checking, generation, onboarding and the relevant Go packages. The new [fresh site check](../../../web/e2e/release/fresh-site.mjs) used local Git repositories and a marked CouchDB 3.5.4 instance. It verified a failed login preflight, one-site retry, reload, Content and Auth wiring, private credentials and matching generated metadata. Privileged package installs were simulated.
+
 ### 4. Keep local and managed web behavior separate
 
 - [x] Add Go, legacy version-only, Rust, loading and failed bootstrap fixtures in `web/tests/useBootstrap.test.ts`. Check navigation, direct settings routes, create actions, repair and expired-session guidance.

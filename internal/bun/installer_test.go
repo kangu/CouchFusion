@@ -50,6 +50,15 @@ func TestSystemInstallerRejectsUnsupportedOS(t *testing.T) {
 	}
 }
 
+func TestWebInstallDoesNotElevateToInstallPrerequisites(t *testing.T) {
+	runner := &recordingRunner{}
+	_, err := (SystemInstaller{OS: "linux", Runner: runner, HomeDir: t.TempDir(), NonInteractive: true}).Install(t.Context())
+	commands := strings.Join(runner.commands, "\n")
+	if err != nil || strings.Contains(commands, "sudo") || !strings.Contains(commands, "pipefail") || !strings.Contains(commands, "bun.com/install") {
+		t.Fatalf("unexpected web installer: %q, %v", commands, err)
+	}
+}
+
 func TestSystemInstallerUsesOfficialBunInstaller(t *testing.T) {
 	runner := &recordingRunner{}
 	_, err := (SystemInstaller{OS: "linux", Runner: runner, HomeDir: "/tmp/home"}).Install(context.Background())

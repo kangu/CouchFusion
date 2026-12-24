@@ -401,9 +401,19 @@ func (s *Service) InstallDependency(ctx context.Context, component, sessionID st
 	if component != "git" && component != "bun" && component != "couchdb" {
 		return jobs.Snapshot{}, ValidationError("component", "Component must be git, bun, or couchdb")
 	}
+	// A browser may have been open for hours. Never trust an old health check.
+	health, err := s.dependencies.Health.Check(ctx, "")
+	if err != nil {
+		return jobs.Snapshot{}, MapError(err)
+	}
+	status := map[string]DependencyHealth{"git": health.Git, "bun": health.Bun, "couchdb": health.CouchDB}[component]
+	if status.Available || status.InstallMethod == "" {
+		return jobs.Snapshot{}, &Error{Code: ErrorConflict, Message: "Setup has changed. Run checks again before installing."}
+	}
 	snapshot, err := s.dependencies.Jobs.Start(jobs.Request{
-		Type:      "dependency.install." + component,
-		SessionID: sessionID,
+		Type:        "dependency.install." + component,
+		SystemScope: "dependencies",
+		SessionID:   sessionID,
 		Run: func(jobContext context.Context, reporter jobs.Reporter) error {
 			if err := s.dependencies.Installer.Install(jobContext, component, reporter); err != nil {
 				return &Error{Code: ErrorUnavailable, Message: "Dependency installation failed", cause: err}
@@ -1051,12 +1061,17 @@ func (h systemHealth) Check(ctx context.Context, _ string) (Health, error) {
 		return Health{}, err
 	}
 	nodeStatus := probeCommand(ctx, "node", "--version")
-	return Health{
+	health := Health{
 		Git:     DependencyHealth{Available: gitStatus.Available, Version: gitStatus.Version, Path: gitStatus.Path},
 		Bun:     DependencyHealth{Available: bunStatus.Available, Version: bunStatus.Version, Path: bunStatus.Path},
 		Node:    nodeStatus,
 		CouchDB: DependencyHealth{Available: couchStatus.Running, Version: couchStatus.Version, URL: couchStatus.URL},
-	}, nil
+	}
+	host := inspectRepairHost(ctx)
+	host.describe("git", &health.Git)
+	host.describe("bun", &health.Bun)
+	host.describe("couchdb", &health.CouchDB)
+	return health, nil
 }
 
 func probeCommand(ctx context.Context, name string, args ...string) DependencyHealth {
@@ -1076,19 +1091,19 @@ type systemInstaller struct{}
 func (systemInstaller) Install(ctx context.Context, component string, reporter jobs.Reporter) error {
 	switch component {
 	case "git":
-		result, err := (gitsetup.Manager{AutoApprove: true}).Ensure(ctx)
+		result, err := (gitsetup.Manager{AutoApprove: true, Installer: gitsetup.SystemInstaller{Runner: webInstallRunner{}}}).Ensure(ctx)
 		if err == nil {
 			reporter.Event("success", "git.ready", "Git is ready ("+result.Status.Version+")")
 		}
 		return err
 	case "bun":
-		result, err := (bun.Manager{AutoApprove: true, Shell: os.Getenv("SHELL")}).Ensure(ctx)
+		result, err := (bun.Manager{AutoApprove: true, Shell: os.Getenv("SHELL"), Installer: bun.SystemInstaller{NonInteractive: true}}).Ensure(ctx)
 		if err == nil {
 			reporter.Event("success", "bun.ready", "Bun is ready ("+result.Status.Version+")")
 		}
 		return err
 	case "couchdb":
-		result, err := (couchdb.Manager{AutoApprove: true}).Ensure(ctx)
+		result, err := (couchdb.Manager{AutoApprove: true, Installer: couchdb.SystemInstaller{Runner: webInstallRunner{}, SkipPhoton: true}}).Ensure(ctx)
 		if err == nil {
 			reporter.Event("success", "couchdb.ready", "CouchDB is ready ("+result.Status.Version+")")
 			if result.AdminPassword != "" {

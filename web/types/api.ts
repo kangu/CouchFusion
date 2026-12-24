@@ -154,6 +154,7 @@ export interface WorkspaceConfigEdit {
 
 export interface DependencyHealth {
   available: boolean
+  installMethod?: string
   version?: string
   path?: string
   url?: string

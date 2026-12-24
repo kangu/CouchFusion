@@ -1,0 +1,162 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/nuxt-apps/couchfusion/internal/gitsetup"
+	"github.com/nuxt-apps/couchfusion/internal/jobs"
+)
+
+func TestWebGitInstallationCannotAskForInput(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses Linux shell fixtures")
+	}
+	dir := t.TempDir()
+	t.Setenv("BASH_ENV", filepath.Join(dir, "bad-profile"))
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("RECORD", filepath.Join(dir, "record"))
+	for name, body := range map[string]string{
+		"bad-profile": "exit 11",
+		"sudo": `if read -r line; then exit 12; fi
+test "$1" = -n || exit 13
+echo "$*" >>"$RECORD"`,
+		"git": "echo 'git version fixture'",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := (gitsetup.SystemInstaller{OS: "linux", Runner: webInstallRunner{}}).Install(t.Context())
+	if err != nil || result.Version != "git version fixture" {
+		t.Fatalf("noninteractive install: %+v %v", result, err)
+	}
+	record, err := os.ReadFile(os.Getenv("RECORD"))
+	if err != nil || !strings.Contains(string(record), "DEBIAN_FRONTEND=noninteractive apt install -y git") {
+		t.Fatalf("sudo commands: %q, %v", record, err)
+	}
+}
+
+func TestWebInstallDoesNotExposeScriptsInArgumentsOrErrors(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses Linux procfs")
+	}
+	runner := webInstallRunner{}
+	out, err := runner.Output(t.Context(), "bash", "-lc", `value=private-fixture
+cat /proc/$$/cmdline`)
+	if err != nil || len(out) == 0 || strings.Contains(string(out), "private-fixture") {
+		t.Fatalf("unexpected command line: %q %v", out, err)
+	}
+	err = runner.Run(t.Context(), "bash", "-lc", "echo private-fixture >&2; exit 1")
+	if err == nil || strings.Contains(err.Error(), "private-fixture") {
+		t.Fatalf("unsafe installer error: %v", err)
+	}
+}
+
+func TestRepairOptionsRequireSupportedNoninteractiveHost(t *testing.T) {
+	for _, test := range []struct {
+		name, system, distro, missing, component, method, guidance string
+		elevated, existing, broken                                 bool
+	}{
+		{"Debian Git", "linux", "debian", "", "git", "apt", "", true, false, false},
+		{"Ubuntu CouchDB", "linux", "ubuntu", "", "couchdb", "apt", "", true, false, false},
+		{"no privilege", "linux", "ubuntu", "", "git", "", "sudo", false, false, false},
+		{"no privilege for CouchDB", "linux", "debian", "", "couchdb", "", "sudo", false, false, false},
+		{"no apt", "linux", "ubuntu", "apt", "git", "", "manually", true, false, false},
+		{"other Linux", "linux", "alpine", "", "git", "", "manually", true, false, false},
+		{"no systemd", "linux", "debian", "systemctl", "couchdb", "", "systemd", true, false, false},
+		{"stopped CouchDB", "linux", "debian", "", "couchdb", "", "existing", true, true, false},
+		{"unhealthy Git", "linux", "debian", "", "git", "", "PATH", true, false, true},
+		{"macOS Git", "darwin", "", "", "git", "homebrew", "", false, false, false},
+		{"macOS CouchDB", "darwin", "", "", "couchdb", "homebrew", "", false, false, false},
+		{"no brew", "darwin", "", "brew", "git", "", "Homebrew", false, false, false},
+		{"Windows", "windows", "", "", "bun", "", "manually", false, false, false},
+		{"Bun without curl", "linux", "debian", "curl", "bun", "", "curl", false, false, false},
+		{"Bun without unzip", "linux", "arch", "unzip", "bun", "", "unzip", false, false, false},
+		{"unprivileged Bun", "linux", "arch", "", "bun", "bun", "", false, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			host := repairHost{system: test.system, distro: test.distro, codename: "bookworm",
+				has:            func(command string) bool { return command != test.missing },
+				canElevate:     func() bool { return test.elevated },
+				couchDBPresent: func() bool { return test.existing },
+			}
+			dependency := DependencyHealth{}
+			if test.broken {
+				dependency.Path = "/bin/" + test.component
+			}
+			host.describe(test.component, &dependency)
+			if dependency.InstallMethod != test.method || !strings.Contains(dependency.Problem, test.guidance) {
+				t.Fatalf("got %+v, want method %q and guidance %q", dependency, test.method, test.guidance)
+			}
+		})
+	}
+}
+
+func TestRepairPreservesStoredOrStoppedCouchDB(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.Mkdir(filepath.Join(home, ".couchfusion"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".couchfusion", "couchdb.env"), []byte("prior login"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !existingCouchDB() {
+		t.Fatal("prior configuration must prevent reinstallation")
+	}
+}
+
+func TestRepairRechecksSupportBeforeJobCreation(t *testing.T) {
+	for _, component := range []string{"git", "bun", "couchdb"} {
+		t.Run(component, func(t *testing.T) {
+			health := &healthFake{}
+			installer := &installerFake{}
+			service := newServiceForTest(t, Dependencies{Health: health, Installer: installer})
+			for _, status := range []DependencyHealth{{Problem: "Install manually"}, {Available: true, InstallMethod: "apt"}} {
+				health.result = Health{Git: status, Bun: status, CouchDB: status}
+				job, err := service.InstallDependency(t.Context(), component, "owner")
+				if err == nil || job.ID != "" {
+					t.Fatalf("unexpected install %+v, %v", job, err)
+				}
+			}
+			if health.calls != 2 || installer.calls != 0 {
+				t.Fatalf("%d checks, %d installs", health.calls, installer.calls)
+			}
+		})
+	}
+}
+
+type blockingInstall struct{ release chan struct{} }
+
+func (i blockingInstall) Install(ctx context.Context, component string, reporter jobs.Reporter) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-i.release:
+		return nil
+	}
+}
+
+func TestDependencyRepairsShareALeaseWithoutInventingAWorkspace(t *testing.T) {
+	repair := DependencyHealth{InstallMethod: "apt"}
+	health := &healthFake{result: Health{Git: repair, CouchDB: repair}}
+	release := make(chan struct{})
+	service := newServiceForTest(t, Dependencies{Health: health, Installer: blockingInstall{release}})
+	first, err := service.InstallDependency(t.Context(), "git", "a")
+	if err != nil || first.WorkspaceID != "" {
+		t.Fatalf("first repair: %+v %v", first, err)
+	}
+	_, err = service.InstallDependency(t.Context(), "couchdb", "b")
+	close(release)
+	var failure *Error
+	if !errors.As(err, &failure) || failure.Code != ErrorConflict {
+		t.Fatalf("second repair: %v", err)
+	}
+	waitForJobStatus(t, service, first.ID, jobs.Succeeded)
+}

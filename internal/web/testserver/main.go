@@ -233,8 +233,8 @@ func (f *fixtureApplication) UpdateOnboarding(_ context.Context, action onboardi
 	f.onboarding = next
 	return next, nil
 }
-func (f *fixtureApplication) InstallDependency(context.Context, string, string) (jobs.Snapshot, error) {
-	return f.newJob("dependency.install", ""), nil
+func (f *fixtureApplication) InstallDependency(_ context.Context, component, _ string) (jobs.Snapshot, error) {
+	return f.newJob("dependency.install."+component, ""), nil
 }
 func (f *fixtureApplication) CreateSite(context.Context, string, app.CreateSiteRequest, string) (jobs.Snapshot, error) {
 	return f.newJob("site.create", "catalog"), nil

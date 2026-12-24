@@ -501,19 +501,34 @@ func TestHealthInspectionDoesNotInstallDependencies(t *testing.T) {
 
 func TestExplicitDependencyInstallRunsAsJobAndHandsOffSecret(t *testing.T) {
 	installer := &installerFake{secret: "generated-password"}
-	service := newServiceForTest(t, Dependencies{Installer: installer})
+	health := &healthFake{result: Health{CouchDB: DependencyHealth{InstallMethod: "apt"}}}
+	service := newServiceForTest(t, Dependencies{Installer: installer, Health: health})
 
 	started, err := service.InstallDependency(context.Background(), "couchdb", "browser-a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForJobStatus(t, service, started.ID, jobs.Succeeded)
+	snapshot, err := service.Job(started.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(snapshot)
+	if err != nil || strings.Contains(string(data), installer.secret) {
+		t.Fatal("job history must not contain the generated password")
+	}
+	if _, err := service.ConsumeJobSecret(started.ID, "browser-b"); !errors.Is(err, jobs.ErrSecretForbidden) {
+		t.Fatalf("foreign session: %v", err)
+	}
 	secret, err := service.ConsumeJobSecret(started.ID, "browser-a")
 	if err != nil || secret != "generated-password" {
 		t.Fatalf("secret = %q, error = %v", secret, err)
 	}
 	if installer.component != "couchdb" || installer.calls != 1 {
 		t.Fatalf("installer = %#v", installer)
+	}
+	if _, err := service.ConsumeJobSecret(started.ID, "browser-a"); !errors.Is(err, jobs.ErrSecretUnavailable) {
+		t.Fatalf("second retrieval: %v", err)
 	}
 }
 

@@ -8,6 +8,8 @@ type DependencyHealth struct {
 	Path      string `json:"path,omitempty"`
 	URL       string `json:"url,omitempty"`
 	Problem   string `json:"problem,omitempty"`
+	// Only the local launcher advertises a supported, noninteractive install.
+	InstallMethod string `json:"installMethod,omitempty"`
 }
 
 type Health struct {

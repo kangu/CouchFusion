@@ -63,6 +63,9 @@ func (e commandError) Unwrap() error {
 type SystemInstaller struct {
 	Runner CommandRunner
 	OS     string
+	// Browser setup only requests CouchDB. An optional third-party download
+	// must not strand the generated login after the database has started.
+	SkipPhoton bool
 }
 
 func (i SystemInstaller) Install(ctx context.Context, opts InstallOptions) (InstallResult, error) {
@@ -104,8 +107,10 @@ func (i SystemInstaller) Install(ctx context.Context, opts InstallOptions) (Inst
 	if err := ensureSystemDatabases(ctx, DefaultURL, adminUser, password); err != nil {
 		return InstallResult{}, err
 	}
-	if err := installPhoton(ctx, DefaultURL, adminUser, password); err != nil {
-		return InstallResult{}, err
+	if !i.SkipPhoton {
+		if err := installPhoton(ctx, DefaultURL, adminUser, password); err != nil {
+			return InstallResult{}, err
+		}
 	}
 
 	return InstallResult{
@@ -173,7 +178,8 @@ port = 5984
 [cluster]
 n = 1
 EOF
-chmod 0644 "$CONF_FILE" "$LOCAL_D/10-single-node.ini"
+chmod 0600 "$CONF_FILE"
+chmod 0644 "$LOCAL_D/10-single-node.ini"
 brew services stop couchdb >/dev/null 2>&1 || true
 brew services start couchdb
 `, shellEscape(adminUser), shellEscape(password))
@@ -189,6 +195,7 @@ ensure_homebrew() {
   fi
 
   if ! command -v brew >/dev/null 2>&1; then
+    if [ "${COUCHFUSION_WEB_INSTALL:-}" = 1 ]; then exit 1; fi
     /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
     if [ -x /opt/homebrew/bin/brew ]; then
       eval "$(/opt/homebrew/bin/brew shellenv)"
@@ -199,6 +206,7 @@ ensure_homebrew() {
 }
 
 ensure_homebrew_shellenv_profiles() {
+  if [ "${COUCHFUSION_WEB_INSTALL:-}" = 1 ]; then return 0; fi
   if [ -x /opt/homebrew/bin/brew ]; then
     BREW_SHELLENV='eval "$(/opt/homebrew/bin/brew shellenv)"'
   elif [ -x /usr/local/bin/brew ]; then
