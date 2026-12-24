@@ -1,0 +1,132 @@
+name: Check release candidate
+
+# Manual, pre-tag checks only. The workflow never publishes a release.
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Candidate label (vX.Y.Z-rc.N)
+        required: true
+        type: string
+      layers_repository:
+        description: GitHub repository containing the pinned Content and Database trees (owner/name)
+        required: true
+        type: string
+      layers_ref:
+        description: Layers revision (the fixture also verifies both tree IDs)
+        type: string
+        required: true
+        default: '492a748a7c282e992728f944e7031e4b1d28f9a3'
+
+permissions:
+  contents: read
+
+env:
+  LABEL: ${{ inputs.label }}
+  NUXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.layers_repository }}
+          ref: ${{ inputs.layers_ref }}
+          path: .release-layers
+          persist-credentials: false
+          token: ${{ secrets.LAYERS_READ_TOKEN || github.token }}
+      - name: Prepare the browser and the matching pre-switch workbench
+        run: |
+          bash scripts/release/baseline.sh "$RUNNER_TEMP/previous"
+          cd web
+          bun install --frozen-lockfile
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Start an isolated single-use database
+        run: |
+          set -euo pipefail
+          umask 077
+          openssl rand -hex 32 > "$RUNNER_TEMP/test-login"
+          COUCHDB_PASSWORD="$(cat "$RUNNER_TEMP/test-login")"
+          export COUCHDB_PASSWORD
+          echo "::add-mask::$COUCHDB_PASSWORD"
+          docker run --detach --rm --name cf-test-db --publish 127.0.0.1:5984:5984 \
+            -e COUCHDB_USER=admin -e COUCHDB_PASSWORD \
+            couchdb:3.5.4@sha256:5f8a06dd9abc87a90bebd86aee882d402314d68ebc3149b916f82677d63ade8e
+          curl --retry 20 --retry-delay 1 --retry-all-errors -fsS http://127.0.0.1:5984/_up
+          for db in _users _replicator _global_changes couchfusion_release_fixture; do
+            curl -fsS -X PUT -u "admin:$COUCHDB_PASSWORD" "http://127.0.0.1:5984/$db"
+          done
+      - name: Validate the workbench, managed servers, packaging and rollback
+        run: |
+          export CF_TEST_LAYERS="$GITHUB_WORKSPACE/.release-layers"
+          export CF_TEST_COUCHDB_PASSWORD_FILE="$RUNNER_TEMP/test-login"
+          bash scripts/release/check.sh "$LABEL" "$RUNNER_TEMP/previous"
+      - name: Stop the disposable database
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/test-login"
+          docker rm -f cf-test-db || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rehearsal
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  install:
+    name: Installation and rollback on ${{ matrix.runner }}
+    needs: package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal
+          path: dist
+      - name: Prepare the native pre-switch launcher and browser
+        run: |
+          bash scripts/release/baseline.sh .previous.exe
+          cd web
+          bun install --frozen-lockfile --ignore-scripts
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            ./node_modules/.bin/playwright install --with-deps chromium
+          else
+            ./node_modules/.bin/playwright install chromium
+          fi
+      - name: Exercise the release installer and retained workbench
+        run: node web/e2e/release/install.mjs "$LABEL" .previous.exe

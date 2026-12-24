@@ -2,47 +2,38 @@
 set -euo pipefail
 
 if [[ $# -ne 1 ]]; then
-  echo "Usage: $0 vX.Y.Z"
+  echo "Usage: $0 vX.Y.Z[-rc.N]" >&2
   exit 1
 fi
 
-VERSION="$1"
+cd "$(dirname "${BASH_SOURCE[0]}")"
+source scripts/release/stage.sh
+label=$("$stage/check" label "$1")
+mkdir "$stage/dist"
 
-if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "Version must use vX.Y.Z format."
-  exit 1
-fi
+package_target() {
+  local system=$1 arch=$2 dir="build/$3" name=$4 archive
+  archive="$stage/dist/couchfusion_${system}_${arch}"
+  "$stage/check" verify "$label" "$system" "$arch" "$dir/$name"
+  if [[ $system == windows ]]; then
+    (cd "$dir" && zip -q "$archive.zip" "$name")
+    unzip -p "$archive.zip" "$name" | cmp - "$dir/$name"
+  else
+    COPYFILE_DISABLE=1 tar -czf "$archive.tar.gz" -C "$dir" "$name"
+    tar -xOzf "$archive.tar.gz" "$name" | cmp - "$dir/$name"
+  fi
+}
 
-BINARIES=(
-  build/linux-x86/couchfusion
-  build/linux-arm/couchfusion
-  build/darwin-amd64/couchfusion
-  build/darwin-arm64/couchfusion
-  build/windows/couchfusion.exe
+targets package_target
+(
+  cd "$stage/dist"
+  if command -v sha256sum >/dev/null; then
+    sha256sum couchfusion_*.tar.gz couchfusion_*.zip > SHA256SUMS
+    sha256sum -c SHA256SUMS
+  else
+    shasum -a 256 couchfusion_*.tar.gz couchfusion_*.zip > SHA256SUMS
+    shasum -a 256 -c SHA256SUMS
+  fi
 )
-for binary in "${BINARIES[@]}"; do
-  [[ -f "$binary" ]] || { echo "Missing $binary. Run ./build.sh first."; exit 1; }
-  grep -aFq "CouchFusion Workbench" "$binary" || { echo "$binary does not contain the embedded UI."; exit 1; }
-done
-
-rm -rf dist
-mkdir -p dist
-
-tar -czf "dist/couchfusion_linux_amd64.tar.gz" -C build/linux-x86 couchfusion
-tar -czf "dist/couchfusion_linux_arm64.tar.gz" -C build/linux-arm couchfusion
-tar -czf "dist/couchfusion_darwin_amd64.tar.gz" -C build/darwin-amd64 couchfusion
-tar -czf "dist/couchfusion_darwin_arm64.tar.gz" -C build/darwin-arm64 couchfusion
-(cd build/windows && zip -q ../../dist/couchfusion_windows_amd64.zip couchfusion.exe)
-
-ARCHIVES=(
-  dist/couchfusion_linux_amd64.tar.gz
-  dist/couchfusion_linux_arm64.tar.gz
-  dist/couchfusion_darwin_amd64.tar.gz
-  dist/couchfusion_darwin_arm64.tar.gz
-  dist/couchfusion_windows_amd64.zip
-)
-for archive in "${ARCHIVES[@]}"; do
-  [[ -s "$archive" ]] || { echo "Release archive is missing or empty: $archive"; exit 1; }
-done
-
-echo "Release artifacts staged in dist/ for ${VERSION}"
+replace_output "$stage/dist" dist
+echo "Release artifacts staged in dist/ for $label"

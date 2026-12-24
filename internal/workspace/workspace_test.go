@@ -13,6 +13,15 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/gitutil"
 )
 
+func TestSiteMetadataUsesTheActiveProductVersion(t *testing.T) {
+	for _, current := range []string{"0.6.0", "0.6.0-rc.1"} {
+		t.Setenv("COUCHFUSION_VERSION", current)
+		if got := version(); got != current {
+			t.Fatalf("site metadata version = %q, want %q", got, current)
+		}
+	}
+}
+
 func TestCreateSiteUsesExplicitRoot(t *testing.T) {
 	root := newWorkspaceFixture(t)
 	other := t.TempDir()

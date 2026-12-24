@@ -42,7 +42,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/workspace"
 )
 
-const version = cli.Version
+var version = cli.Version
 
 func main() {
 	os.Exit(runMain())

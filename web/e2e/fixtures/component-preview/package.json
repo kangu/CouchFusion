@@ -3,6 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "PORT=4999 ../../../node_modules/.bin/nuxt dev --host"
+    "dev": "../../../node_modules/.bin/nuxt dev --host 127.0.0.1 --port 4311"
+  },
+  "devDependencies": {
+    "@noble/hashes": "1.4.0",
+    "dompurify": "3.3.1",
+    "minimark": "0.2.0"
   }
 }

@@ -11,12 +11,13 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:4178',
     browserName: 'chromium',
+    launchOptions: process.env.CF_TEST_CHROMIUM ? { executablePath: process.env.CF_TEST_CHROMIUM } : {},
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   webServer: [
     {
-      command: 'rm -rf output/hmr-fixture && cp -R ../internal/web/testdata/hmr output/hmr-fixture && bunx vite output/hmr-fixture --host 127.0.0.1 --port 4179 --strictPort',
+      command: 'mkdir -p output && rm -rf output/hmr-fixture && cp -R ../internal/web/testdata/hmr output/hmr-fixture && ./node_modules/.bin/vite output/hmr-fixture --host 127.0.0.1 --port 4179 --strictPort',
       url: 'http://127.0.0.1:4179',
       reuseExistingServer: false,
       timeout: 30_000,

@@ -31,12 +31,11 @@ detect_arch() {
 
 fetch_latest_version() {
   curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
-    | grep -m1 '"tag_name":' \
-    | cut -d '"' -f4
+    | awk -F '"' '$2 == "tag_name" && !found { print $4; found = 1 }'
 }
 
 main() {
-  local version os arch tmp archive_url archive_path extracted binary_path shell_rc
+  local version os arch asset base archive_path binary_path shell_rc number stable rc expected actual
 
   os="$(detect_os)"
   arch="$(detect_arch)"
@@ -52,19 +51,42 @@ main() {
     exit 1
   fi
 
-  archive_url="https://github.com/${REPO}/releases/download/${version}/${BINARY_NAME}_${os}_${arch}.tar.gz"
+  # Older stable tags lack both a v prefix and a checksum manifest.
+  number='(0|[1-9][0-9]*)'
+  stable="^v?${number}[.]${number}[.]${number}$"
+  rc="^v${number}[.]${number}[.]${number}-rc[.]${number}$"
+  if [[ ! $version =~ $stable && ( -z ${COUCHFUSION_VERSION:-} || ! $version =~ $rc ) ]]; then
+    log "Use a stable release or pin vX.Y.Z-rc.N explicitly."
+    exit 1
+  fi
+  asset="${BINARY_NAME}_${os}_${arch}.tar.gz"
+  base="https://github.com/${REPO}/releases/download/${version}"
   log "Installing ${BINARY_NAME} ${version} for ${os}/${arch}"
 
-  tmp="$(mktemp -d)"
-  archive_path="${tmp}/${BINARY_NAME}.tar.gz"
-
-  curl -fsSL "${archive_url}" -o "${archive_path}"
-
   mkdir -p "${INSTALL_DIR}"
-  tar -xzf "${archive_path}" -C "${tmp}"
+  tmp="$(mktemp -d "$INSTALL_DIR/.install.XXXXXXXX")"
+  trap 'rm -rf "$tmp"' EXIT
+  archive_path="$tmp/$asset"
+  curl -fsSL "$base/$asset" -o "$archive_path"
+  if [[ $version =~ $rc ]]; then
+    curl -fsSL "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
+    expected=$(awk -v asset="$asset" '$2 == asset { print $1 }' "$tmp/SHA256SUMS")
+    if command -v sha256sum >/dev/null; then
+      actual=$(sha256sum < "$archive_path")
+    else
+      actual=$(shasum -a 256 < "$archive_path")
+    fi
+    [[ $expected =~ ^[0-9a-f]{64}$ && $expected == "${actual%% *}" ]] || { log "Checksum mismatch for $asset."; exit 1; }
+  fi
 
-  mv -f "${tmp}/${BINARY_NAME}" "${INSTALL_DIR}/${BINARY_NAME}"
-  chmod +x "${INSTALL_DIR}/${BINARY_NAME}"
+  tar -xOzf "$archive_path" "$BINARY_NAME" > "$tmp/$BINARY_NAME"
+  [[ -s "$tmp/$BINARY_NAME" ]] || { log "Missing $BINARY_NAME."; exit 1; }
+  if [[ $version =~ $rc ]] && ! LC_ALL=C grep -aFq "CouchFusion[$version]" "$tmp/$BINARY_NAME"; then
+    log "The downloaded launcher does not match $version."
+    exit 1
+  fi
+  chmod 755 "$tmp/$BINARY_NAME"
+  mv -f "$tmp/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME"
 
   binary_path="${INSTALL_DIR}/${BINARY_NAME}"
   log "Binary installed to ${binary_path}"
@@ -74,16 +96,14 @@ main() {
 
     mkdir -p "$(dirname "${shell_rc}")"
 
-    if [[ "${shell_rc}" == *"config.fish" ]]; then
-      if ! grep -Fq "${INSTALL_DIR}" "${shell_rc}" 2>/dev/null; then
-        echo "set -gx PATH ${INSTALL_DIR} \$PATH" >> "${shell_rc}"
-        log "Added ${INSTALL_DIR} to PATH in ${shell_rc}"
+    # Keep HOME and PATH literal until the user's next shell reads the profile.
+    if ! grep -Fq -e "$INSTALL_DIR" -e "\$HOME/.couchfusion/bin" "$shell_rc" 2>/dev/null; then
+      if [[ "${shell_rc}" == *"config.fish" ]]; then
+        echo "set -gx PATH \"\$HOME/.couchfusion/bin\" \$PATH" >> "${shell_rc}"
+      else
+        echo "export PATH=\"\$HOME/.couchfusion/bin:\$PATH\"" >> "${shell_rc}"
       fi
-    else
-      if ! grep -Fq "${INSTALL_DIR}" "${shell_rc}" 2>/dev/null; then
-        echo "export PATH=\"${INSTALL_DIR}:\$PATH\"" >> "${shell_rc}"
-        log "Added ${INSTALL_DIR} to PATH in ${shell_rc}"
-      fi
+      log "Added ${INSTALL_DIR} to PATH in ${shell_rc}"
     fi
   fi
 

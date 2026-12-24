@@ -8,6 +8,7 @@
 # Exclude built binary
 /build/
 /dist/
+/.release.*/
 
 # Go
 *.exe

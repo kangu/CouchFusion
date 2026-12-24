@@ -86,7 +86,7 @@ Windows (PowerShell):
 powershell -ExecutionPolicy Bypass -NoLogo -Command "iwr https://raw.githubusercontent.com/kangu/CouchFusion/main/scripts/install.ps1 -UseBasicParsing | iex"
 ```
 
-> Tip: set `COUCHFUSION_VERSION=v0.1.0` (or similar) before running the installer to pin a specific release; otherwise the scripts install the latest GitHub release.
+> With no version set, the installer selects the latest stable release. Candidates require an explicit `COUCHFUSION_VERSION` of the form `vX.Y.Z-rc.N` and a matching `SHA256SUMS` file. Only use a tag that has actually been published.
 
 The installers place the binary in `~/.couchfusion/bin` (or `%USERPROFILE%\.couchfusion\bin`) and add that directory to your shell PATH if needed.
 
@@ -351,7 +351,7 @@ When using HTTPS repositories with `authPrompt: true`, the CLI prompts for usern
 
 ## Development Notes
 - `go build ./...` validates the code compiles; add unit tests under `internal/...` as the project evolves.
-- Set `COUCHFUSION_VERSION` environment variable to override the embedded version string during development builds.
+- `go build .` uses the embedded development version and the checked-in workbench. `./build.sh vX.Y.Z-rc.N` regenerates the UI and stamps the product version into all five launchers. `COUCHFUSION_VERSION` selects a download for the installers.
 - The CLI currently mutates cloned app files during `new`: `package.json`, `.env` for selected layer parameters, `nuxt.config.ts`, `couchfusion.json`, and `docs/module_setup.json`.
 - Managed Git setup lives under `internal/gitsetup`; tests use injected probes/installers and do not invoke live system package managers. It runs before clone or reinitialize operations.
 - Managed Bun setup lives under `internal/bun`; tests use injected probes/installers and do not invoke the live Bun installer. It refreshes current-process env, updates login and interactive shell profiles, creates a same-session PATH shim when possible, and creates a CouchFusion bin shim when possible.
@@ -362,44 +362,18 @@ For questions or enhancements, update the couchfusion PRD in `cli-init/docs/spec
 
 ---
 
-## Release Guide
+## Release guide
 
-Follow these steps to cut and publish a new GitHub release (`kangu/CouchFusion`):
+Run the [pre-tag rehearsal](./docs/release-candidate.md) against the exact revision to be released. It covers the shared workbench, all three server modes, CLI compatibility, a disposable database, installer checks and a tested rollback. The manual workflow has no publishing step.
 
-1. **Prep the version**
-   - Update the `version` constant in `cli-init/main.go`.
-   - Regenerate docs or changelog entries as needed.
-   - Commit your changes with a message noting the new version.
+For local packaging, pass the same label to both commands. The following example is a rehearsal label.
 
-2. **Tag the release**
-   ```bash
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
-   ```
+```bash
+./build.sh v0.6.0-rc.1
+./release.sh v0.6.0-rc.1
+```
 
-3. **Build binaries**
-   - Run `./build.sh` to compile couchfusion for Linux (amd64/arm64), macOS, and Windows.
-   - After each build, package the binary with the naming convention expected by the installers:
-     ```bash
-     tar -czf couchfusion_linux_amd64.tar.gz -C build/linux-x86 couchfusion
-     tar -czf couchfusion_linux_arm64.tar.gz -C build/linux-arm couchfusion
-     tar -czf couchfusion_darwin_amd64.tar.gz -C build/darwin-amd64 couchfusion
-     tar -czf couchfusion_darwin_arm64.tar.gz -C build/darwin-arm64 couchfusion
-     zip couchfusion_windows_amd64.zip build/windows/couchfusion.exe
-     ```
-
-4. **Publish on GitHub**
-   - Create a new release for the tag.
-   - Upload the packaged archives listed above.
-   - Paste release notes / highlights; include installer commands for convenience.
-
-5. **Verify installers**
-   - Run the macOS/Linux one-liner and confirm `couchfusion --version` matches the release.
-   - Run the PowerShell installer (or test via GitHub Actions/VM) to ensure Windows installs cleanly.
-
-6. **Communicate**
-   - Announce the release via your team channel.
-   - Update any dependent documentation or references if paths or features changed.
+The build refreshes `internal/web/dist`. The packager checks the product version, target and embedded files, then writes five archives and `SHA256SUMS` to `dist/`. Stable labels use `vX.Y.Z`. Hold tagging and publication until every required platform passes.
 
 ## 🔗 Related Repositories
 

@@ -1,5 +1,7 @@
 .nuxt/
 .output/
+/dist
+/e2e/fixtures/component-preview/.layers*/
 node_modules/
 output/
 playwright-report/

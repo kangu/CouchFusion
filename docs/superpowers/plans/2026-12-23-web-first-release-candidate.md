@@ -4,7 +4,7 @@
 
 **Goal** — Make the browser the normal place to set up and configure CouchFusion. Keep existing installations and scripts working while terminal provisioning is phased out.
 
-**Architecture** — Keep the local Go server and embedded Nuxt workbench. Both Go interfaces already use `internal/app` and `internal/workspace`. Retire terminal input and presentation separately from those services. The same frontend also serves a Rust VPS backend with a fixed workspace and a different set of operations.
+**Architecture** — Keep the local Go server and embedded Nuxt workbench. Both Go interfaces already use `internal/app` and `internal/workspace`. Retire terminal input and presentation separately from those services. The same frontend serves the managed Rust server and the opt-in managed Go server. Deployment mode and capabilities determine which operations are available.
 
 **Tech stack** — Go 1.24+, Bun, Nuxt 4, Vue, Vitest, Playwright, Rust 1.90+.
 
@@ -12,9 +12,9 @@
 
 ## Release decision
 
-**Hold RC1.** First protect existing data, close the gaps in local setup, then change the default launch. Ship the old commands as a compatibility path through at least one stable release. Removing commands can break unattended use even when every interactive task works in the browser.
+**Hold publication pending native verification.** The local candidate opens the workbench on interactive launch and keeps scripts working. Use the [pre-tag rehearsal](../../release-candidate.md) on every supported target before selecting a release number. Keep the old commands through at least one stable compatibility release. Confirm external automation has migrated before removal.
 
-| Current entry | Proposed RC behavior | Retirement condition |
+| Current entry | Candidate behavior | Retirement condition |
 |---|---|---|
 | Bare `couchfusion` | Open the workbench on interactive launch. Preserve exit 2 with usage for unattended no-argument calls. | Keep an explicit launcher for headless use. |
 | `ui`, `--no-open`, `--port`, `--config`, `--dev`, version aliases | Preserve existing invocations, output and exit behavior. | Keep as launch and diagnostic options. |
@@ -115,7 +115,7 @@ Repeated onboarding without a page reload and delayed the health check to verify
 - [x] Verify a returning user can register a workspace and manage existing sites without completing the sample website journey or signing into Codex. Keep pause, resume and explicit Builder confirmation. Commit the tested usability changes before changing launch behavior.
 - [x] Integrate the selected Studio sidebar and activity chart. Keep workspace selection in sync with completed navigations, show real running state and expose the existing actions only where supported. Verify long lists, mobile dismissal, keyboard shortcuts, hidden-tab polling and managed workspaces.
 
-**Verified 24 December 2026** — The local session can read its bounded job history through `GET /api/v1/jobs`. The API returns no credentials or session identifiers. Activity and Getting Started identify targets, partial work and next steps, recover after dropped reads and prevent duplicate submissions. Verified 33 Go packages, 276 frontend tests, type checking, generation, both browser journeys and the real fresh-site rehearsal in isolation.
+**Verified 24 December 2026** — The local session can read its bounded job history through `GET /api/v1/jobs`. The API returns no credentials or session identifiers. Activity and Getting Started identify targets, partial work and next steps, recover after dropped reads and prevent duplicate submissions. The follow-up interruption tests also cover a quiet event stream after a failed read and an unavailable health check after a successful install. Both cases recover without another submission. The 277 frontend tests, type checking, generation and both browser journeys passed.
 
 ### 5. Switch the default while preserving automation
 
@@ -128,11 +128,13 @@ Repeated onboarding without a page reload and delayed the health check to verify
 
 ### 6. Rehearse the candidate and rollback
 
-- [ ] In `build.sh`, `release.sh` and `internal/cli/run.go`, accept stable and `vX.Y.Z-rc.N` labels, reject malformed or mismatched builds and verify the embedded product version. Preserve API version `1`. Keep installer archive names and generate checksums. Remove the tracked machine-specific `web/dist` symlink and ignore that generated path. Build from fresh assets in a clean staging directory.
-- [ ] Make `web/e2e/fixtures/component-preview/nuxt.config.ts` and `server/tests/smoke/run-local.sh` reproducible with pinned test fixtures or declared checkout inputs. Run `bun run e2e`, `bun run e2e:onboarding`, `bun run e2e:agent`, `bun run e2e:hmr` and `bun run e2e:preview` sequentially from `web/`, then the Rust smoke script. Require every suite to pass. Run these checks in release CI before tagging.
-- [ ] Exercise `scripts/install.sh` and `scripts/install.ps1` with pinned RC archives in disposable environments. Test Linux and macOS amd64/arm64 and Windows amd64. Verify first launch, upgrade from an existing setup, startup without Codex, process shutdown and a second launch. Keep the candidate opt-in. Leave stable discovery unchanged.
-- [ ] Rehearse rollback using a retained, tested pre-switch binary and its matching UI. Stop the candidate, restore that binary, reopen via `ui` and compare registry, onboarding, YAML, site files and credential availability. Restore private backups only when needed and preserve subsequent user changes. Do not rely on the older `0.4.2` tag for a web fallback.
-- [ ] Hold publication on data loss, silent config drift, exposed secrets, blocked setup, broken scripts or failed checks. Revert the default-launch change independently if startup regresses. Retain the data-protection fixes.
+- [x] In `build.sh`, `release.sh` and `internal/cli/run.go`, accept stable and `vX.Y.Z-rc.N` labels, reject malformed or mismatched builds and verify the embedded product version. Preserve API version `1`. Keep installer archive names and generate checksums. Remove the tracked machine-specific `web/dist` symlink and ignore that generated path. Build from fresh assets in a clean staging directory.
+- [x] Make `web/e2e/fixtures/component-preview/nuxt.config.ts` and `server/tests/smoke/run-local.sh` reproducible with pinned test fixtures or declared checkout inputs. Run `bun run e2e`, `bun run e2e:onboarding`, `bun run e2e:agent`, `bun run e2e:hmr` and `bun run e2e:preview` sequentially from `web/`, then the Rust smoke script. Require every suite to pass. Provide a manual release workflow and a local equivalent.
+- [ ] Run the manual pre-tag workflow on the exact candidate revision. Exercise `scripts/install.sh` and `scripts/install.ps1` with pinned RC archives in disposable environments. Test Linux and macOS amd64/arm64 and Windows amd64. Verify first launch, upgrade from an existing setup, startup without Codex, process shutdown and a second launch. Keep the candidate opt-in. Leave stable discovery unchanged. Native Linux AMD64, both macOS targets and Windows execution still require evidence.
+- [x] Rehearse rollback using a retained, tested pre-switch binary and its matching UI. Stop the candidate, restore that binary, reopen via `ui` and compare registry, onboarding, YAML, site files and credential availability. Restore private backups only when needed and preserve subsequent user changes. Do not rely on the older `0.4.2` tag for a web fallback.
+- [x] Hold publication on data loss, silent config drift, exposed secrets, blocked setup, broken scripts or failed checks. Revert the default-launch change independently if startup regresses. Retain the data-protection fixes.
+
+**Local evidence, 24 December 2026** — The isolated Linux VM built stable `v0.6.0` and rehearsal-only `v0.6.0-rc.1` archives for all five targets. Malformed labels, stale assets, a mismatched target and cross-label packaging were rejected. Both managed implementations passed 92 smoke checks each and the shared workbench and interoperability tests. Installer rejection, startup without a coding tool, upgrade, restart and rollback passed on native ARM64 and emulated AMD64 Linux. The restored login authenticated against disposable CouchDB. The retained UI and registry, paused onboarding, both YAML scopes, sites and post-upgrade edits survived. An independent reversal of `5c304c1` restored bare exit 2 while explicit `ui` and the data guards still worked. PowerShell on Linux exercised the Windows ZIP and failed upgrades without executing the Windows binary.
 
 ## After the compatibility release
 

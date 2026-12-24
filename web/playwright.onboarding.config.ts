@@ -11,6 +11,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:4178',
     browserName: 'chromium',
+    launchOptions: process.env.CF_TEST_CHROMIUM ? { executablePath: process.env.CF_TEST_CHROMIUM } : {},
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

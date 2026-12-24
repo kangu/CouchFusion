@@ -20,9 +20,9 @@ export function browser() {
   return chromium.launch(executablePath ? { executablePath } : {})
 }
 
-export async function launch(binary, home) {
+export async function launch(binary, home, env = environment(home)) {
   const child = spawn(binary, ['ui', '--no-open'], {
-    cwd: home, env: environment(home), stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'],
   })
   const exited = once(child, 'exit')
   const lines = createInterface({ input: child.stdout })

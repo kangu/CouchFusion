@@ -670,18 +670,12 @@ func updateNuxtExtends(targetDir string, modules []string) error {
 	return nil
 }
 
-var version = func() func() string {
-	var v string
-	return func() string {
-		if v == "" {
-			v = os.Getenv("COUCHFUSION_VERSION")
-			if v == "" {
-				v = "unknown"
-			}
-		}
+func version() string {
+	if v := os.Getenv("COUCHFUSION_VERSION"); v != "" {
 		return v
 	}
-}()
+	return "unknown"
+}
 
 func resolvePath(path string) (string, error) {
 	path = strings.TrimSpace(path)

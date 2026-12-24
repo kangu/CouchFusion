@@ -11,7 +11,18 @@ import (
 	"github.com/mattn/go-isatty"
 )
 
-const Version = "0.6.0"
+// Release builds set this whole, delimited string with -X. The packager reads
+// the same value from foreign executables without having to execute them.
+var versionStamp string
+
+var Version = productVersion()
+
+func productVersion() string {
+	if versionStamp == "" {
+		return "0.6.0"
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(versionStamp, "CouchFusion[v"), "]")
+}
 
 type IO struct {
 	In  io.Reader
