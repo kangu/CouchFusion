@@ -95,6 +95,33 @@ func TestConfigHealthAndProvisioningRoutes(t *testing.T) {
 	}
 }
 
+func TestEditorSetupIsLocalAndNeverReturnsCredentials(t *testing.T) {
+	application := newAPIApplicationStub()
+	server, cookie := newAuthenticatedAPIServer(t, application)
+	const sites = "/api/v1/workspaces/w1/sites"
+	const account = `"editor":{"mode":"create","username":"writer","password":"private-editor-value"}`
+	for _, test := range []struct {
+		path, body string
+		status     int
+	}{
+		{sites, `{"name":"shop","modules":["auth","content"],"dbLoginPrefix":"ac","username":"local","password":"private-db-value",` + account + `}`, http.StatusAccepted},
+		{sites + "/shop/editor", `{` + account + `}`, http.StatusUnprocessableEntity},
+		{sites + "/shop/editor", `{"useSiteLogin":true,` + account + `}`, http.StatusNoContent},
+		{sites, `{"name":"shop","editor":{"roles":["admin"]}}`, http.StatusUnprocessableEntity},
+	} {
+		response := authenticatedAPIRequest(server, cookie, http.MethodPost, test.path, test.body)
+		if response.Code != test.status || strings.Contains(response.Body.String(), "private-") || strings.Contains(response.Body.String(), "writer") {
+			t.Errorf("unexpected or unsafe response from %s (status %d)", test.path, response.Code)
+		}
+	}
+	if application.siteRequest.Username != "local" || application.siteRequest.Password != "private-db-value" ||
+		application.siteRequest.Editor == nil || *application.siteRequest.Editor != application.siteEditor ||
+		application.siteEditor != (app.EditorAccount{Mode: "create", Username: "writer", Password: "private-editor-value"}) ||
+		application.calls["site.create"] != 1 || application.calls["site.editor"] != 1 {
+		t.Fatal("admin login, editor login or consent mixed up")
+	}
+}
+
 func TestWorkspaceConfigRejectsStaleEdits(t *testing.T) {
 	root, state := t.TempDir(), t.TempDir()
 	for _, directory := range []string{"apps", "layers"} {
@@ -640,6 +667,7 @@ type apiApplicationStub struct {
 	workspace         project.Workspace
 	site              project.Site
 	siteRequest       app.CreateSiteRequest
+	siteEditor        app.EditorAccount
 	job               jobs.Snapshot
 	process           processes.Snapshot
 	components        app.ComponentRegistryView
@@ -750,6 +778,14 @@ func (s *apiApplicationStub) CreateSite(_ context.Context, _ string, request app
 	s.calls["site.create"]++
 	s.siteRequest = request
 	return s.job, s.errors["site.create"]
+}
+func (s *apiApplicationStub) SetupSiteEditor(_ context.Context, workspaceID, siteID string, editor app.EditorAccount) error {
+	if workspaceID != "w1" || siteID != "shop" {
+		return fmt.Errorf("wrong site")
+	}
+	s.calls["site.editor"]++
+	s.siteEditor = editor
+	return s.errors["site.editor"]
 }
 func (s *apiApplicationStub) CreateLayer(context.Context, string, app.CreateLayerRequest, string) (jobs.Snapshot, error) {
 	s.calls["layer.create"]++

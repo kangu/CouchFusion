@@ -44,7 +44,9 @@ export function validatedDevURL(process?: ProcessSnapshot) {
 
 export function builderURL(process?: ProcessSnapshot) {
   const origin = validatedDevURL(process)
-  return origin ? new URL('/builder/', origin).toString() : ''
+  // The starter deliberately hides /builder when signed out. /login also
+  // redirects an already authenticated editor to the Builder.
+  return origin ? new URL('/login', origin).toString() : ''
 }
 
 function isLoopbackHost(hostname: string) {

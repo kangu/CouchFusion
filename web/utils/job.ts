@@ -19,6 +19,10 @@ export function workspaceCreated(job: JobSnapshot) {
   return job.type === 'workspace.initialize' && job.events.some(event => event.code === 'workspace.init.completed')
 }
 
+export function editorSetupPending(job: JobSnapshot) {
+  return job.type === 'site.create' && job.status === 'failed' && job.events.some(event => event.code === 'site.editor.incomplete')
+}
+
 export function shouldRefreshComponents(job: JobSnapshot, workspaceId?: string, siteId?: string) {
   if (!workspaceId || !siteId || job.workspaceId !== workspaceId || job.siteId !== siteId) return false
   // The starter's postinstall script builds the registry, including on the first install.
@@ -30,13 +34,14 @@ export function jobSummary(job: JobSnapshot, workspaceName?: string) {
   const running = runningJob(job)
   const success = job.status === 'succeeded'
   const cancelled = job.status === 'cancelled'
+  const editorPending = editorSetupPending(job)
   const partial = !success && !running && (workspaceCreated(job) || job.events.some(event =>
     ['provision.partial', 'site.create.completed', 'layer.create.completed'].includes(event.code)))
   const title = job.type === 'task.run' ? (job.taskId?.replace(/^script:/, '') || 'Site task') : titles[job.type] || job.type
   const context = job.type === 'workspace.initialize' ? job.workspaceId : workspaceName || job.workspaceId
   const target = [context, job.siteId || job.layerId].filter(Boolean).join(' · ')
   const status = running ? (job.status === 'stopping' ? 'Stopping' : job.status === 'queued' ? 'Queued' : 'Running')
-    : success ? 'Completed' : cancelled ? 'Cancelled' : partial ? 'Partially created' : 'Failed'
+    : success ? 'Completed' : cancelled ? 'Cancelled' : editorPending ? 'Editor setup pending' : partial ? 'Partially created' : 'Failed'
   let guidance = ''
   let link: { to: string; label: string } | undefined
   const workspace = job.workspaceId ? `/workspaces/${encodeURIComponent(job.workspaceId)}` : ''
@@ -60,6 +65,9 @@ export function jobSummary(job: JobSnapshot, workspaceName?: string) {
     guidance = success ? 'Check the layer in your workspace.'
       : partial ? 'Inspect the files left in layers before choosing a new name.' : 'Check the layer name and starter branch before trying again.'
     if (workspace) link = { to: workspace + '/layers', label: 'View layers' }
+  } else if (editorPending && job.siteId) {
+    guidance = 'Your site is ready. Choose Set up editor under Operations to verify the account or try again.'
+    if (workspace) link = { to: workspace + '/sites/' + encodeURIComponent(job.siteId), label: 'Open site workbench' }
   } else if (job.siteId) {
     const newSite = job.type === 'site.create'
     if (newSite) {
@@ -74,5 +82,5 @@ export function jobSummary(job: JobSnapshot, workspaceName?: string) {
   } else {
     guidance = success ? 'Review the final output.' : 'Review the output before trying again.'
   }
-  return { title, status, target, guidance, link, running }
+  return { title, status, target, guidance, link, running, editorPending }
 }

@@ -594,6 +594,57 @@ describe('site detail', () => {
 })
 
 describe('local site link', () => {
+  it('offers later editor setup and a credential-free Builder sign-in on a local Content and Auth site', async () => {
+    const get = vi.fn(async (path: string) => {
+      if (path.endsWith('/tasks')) return []
+      if (path.endsWith('/components/preview-host')) return stoppedPreviewHost
+      if (path.endsWith('/components')) return readyRegistry
+      if (path.endsWith('/agent-conversations')) return { conversations: [] }
+      if (path.endsWith('/processes/script%3Adev')) return {
+        id: 'dev', workspaceId: 'w1', siteId: 'shop', taskId: 'script:dev', status: 'running',
+        urls: ['http://127.0.0.1:6018/?secret=never'], events: [],
+      }
+      return { id: 'shop', name: 'Shop', modules: ['auth', 'content'], lockfiles: [], dependencies: {}, devDependencies: {} }
+    })
+    const post = vi.fn().mockRejectedValueOnce(new Error('Account already exists')).mockResolvedValueOnce(undefined)
+    vi.stubGlobal('definePageMeta', vi.fn())
+    vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
+    vi.stubGlobal('useApi', () => ({ get, post }))
+    vi.stubGlobal('useBootstrap', () => localBootstrap)
+    vi.stubGlobal('useActivity', () => ({ subscribe: () => vi.fn() }))
+    vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn(), trackProcess: vi.fn() }))
+    const wrapper = mount(SiteDetailPage)
+    await flushPromises()
+    const link = wrapper.get('a[href="http://127.0.0.1:6018/login"]')
+    expect(link.text()).toContain('Open Content Builder')
+    expect(link.attributes('rel')).toContain('noopener')
+    await wrapper.get('[data-action=setup-editor]').trigger('click')
+    const dialog = wrapper.get('dialog')
+    expect(dialog.find('[value=later]').exists()).toBe(false)
+    await dialog.get('[name=editorUsername]').setValue('writer')
+    await dialog.get('[name=editorPassword]').setValue('test-only-pass')
+    await dialog.get('[name=editorConfirm]').setValue('test-only-pass')
+    await dialog.get('form').trigger('submit')
+    expect(post).not.toHaveBeenCalled()
+    await dialog.get('[name=useSiteLogin]').setValue(true)
+    await dialog.get('form').trigger('submit')
+    await flushPromises()
+    expect(dialog.get<HTMLInputElement>('[name=editorPassword]').element.value).toBe('')
+    expect(dialog.get('[role=alert]').text()).toContain('Account already exists')
+    await dialog.get('[value=existing]').setValue(true)
+    await dialog.get('[name=editorUsername]').setValue('writer')
+    await dialog.get('[name=editorPassword]').setValue('existing-password')
+    await dialog.get('form').trigger('submit')
+    await flushPromises()
+    expect(post).toHaveBeenLastCalledWith('/workspaces/w1/sites/shop/editor', {
+      editor: { mode: 'existing', username: 'writer', password: 'existing-password' }, useSiteLogin: true,
+    })
+    expect(wrapper.find('dialog').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Editor sign-in verified')
+    expect(wrapper.html()).not.toContain('existing-password')
+    wrapper.unmount()
+  })
+
   it('opens the running dev homepage in a separate window and removes the link when it stops', async () => {
     const process = {
       id: 'dev', workspaceId: 'w1', siteId: 'shop', taskId: 'script:dev', status: 'running',
@@ -626,6 +677,8 @@ describe('local site link', () => {
     await update()
     const link = wrapper.get('.running-site a')
     expect(link.attributes('href')).toBe('http://127.0.0.1:6018/')
+    expect(wrapper.text()).not.toContain('Open Content Builder')
+    expect(wrapper.find('[data-action=setup-editor]').exists()).toBe(false)
     expect(open).not.toHaveBeenCalled()
     await link.trigger('click')
     expect(open).toHaveBeenCalledWith('http://127.0.0.1:6018/', '_blank', 'popup,noopener,noreferrer')

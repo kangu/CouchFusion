@@ -455,6 +455,30 @@ func TestSiteAndLayerProvisioningRunAsWorkspaceJobs(t *testing.T) {
 	}
 }
 
+func TestCreateSiteRejectsInvalidEditorBeforeStartingJob(t *testing.T) {
+	provisioner := &provisionerFake{}
+	service := newServiceForTest(t, Dependencies{Provisioner: provisioner})
+	for _, test := range []struct {
+		modules []string
+		editor  EditorAccount
+	}{
+		{[]string{"auth"}, EditorAccount{Mode: "create", Username: "writer", Password: "test-only-password"}},
+		{[]string{"content"}, EditorAccount{Mode: "create", Username: "writer", Password: "test-only-password"}},
+		{[]string{"auth", "content"}, EditorAccount{Mode: "promote", Username: "writer", Password: "test-only-password"}},
+		{[]string{"auth", "content"}, EditorAccount{Mode: "create", Username: "../writer", Password: "test-only-password"}},
+		{[]string{"auth", "content"}, EditorAccount{Mode: "create", Username: "writer", Password: "short"}},
+		{[]string{"auth", "content"}, EditorAccount{Mode: "existing", Username: "writer", Password: ""}},
+	} {
+		_, err := service.CreateSite(t.Context(), "w1", CreateSiteRequest{
+			Name: "test", DBLoginPrefix: "ac", Modules: test.modules, Editor: &test.editor,
+		}, "browser")
+		var validation *Error
+		if !errors.As(err, &validation) || validation.Code != ErrorValidation || validation.Fields["editor"] == "" || provisioner.siteCalls != 0 {
+			t.Fatal("invalid editor request reached provisioning or was not actionable")
+		}
+	}
+}
+
 func TestCreateSiteValidatesDBLoginPrefixBeforeStartingJob(t *testing.T) {
 	for _, prefix := range []string{"", "Aq", "a1", "a", "abc"} {
 		t.Run(prefix, func(t *testing.T) {

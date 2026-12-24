@@ -45,6 +45,7 @@ type Application interface {
 	UpdateOnboarding(context.Context, onboarding.Action) (onboarding.State, error)
 	InstallDependency(context.Context, string, string) (jobs.Snapshot, error)
 	CreateSite(context.Context, string, app.CreateSiteRequest, string) (jobs.Snapshot, error)
+	SetupSiteEditor(context.Context, string, string, app.EditorAccount) error
 	CreateLayer(context.Context, string, app.CreateLayerRequest, string) (jobs.Snapshot, error)
 	Site(context.Context, string, string) (project.Site, error)
 	Tasks(context.Context, string, string) ([]project.Task, error)
@@ -108,6 +109,7 @@ func newAPIHandler(application Application) http.Handler {
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/sites", handler.createSite)
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/layers", handler.createLayer)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/sites/{siteId}", handler.getSite)
+	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/sites/{siteId}/editor", handler.setupSiteEditor)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/sites/{siteId}/tasks", handler.getTasks)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/sites/{siteId}/components", handler.getComponents)
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/sites/{siteId}/components/registry/rebuild", handler.rebuildComponentRegistry)
@@ -409,14 +411,15 @@ func (h apiHandler) createSite(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	var input struct {
-		Name          string   `json:"name"`
-		Runtime       string   `json:"runtime"`
-		Modules       []string `json:"modules"`
-		DBLoginPrefix string   `json:"dbLoginPrefix"`
-		Branch        string   `json:"branch"`
-		Force         bool     `json:"force"`
-		Username      string   `json:"username"`
-		Password      string   `json:"password"`
+		Name          string             `json:"name"`
+		Runtime       string             `json:"runtime"`
+		Modules       []string           `json:"modules"`
+		DBLoginPrefix string             `json:"dbLoginPrefix"`
+		Branch        string             `json:"branch"`
+		Force         bool               `json:"force"`
+		Username      string             `json:"username"`
+		Password      string             `json:"password"`
+		Editor        *app.EditorAccount `json:"editor"`
 	}
 	if !decodeRequest(writer, request, &input) || rejectForcedProvisioning(writer, input.Force) {
 		return
@@ -424,7 +427,7 @@ func (h apiHandler) createSite(writer http.ResponseWriter, request *http.Request
 	sessionID, _ := SessionID(request.Context())
 	job, err := h.application.CreateSite(request.Context(), workspaceID, app.CreateSiteRequest{
 		Name: input.Name, Runtime: input.Runtime, Modules: append([]string{}, input.Modules...),
-		DBLoginPrefix: input.DBLoginPrefix, Branch: input.Branch, Username: input.Username, Password: input.Password,
+		DBLoginPrefix: input.DBLoginPrefix, Branch: input.Branch, Username: input.Username, Password: input.Password, Editor: input.Editor,
 	}, sessionID)
 	if err != nil {
 		writeApplicationError(writer, err)
@@ -466,6 +469,29 @@ func (h apiHandler) getSite(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	writeData(writer, http.StatusOK, site)
+}
+
+func (h apiHandler) setupSiteEditor(writer http.ResponseWriter, request *http.Request) {
+	workspaceID, siteID, ok := workspaceSiteIDs(writer, request)
+	if !ok {
+		return
+	}
+	var input struct {
+		UseSiteLogin bool              `json:"useSiteLogin"`
+		Editor       app.EditorAccount `json:"editor"`
+	}
+	if !decodeRequest(writer, request, &input) {
+		return
+	}
+	if !input.UseSiteLogin {
+		writeApplicationError(writer, app.ValidationError("useSiteLogin", "Confirm the use of this site's local login"))
+		return
+	}
+	if err := h.application.SetupSiteEditor(request.Context(), workspaceID, siteID, input.Editor); err != nil {
+		writeApplicationError(writer, err)
+		return
+	}
+	writer.WriteHeader(http.StatusNoContent)
 }
 
 func (h apiHandler) getTasks(writer http.ResponseWriter, request *http.Request) {

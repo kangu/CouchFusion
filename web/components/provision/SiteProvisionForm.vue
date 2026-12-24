@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { branchError, projectNameError, runtimeLabels } from '../../utils/configuration'
+import { editorChoices, supportsEditor, useEditorAccount, type EditorAccount } from '../../composables/useEditorAccount'
+import EditorAccountFields from './EditorAccountFields.vue'
 import type { SiteRuntime } from '../../types/api'
 
 export interface SiteFormValue {
@@ -11,6 +13,7 @@ export interface SiteFormValue {
   branch: string
   username?: string
   password?: string
+  editor?: EditorAccount
 }
 
 const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: string[]; busy?: boolean; expired?: boolean; defaultModules?: string[]; defaultBranch?: string | undefined; defaultRuntime?: SiteRuntime | undefined }>(), {
@@ -20,6 +23,8 @@ const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: s
 })
 const emit = defineEmits<{ submit: [value: SiteFormValue] }>()
 const step = ref(1)
+const heading = ref<HTMLElement>()
+watch(step, () => heading.value?.focus(), { flush: 'post' })
 const form = reactive<SiteFormValue>({
   name: '', runtime: props.defaultRuntime ?? 'bun', dbLoginPrefix: '', branch: props.defaultBranch || 'main',
   modules: [...new Set([...props.requiredModules, ...props.defaultModules.filter(item => props.modules.includes(item))])],
@@ -27,10 +32,16 @@ const form = reactive<SiteFormValue>({
 const stepOneValid = computed(() => !projectNameError(form.name) && /^[a-z]{2}$/.test(form.dbLoginPrefix) && !branchError(form.branch))
 const optionalModules = computed(() => props.modules.filter(module => !props.requiredModules.includes(module)))
 const auth = computed(() => form.modules.includes('auth'))
+const editorEnabled = computed(() => supportsEditor(form.modules))
+const editor = useEditorAccount()
+const reviewStep = computed(() => editorEnabled.value ? 4 : 3)
+const reviewing = computed(() => step.value === reviewStep.value)
 const siteLogin = ref(false)
 const username = ref('')
 const password = ref('')
 const loginValid = computed(() => !siteLogin.value || (Boolean(username.value.trim()) && !/[:\r\n]/.test(username.value) && Boolean(password.value.trim())))
+const canContinue = computed(() => stepOneValid.value && (step.value < 2 || loginValid.value) &&
+  (step.value < 3 || !editorEnabled.value || editor.valid))
 
 function clearLogin() {
   username.value = ''
@@ -38,10 +49,15 @@ function clearLogin() {
 }
 watch(auth, enabled => { if (!enabled) siteLogin.value = false })
 watch(siteLogin, enabled => { if (!enabled) clearLogin() })
+watch([editorEnabled, () => form.dbLoginPrefix, () => form.name], () => {
+  editor.clear()
+  editor.fields.mode = 'create'
+})
 watch(() => props.expired, expired => {
   if (expired) {
     siteLogin.value = false
     clearLogin()
+    editor.clear()
   }
 })
 
@@ -52,19 +68,17 @@ function toggleModule(module: string) {
 }
 
 function advanceOrSubmit() {
-  if (props.busy || props.expired) return
-  if (step.value === 1) {
-    if (!stepOneValid.value) return
+  if (props.busy || props.expired || !canContinue.value) return
+  if (!reviewing.value) {
     step.value++
     return
   }
-  if (step.value < 3) {
-    if (!loginValid.value) return
-    step.value++
-    return
-  }
-  if (!loginValid.value) return
   const payload = { ...form, modules: [...new Set([...props.requiredModules, ...form.modules])] }
+  const account = editorEnabled.value && editor.take()
+  if (account) {
+    payload.editor = account
+    step.value = 3
+  }
   if (auth.value && siteLogin.value) {
     payload.username = username.value.trim()
     payload.password = password.value
@@ -76,8 +90,8 @@ function advanceOrSubmit() {
 </script>
 
 <template>
-  <p v-if="!expired" class="eyebrow">Site provisioning · {{ step }}/3</p>
-  <h2>{{ expired ? 'Site draft' : step === 3 ? 'Review site' : 'Create a site' }}</h2>
+  <p v-if="!expired" class="eyebrow">Site provisioning · {{ step }}/{{ reviewStep }}</p>
+  <h2 ref="heading" tabindex="-1">{{ expired ? 'Site draft' : reviewing ? 'Review site' : step === 3 ? 'Set up your editor account' : 'Create a site' }}</h2>
   <dl v-if="expired" class="review-list">
     <div><dt>Runtime</dt><dd>{{ runtimeLabels[form.runtime] }}</dd></div>
     <div><dt>Site</dt><dd>{{ form.name }}</dd></div><div><dt>Database prefix</dt><dd>{{ form.dbLoginPrefix }}</dd></div>
@@ -89,7 +103,7 @@ function advanceOrSubmit() {
         :aria-invalid="Boolean(form.name && projectNameError(form.name))" aria-describedby="site-name-error"></label>
       <small v-show="form.name && projectNameError(form.name)" id="site-name-error" class="field-error">{{ projectNameError(form.name) }}</small>
       <label>Database login prefix<input v-model="form.dbLoginPrefix" name="dbLoginPrefix" pattern="[a-z]{2}" minlength="2" maxlength="2" required placeholder="ac" aria-describedby="db-login-prefix-help"></label>
-      <p id="db-login-prefix-help" class="dialog__note">Exactly two lowercase letters. CouchFusion stores this as {{ form.dbLoginPrefix || '••' }}-.</p>
+      <p id="db-login-prefix-help" class="dialog__note">Choose two lowercase letters. Sites with the same prefix share content and accounts on this CouchDB server.</p>
       <label>Site runtime
         <select v-model="form.runtime" name="runtime">
           <option v-for="(label, value) in runtimeLabels" :key="value" :value="value">{{ label }}</option>
@@ -106,7 +120,8 @@ function advanceOrSubmit() {
       </fieldset>
       <fieldset v-if="auth" :disabled="busy" class="site-login">
         <legend>Local CouchDB</legend>
-        <p class="dialog__note">Auth uses the stored admin login by default. CouchFusion saves the login and cookie secret in this site’s private <code>.env</code> file.</p>
+        <p class="dialog__note">The site uses the stored CouchDB admin login to connect to the database. CouchFusion saves it and the cookie secret in the site’s private <code>.env</code> file.</p>
+        <p v-if="editorEnabled" class="dialog__note">You’ll choose a separate Content Builder sign-in next.</p>
         <label class="check-row"><input v-model="siteLogin" data-test="site-login" type="checkbox">Enter credentials for this site</label>
         <template v-if="siteLogin">
           <label>Admin username<input v-model="username" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
@@ -116,19 +131,24 @@ function advanceOrSubmit() {
         </template>
       </fieldset>
     </template>
+    <EditorAccountFields v-else-if="!reviewing" :account="editor" :busy="busy" allow-later />
     <dl v-else class="review-list">
       <div><dt>Runtime</dt><dd>{{ runtimeLabels[form.runtime] }}</dd></div>
       <div><dt>Site</dt><dd>{{ form.name }}</dd></div><div><dt>Database prefix</dt><dd>{{ form.dbLoginPrefix }}-</dd></div><div><dt>Branch</dt><dd>{{ form.branch }}</dd></div><div><dt>Modules</dt><dd>{{ [...new Set([...requiredModules, ...form.modules])].join(', ') || 'None' }}</dd></div>
       <div v-if="auth"><dt>CouchDB</dt><dd>{{ siteLogin ? 'Site login' : 'Stored login' }}</dd></div>
+      <div v-if="editorEnabled"><dt>Editor account</dt><dd>{{ editorChoices[editor.fields.mode] }}</dd></div>
+      <div v-if="editorEnabled && editor.fields.mode !== 'later'"><dt>Sign in as</dt><dd>{{ editor.fields.username.trim() }}</dd></div>
     </dl>
-    <div class="button-row">
-      <button v-if="step > 1" class="action-button" type="button" :disabled="busy" @click="step--">Back</button>
-      <button class="action-button action-button--primary" type="submit" :disabled="busy || (step === 1 ? !stepOneValid : !loginValid)">{{ step === 3 ? 'Create site' : 'Continue' }}</button>
+    <div class="button-row site-actions">
+      <button v-if="step > 1" class="compact-button" type="button" :disabled="busy" @click="step--">Back</button>
+      <button class="compact-button compact-button--primary" type="submit" :disabled="busy || !canContinue">{{ reviewing ? 'Create site' : 'Continue' }}</button>
     </div>
   </form>
 </template>
 
 <style scoped>
 .site-login { min-width: 0; gap: .75rem; }
+.site-actions { justify-content: flex-end; flex-wrap: wrap; }
+.site-actions button { min-width: min(7rem, 100%); }
 .site-login .dialog__note { font: 400 .9rem/1.5 var(--body, sans-serif); letter-spacing: normal; text-transform: none; }
 </style>

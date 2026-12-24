@@ -49,7 +49,8 @@ describe('onboarding milestone derivation', () => {
 describe('safe builder handoff', () => {
   it('accepts only running loopback HTTP origins', () => {
     expect(validatedDevURL(process)).toBe('http://127.0.0.1:3000')
-    expect(builderURL(process)).toBe('http://127.0.0.1:3000/builder/')
+    expect(builderURL(process)).toBe('http://127.0.0.1:3000/login')
+    expect(builderURL({ ...process, urls: ['https://remote.invalid/'] })).toBe('')
     expect(validatedDevURL({ ...process, urls: ['http://[::1]:3010/a?query#test'] })).toBe('http://[::1]:3010')
     expect(validatedDevURL({ ...process, urls: [] })).toBe('')
     expect(validatedDevURL({ ...process, taskId: 'script:preview' })).toBe('')

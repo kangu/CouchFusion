@@ -3,6 +3,7 @@ package workspace
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -34,23 +35,10 @@ func updateDBLoginPrefix(targetDir, prefix string) error {
 		return fmt.Errorf("read Nuxt configuration: %w", err)
 	}
 
-	properties := dbLoginPropertyPattern.FindAllIndex(contents, -1)
-	if len(properties) != 1 {
-		return fmt.Errorf("expected exactly one dbLoginPrefix property in nuxt.config.ts, found %d", len(properties))
+	valueStart, valueEnd, err := dbLoginPrefixRange(contents)
+	if err != nil {
+		return err
 	}
-
-	match := dbLoginStringPattern.FindSubmatchIndex(contents)
-	if match == nil {
-		return errors.New("dbLoginPrefix in nuxt.config.ts must be a quoted string")
-	}
-	valueStart, valueEnd := match[4], match[5]
-	if valueStart < 0 {
-		valueStart, valueEnd = match[8], match[9]
-	}
-	if valueStart < 0 {
-		return errors.New("dbLoginPrefix in nuxt.config.ts must be a quoted string")
-	}
-
 	replacement := prefix + "-"
 	updated := make([]byte, 0, len(contents)-valueEnd+valueStart+len(replacement))
 	updated = append(updated, contents[:valueStart]...)
@@ -65,6 +53,62 @@ func updateDBLoginPrefix(targetDir, prefix string) error {
 		return fmt.Errorf("write Nuxt configuration: %w", err)
 	}
 	return nil
+}
+
+func dbLoginPrefixRange(contents []byte) (int, int, error) {
+	properties := dbLoginPropertyPattern.FindAllIndex(contents, -1)
+	if len(properties) != 1 {
+		return 0, 0, fmt.Errorf("expected exactly one dbLoginPrefix property in nuxt.config.ts, found %d", len(properties))
+	}
+
+	match := dbLoginStringPattern.FindSubmatchIndex(contents)
+	if match == nil {
+		return 0, 0, errors.New("dbLoginPrefix in nuxt.config.ts must be a quoted string")
+	}
+	valueStart, valueEnd := match[4], match[5]
+	if valueStart < 0 {
+		valueStart, valueEnd = match[8], match[9]
+	}
+	if valueStart < 0 {
+		return 0, 0, errors.New("dbLoginPrefix in nuxt.config.ts must be a quoted string")
+	}
+	return valueStart, valueEnd, nil
+}
+
+// Read the generated literal without executing code from the workspace.
+func siteDBLoginPrefix(siteRoot string) (string, error) {
+	root, err := os.OpenRoot(siteRoot)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	const path = "nuxt.config.ts"
+	info, err := root.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+		return "", ErrEditorSite
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	current, err := file.Stat()
+	if err != nil || !os.SameFile(info, current) {
+		return "", ErrEditorSite
+	}
+	contents, err := io.ReadAll(io.LimitReader(file, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	start, end, err := dbLoginPrefixRange(contents)
+	if err != nil {
+		return "", err
+	}
+	value := string(contents[start:end])
+	if len(value) != 3 || value[2] != '-' || ValidateDBLoginPrefix(value[:2]) != nil {
+		return "", ErrEditorSite
+	}
+	return value[:2], nil
 }
 
 func writeFileAtomically(path string, contents []byte, mode os.FileMode) (err error) {

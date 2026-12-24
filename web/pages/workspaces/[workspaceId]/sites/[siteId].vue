@@ -7,7 +7,9 @@ import ComponentRegistryPanel from '../../../../components/sites/ComponentRegist
 import ComponentPreviewOverlay from '../../../../components/sites/ComponentPreviewOverlay.vue'
 import TaskList from '../../../../components/sites/TaskList.vue'
 import RunningSite from '../../../../components/sites/RunningSite.vue'
-import { validatedDevURL } from '../../../../composables/useOnboarding'
+import SiteEditorSetup from '../../../../components/sites/SiteEditorSetup.vue'
+import { builderURL, validatedDevURL } from '../../../../composables/useOnboarding'
+import { supportsEditor } from '../../../../composables/useEditorAccount'
 import ProductionPanel from '../../../../components/prod/ProductionPanel.vue'
 import DevSessionCard from '../../../../components/sites/DevSessionCard.vue'
 import { modelLabel } from '../../../../composables/useLlmRequest'
@@ -406,7 +408,8 @@ function message(cause: unknown, fallback: string) {
         <span class="status-lozenge">{{ site.dependenciesInstalled ? 'Ready' : 'Install required' }}</span>
       </header>
 
-      <RunningSite v-if="!isManaged && bootstrap.isLocal.value && localSiteURL" :origin="localSiteURL" />
+      <RunningSite v-if="!isManaged && bootstrap.isLocal.value && localSiteURL" :origin="localSiteURL"
+        :builder-url="supportsEditor(site.modules) ? builderURL(activeProcess) : ''" />
 
       <div v-if="isManaged" class="site-detail-grid" data-testid="site-managed">
         <aside class="site-detail-rail">
@@ -458,6 +461,7 @@ function message(cause: unknown, fallback: string) {
             <p class="eyebrow">Curated tasks</p>
             <h2>Operations</h2>
             <TaskList :tasks="tasks" :busy-task="busyTask" :active-process="activeProcess" @run="run" @start="start" />
+            <SiteEditorSetup v-if="supportsEditor(site.modules)" :site-path="base" :site-name="site.name" />
           </section>
           <section class="panel fingerprint-panel">
             <p class="eyebrow">Project fingerprint</p>

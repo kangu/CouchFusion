@@ -243,6 +243,9 @@ func (f *fixtureApplication) InstallDependency(_ context.Context, component, _ s
 func (f *fixtureApplication) CreateSite(context.Context, string, app.CreateSiteRequest, string) (jobs.Snapshot, error) {
 	return f.newJob("site.create", "catalog"), nil
 }
+func (f *fixtureApplication) SetupSiteEditor(context.Context, string, string, app.EditorAccount) error {
+	return nil
+}
 func (f *fixtureApplication) CreateLayer(context.Context, string, app.CreateLayerRequest, string) (jobs.Snapshot, error) {
 	return f.newJob("layer.create", ""), nil
 }

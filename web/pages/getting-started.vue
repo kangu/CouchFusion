@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiClientError } from '../composables/useApi'
 import JobStatus from '../components/activity/JobStatus.vue'
-import { shouldRefreshComponents, workspaceCreated } from '../utils/job'
+import { editorSetupPending, shouldRefreshComponents, workspaceCreated } from '../utils/job'
 import { isAbsolutePath, runtimeLabels } from '../utils/configuration'
 import LogViewer from '../components/activity/LogViewer.vue'
 import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
@@ -490,7 +490,7 @@ async function finishJob(job: JobSnapshot) {
   if (finishing.value || closed || !bootstrap.isLocal.value || activeJob.value?.id !== job.id) return
   finishing.value = true
   try {
-    if (job.status === 'succeeded' || workspaceCreated(job)) {
+    if (job.status === 'succeeded' || workspaceCreated(job) || editorSetupPending(job)) {
       try {
         await refreshInventory(job)
       } catch (cause) {
@@ -749,7 +749,8 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
 
       <section class="runway-action" aria-labelledby="current-milestone">
         <header><p class="eyebrow">Current milestone · {{ currentStep }}/6</p><h2 id="current-milestone" ref="stepHeading" tabindex="-1">{{ currentMilestone[0] }}</h2><p>{{ currentMilestone[1] }}</p></header>
-        <RunningSite v-if="devURL" :origin="devURL" />
+        <RunningSite v-if="devURL" :origin="devURL"
+          :builder-url="siteValid && (currentStep !== 6 || state?.status === 'completed') ? handoffURL : ''" />
         <p v-if="activeJob?.status === 'failed' && activeJob.error" ref="jobFailure" class="notice notice--error" role="alert" tabindex="-1">{{ activeJob.error.message }}</p>
         <p v-if="reconnecting && !activeJob" class="notice" role="status">Reconnecting to your job. You don’t need to submit again.</p>
         <JobStatus v-if="activeJob && !setupJobComplete" :job="activeJob" :workspace-name="workspaces.find(item => item.id === activeJob?.workspaceId)?.name"
@@ -861,7 +862,8 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
                 <li>Edit this component or add it if it’s missing.</li>
                 <li>Save the page and check the live preview.</li>
               </ol>
-              <p>Sign in with your configured CouchDB account. CouchFusion never displays or transfers its credentials.</p>
+              <p>Sign in with your editor username and password. If you skipped setup, choose
+                <NuxtLink :to="siteBase()">Set up editor in the site workbench</NuxtLink>.</p>
               <button class="compact-button compact-button--primary" type="button" :disabled="!handoffURL" @click="openBuilder">Open Content Builder ↗</button>
             </div>
             <label class="placement-confirm"><input v-model="placementChecked" type="checkbox"> I saved the homepage and verified it in the live preview.</label><button class="action-button action-button--primary" type="button" :disabled="!placementChecked" @click="confirmPlacement">Complete getting started</button>

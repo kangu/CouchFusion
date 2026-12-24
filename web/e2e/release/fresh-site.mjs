@@ -1,6 +1,7 @@
 // Requires a disposable CouchDB with the marker database and a private
 // password file. No HTTP mocking, shell prompts, provider account or public clone.
 import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -65,13 +66,17 @@ try {
   page.setDefaultTimeout(10_000)
   const button = name => page.getByRole('button', { name, exact: true })
   const heading = name => page.getByRole('heading', { name, exact: true })
-  const secrets = [password, auth]
+  const editorName = 'writer-' + randomBytes(8).toString('hex')
+  const editorPassword = randomBytes(18).toString('base64url')
+  const secrets = [password, auth, editorPassword]
   const clean = value => assert(!secrets.some(secret => value.includes(secret)), 'A private login escaped the site environment')
   let created = 0
   const responses = []
   page.on('response', response => {
     const { pathname } = new URL(response.url())
-    if (pathname.startsWith('/api/v1/')) responses.push(response.text().catch(() => ''))
+    if (pathname.startsWith('/api/v1/') && !response.headers()['content-type']?.includes('text/event-stream')) {
+      responses.push(response.text().catch(() => ''))
+    }
     if (pathname.endsWith('/sites') && response.request().method() === 'POST') created++
   })
   await page.goto(server.url)
@@ -89,13 +94,21 @@ try {
   await expect(page.getByLabel('Starter branch')).toHaveValue(branch)
   await button('Continue').click()
   await button('Continue').click()
+  await page.getByRole('radio', { name: 'Configure later' }).check()
+  await button('Continue').click()
   await button('Create site').click()
   await expect(page.getByRole('alert').filter({ hasText: 'No site was cloned' })).toBeVisible()
   assert(!existsSync(site), 'Failed Auth must leave no site directory')
   await button('Back').click()
+  await button('Back').click()
   await page.getByLabel('Enter credentials for this site').check()
   await page.getByLabel('Admin username').fill('admin')
   await page.getByLabel('Admin password').fill(password)
+  await button('Continue').click()
+  await page.getByRole('radio', { name: 'Create a new editor' }).check()
+  await page.getByLabel('Editor username').fill(editorName)
+  await page.getByLabel('Editor password', { exact: true }).fill(editorPassword)
+  await page.getByLabel('Confirm editor password').fill(editorPassword)
   await button('Continue').click()
   clean(await page.content())
   await button('Create site').click()
@@ -125,16 +138,44 @@ try {
   const dotenv = join(site, '.env')
   assert.equal(statSync(dotenv).mode & 0o077, 0)
   assert(text(dotenv).includes('COUCHDB_ADMIN_AUTH=' + auth))
+  assert(!text(dotenv).includes(editorPassword))
+  const login = await fetch('http://127.0.0.1:5984/_session', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'ac-' + editorName, password: editorPassword }), redirect: 'error',
+  })
+  assert(login.ok, 'The newly created editor cannot sign in')
+  assert.deepEqual((await login.json()).roles, ['editor'])
   const cookie = text(dotenv).match(/^COUCHDB_COOKIE_SECRET=(.+)$/m)
   assert(cookie, 'Missing CouchDB cookie secret')
   secrets.push(cookie[1])
+  const { workspaceId, siteId } = json(join(settings, 'onboarding.json'))
+  await page.goto(new URL(`/workspaces/${workspaceId}/sites/${siteId}`, server.url).href)
+  await button('Set up editor').click()
+  const dialog = page.getByRole('dialog', { name: 'Set up editor' })
+  await expect(dialog).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await expect(button('Create editor')).toBeInViewport({ ratio: 1 })
+  assert.equal(await dialog.evaluate(el => el.scrollHeight - el.clientHeight), 0, 'Editor setup should fit at 1280 × 720')
+  await dialog.getByLabel('Editor username').fill(editorName)
+  await dialog.getByLabel('Editor password', { exact: true }).fill(editorPassword + '-replacement')
+  await dialog.getByLabel('Confirm editor password').fill(editorPassword + '-replacement')
+  await expect(button('Create editor')).toBeDisabled()
+  await dialog.getByRole('checkbox').check()
+  await button('Create editor').click()
+  await expect(dialog.getByRole('alert')).toContainText('username is taken')
+  await expect(dialog.getByLabel('Editor password', { exact: true })).toHaveValue('')
+  await dialog.getByRole('radio', { name: 'Use an existing account' }).check()
+  await dialog.getByLabel('Editor username').fill(editorName)
+  await dialog.getByLabel('Editor password', { exact: true }).fill(editorPassword)
+  await button('Verify account').click()
+  await expect(page.getByText('Editor sign-in verified.', { exact: true })).toBeVisible()
   clean(await page.content())
   assert(!existsSync(join(settings, 'couchdb.env')), 'One-site login leaked into global settings')
   for (const file of ['workspaces.json', 'onboarding.json', 'config.yaml']) clean(text(join(settings, file)))
   clean(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, location.href])))
   clean(server.output())
   for (const result of await Promise.all(responses)) clean(result)
-  console.log('PASS fresh Content + Auth, missing login, explicit retry, reload, generated files, private login, version ' + version)
+  console.log('PASS fresh Content + Auth, editor-only login, duplicate protection, deferred verification, missing admin login, explicit retry, reload, private credentials, version ' + version)
   if (process.argv[3]) checkLegacy({ home, site, baseline: resolve(process.argv[3]), binary, version, auth, clean })
 } finally {
   try {

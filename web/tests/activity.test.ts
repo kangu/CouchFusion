@@ -242,6 +242,17 @@ describe('activity surfaces', () => {
     expect(wrapper.text()).toMatch(/run locally/i)
   })
 
+  it('opens the completed site when only the editor account needs a retry', () => {
+    const job = {
+      ...installed, id: 'editor', type: 'site.create', workspaceId: 'ws', siteId: 'shop', status: 'failed' as const,
+      events: [{ id: 1, code: 'site.editor.incomplete', time: '', text: 'Site created' }],
+    }
+    const wrapper = mount(JobStatus, { props: { job }, global: { stubs: { NuxtLink: true } } })
+    expect(wrapper.text()).toContain('Editor setup pending')
+    expect(wrapper.text()).toContain('Set up editor')
+    expect(wrapper.get('[to]').attributes('to')).toBe('/workspaces/ws/sites/shop')
+  })
+
   it('keeps task, layer and workspace targets readable and distinct', async () => {
     const job = { ...installed, type: 'workspace.initialize', workspaceId: '/projects/Long name', status: 'failed' as const,
       events: [{ id: 1, code: 'workspace.init.completed', time: '', text: 'Created' }] }

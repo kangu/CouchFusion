@@ -26,26 +26,26 @@ var (
 	ErrAuthUnavailable     = errors.New("could not verify local CouchDB access for Auth")
 )
 
-func prepareLayerParameters(ctx context.Context, modules []string, allowPrompts bool) (ApplyLayerParametersFunc, error) {
+func prepareLayerParameters(ctx context.Context, modules []string, allowPrompts bool) (ApplyLayerParametersFunc, AuthCredentials, error) {
 	if !slices.Contains(modules, "auth") {
-		return nil, nil
+		return nil, AuthCredentials{}, nil
 	}
 	login, err := authLogin(ctx, allowPrompts)
 	if err != nil {
-		return nil, err
+		return nil, AuthCredentials{}, err
 	}
 	secret, err := fetchCouchDBCookieSecret(ctx, login.Username, login.Password)
 	if err != nil {
-		return nil, err
+		return nil, AuthCredentials{}, err
 	}
 	// Cookie access alone does not establish access to _users. Finish
 	// both checks before cloning or writing credentials into the site.
 	if err := ensureCouchDBAdminUser(ctx, login.Username, login.Password); err != nil {
-		return nil, ErrAuthUnavailable
+		return nil, AuthCredentials{}, ErrAuthUnavailable
 	}
 	return func(_ context.Context, targetDir string, _ []string) error {
 		return configureAuthLayer(targetDir, login, secret)
-	}, nil
+	}, login, nil
 }
 
 func authLogin(ctx context.Context, allowPrompts bool) (AuthCredentials, error) {

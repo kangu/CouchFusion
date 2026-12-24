@@ -38,6 +38,7 @@ type CreateSiteRequest struct {
 	Branch        string
 	Force         bool
 	Auth          *AuthCredentials
+	Editor        *EditorAccount
 }
 
 type CreateLayerRequest struct {
@@ -166,6 +167,9 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 	if err := validateModules(cfg, request.Modules); err != nil {
 		return err
 	}
+	if err := ValidateEditorAccount(request.Modules, request.Editor); err != nil {
+		return err
+	}
 	targetDir := filepath.Join(root, "apps", name)
 	if err := checkDirectories(ctx, root, filepath.Dir(targetDir), targetDir); err != nil {
 		return err
@@ -177,16 +181,34 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 		ctx = WithAuthCredentials(ctx, request.Auth.Username, request.Auth.Password)
 	}
 	apply := dependencies.ApplyLayerParameters
-	if apply == nil {
+	var pendingEditor *editorSetup
+	if apply == nil || request.Editor != nil {
 		// Check credentials before cloning and reuse that result when writing
 		// the new site. Interactive CLI adapters supply their own callback.
-		apply, err = prepareLayerParameters(ctx, request.Modules, false)
+		prepared, login, err := prepareLayerParameters(ctx, request.Modules, false)
 		if err != nil {
 			return err
 		}
+		if apply == nil {
+			apply = prepared
+		}
+		if request.Editor != nil {
+			dependencies.emit(EventInfo, "site.editor.check", "Checking the site editor account")
+			pendingEditor, err = prepareEditor(ctx, request.DBLoginPrefix, *request.Editor, login)
+			if err != nil {
+				return err
+			}
+			if pendingEditor == nil {
+				dependencies.emit(EventSuccess, "site.editor.verified", "Editor sign-in verified")
+			}
+		}
 	}
 
-	defer dependencies.notePartial(targetDir, &err)
+	defer func() {
+		if !errors.Is(err, ErrEditorIncomplete) {
+			dependencies.notePartial(targetDir, &err)
+		}
+	}()
 	repo := cfg.Repos["new"]
 	branch := repo.Branch
 	if strings.TrimSpace(request.Branch) != "" {
@@ -222,6 +244,14 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 	}
 	if err := writeModuleSetup(targetDir, cfg, request.Modules); err != nil {
 		return err
+	}
+	if pendingEditor != nil {
+		dependencies.emit(EventInfo, "site.editor.create", "Creating the site editor account")
+		if err := pendingEditor.create(ctx); err != nil {
+			dependencies.emit(EventInfo, "site.editor.incomplete", "Site created. Editor setup still needs verification.")
+			return ErrEditorIncomplete
+		}
+		dependencies.emit(EventSuccess, "site.editor.created", "Editor account created and sign-in verified")
 	}
 	dependencies.emit(EventSuccess, "site.create.completed", "Site created")
 	return nil
@@ -334,7 +364,7 @@ func RunNew(ctx context.Context, cfg *config.Config, appName string, modules []s
 	return CreateSite(ctx, cfg, CreateSiteRequest{Root: root, Name: appName, Modules: modules, DBLoginPrefix: dbLoginPrefix, Branch: overrideBranch, Force: force}, Dependencies{
 		Clone: clone,
 		ApplyLayerParameters: func(ctx context.Context, targetDir string, modules []string) error {
-			apply, err := prepareLayerParameters(ctx, modules, true)
+			apply, _, err := prepareLayerParameters(ctx, modules, true)
 			if err != nil || apply == nil {
 				return err
 			}

@@ -92,7 +92,7 @@ After system setup, Getting Started follows six milestones.
 
 1. Choose **Bun** (default) or **Node.js with npm** in **Runtime for new sites**. Confirm Git, your chosen runtime and CouchDB. You can leave component coding off.
 2. Initialize a new workspace or register one exact existing path.
-3. Create or select a site with Content, Auth, `dev`, and `registry:build`. **Site runtime** lets you override the default for a new site. The choice stays with that site in `couchfusion.json`. Onboarding locks Content and Auth on for new sites. Check the CouchDB login under the module choices.
+3. Create or select a site with Content, Auth, `dev`, and `registry:build`. **Site runtime** lets you override the default for a new site. The choice stays with that site in `couchfusion.json`. Onboarding locks Content and Auth on for new sites. Check the CouchDB login under the module choices, then set up an editor or choose **Configure later**.
 4. Choose **Run install** if required. Setup reloads the component list after installation. Choose **Start dev server**. Once it reports a local address, **Open site** opens the public homepage in a separate browser window. The link stays available during preview, in Content Builder setup and on the local site workbench while the server is running.
 5. Generate a new component or select **Preview an existing component** and **Use this component**. If the registry is empty and generation is unavailable, choose **Continue to site** to pause setup. Add a component and rebuild the registry when ready. To finish the preview step, select the component, start the preview host, open the fullscreen preview and confirm it.
 6. Choose **Open Content Builder** and sign in. The current starter creates an editable homepage at `/` in an empty content database. Edit the existing section or add the component if it’s missing. Save, check the live preview and confirm completion.
@@ -101,7 +101,17 @@ Provisioning job state and selections survive browser reloads. Restarting CouchF
 
 If the component list cannot load, use **Retry component check**. A failed read or a stale, missing or invalid registry leaves the saved component, preview confirmation and active job intact. Once a current registry is available, setup checks whether the selected component still exists.
 
-CouchFusion cannot inspect the cross-origin Builder tab. Builder authentication uses the site's configured CouchDB account, and CouchFusion neither exposes those credentials nor marks placement complete automatically.
+### Sign in to Content Builder
+
+When a local site uses both Content and Auth, **Open Content Builder** opens `/login` on the running site. Sign in with your editor account to reach `/builder`. Opening `/builder` directly while signed out shows a 404 by design. CouchFusion cannot inspect the other tab, so you confirm placement yourself.
+
+Choose a unique database prefix for each site on a CouchDB instance. A site with prefix `ab` stores the editor `writer` as `ab-writer`. Sites that share a prefix also share the same account namespace and content database.
+
+- **Create a new editor** asks for a username, password and confirmation. Use at least 12 characters for the password and save it in your password manager. CouchFusion checks for conflicts before cloning, creates the user after writing the site and verifies sign-in. It never replaces an existing password.
+- **Use an existing account** verifies the site's credentials and editing permissions without changing the user or granting roles.
+- **Configure later** skips account setup. In the local site workbench, choose **Operations → Set up editor** and allow CouchFusion to use the site's saved local CouchDB login for this request. You can also use this option to retry if the site was created but account setup failed.
+
+The editor password is sent for setup and verification only. It stays out of project files, job output and workbench settings. The site uses a separate database login for its server. Editors can create, edit and publish pages. Page deletion, history and site-wide settings require an administrator. Existing workspaces need the matching updates to the Auth, Content and Database layers for these permissions to take effect.
 
 ### Configure Auth for a new site
 

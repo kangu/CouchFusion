@@ -20,6 +20,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/processes"
 	"github.com/nuxt-apps/couchfusion/internal/project"
 	"github.com/nuxt-apps/couchfusion/internal/registry"
+	"github.com/nuxt-apps/couchfusion/internal/workspace"
 )
 
 type ErrorCode string
@@ -66,6 +67,16 @@ func MapError(err error) error {
 		return appError
 	}
 	switch {
+	case errors.Is(err, workspace.ErrEditorExists):
+		return &Error{Code: ErrorConflict, Message: "This editor username is taken. Use the existing account or choose a different username.", cause: err}
+	case errors.Is(err, workspace.ErrEditorLogin):
+		return &Error{Code: ErrorValidation, Message: "Could not verify editor access. Check this site’s username, password and editor role.", cause: err}
+	case errors.Is(err, workspace.ErrEditorSite):
+		return &Error{Code: ErrorConfig, Message: "Check the site’s local CouchDB login in .env and its two-letter database prefix in nuxt.config.ts.", cause: err}
+	case errors.Is(err, workspace.ErrEditorUnavailable):
+		return &Error{Code: ErrorUnavailable, Message: "Could not check the editor account. Check local CouchDB and try again.", cause: err}
+	case errors.Is(err, workspace.ErrEditorIncomplete):
+		return &Error{Code: ErrorUnavailable, Message: "The site was created, but editor setup could not be confirmed. Open Set up editor in the site workbench to verify or retry.", cause: err}
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, jobs.ErrShuttingDown), errors.Is(err, processes.ErrShuttingDown):
 		return &Error{Code: ErrorUnavailable, Message: "The requested operation is unavailable", cause: err}
 	case errors.Is(err, registry.ErrDuplicate), isJobConflict(err):
@@ -126,6 +137,8 @@ type InitializeWorkspaceRequest struct {
 	ConfigPath  string
 }
 
+type EditorAccount = workspace.EditorAccount
+
 type CreateSiteRequest struct {
 	Name          string
 	Runtime       string
@@ -135,6 +148,7 @@ type CreateSiteRequest struct {
 	Force         bool
 	Username      string
 	Password      string
+	Editor        *EditorAccount
 	ConfigPath    string
 }
 

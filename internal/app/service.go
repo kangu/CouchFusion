@@ -456,6 +456,9 @@ func validateCreateSiteRequest(request CreateSiteRequest) error {
 	if err := workspace.ValidateDBLoginPrefix(request.DBLoginPrefix); err != nil {
 		return ValidationError("dbLoginPrefix", err.Error())
 	}
+	if err := workspace.ValidateEditorAccount(request.Modules, request.Editor); err != nil {
+		return ValidationError("editor", err.Error())
+	}
 	return nil
 }
 
@@ -535,6 +538,17 @@ func (s *Service) Site(ctx context.Context, workspaceID, siteID string) (project
 	}
 	site, err := s.dependencies.Projects.Site(ctx, entry.Root, siteID)
 	return site, MapError(err)
+}
+
+func (s *Service) SetupSiteEditor(ctx context.Context, workspaceID, siteID string, editor EditorAccount) error {
+	site, err := s.Site(ctx, workspaceID, siteID)
+	if err != nil {
+		return err
+	}
+	if err := workspace.ValidateEditorAccount(site.Modules, &editor); err != nil {
+		return ValidationError("editor", err.Error())
+	}
+	return MapError(workspace.SetupSiteEditor(ctx, site.Root, site.Modules, editor))
 }
 
 func (s *Service) Tasks(ctx context.Context, workspaceID, siteID string) ([]project.Task, error) {
@@ -862,6 +876,10 @@ func provisioningContext(ctx context.Context, sessionID string) context.Context 
 }
 
 func provisioningError(err error, sessionID, failure, recovery string) error {
+	if errors.Is(err, workspace.ErrEditorExists) || errors.Is(err, workspace.ErrEditorLogin) ||
+		errors.Is(err, workspace.ErrEditorUnavailable) || errors.Is(err, workspace.ErrEditorIncomplete) {
+		return MapError(err)
+	}
 	if sessionID != CLISessionID && errors.Is(err, workspace.ErrUnsafePath) {
 		return &Error{Code: ErrorConflict, Message: "Setup stopped at a link or an unexpected file type. Check the workspace folders and generated files in the starter before retrying.", cause: err}
 	}
@@ -1039,7 +1057,7 @@ func (workspaceProvisioner) CreateSite(ctx context.Context, cfg config.Config, r
 	}
 	return workspace.CreateSite(ctx, &cfg, workspace.CreateSiteRequest{
 		Root: root, Name: request.Name, Runtime: request.Runtime, Modules: append([]string{}, request.Modules...),
-		DBLoginPrefix: request.DBLoginPrefix, Branch: request.Branch, Force: request.Force, Auth: auth,
+		DBLoginPrefix: request.DBLoginPrefix, Branch: request.Branch, Force: request.Force, Auth: auth, Editor: request.Editor,
 	}, workspace.Dependencies{Events: workspaceEventReporter{reporter: reporter}})
 }
 

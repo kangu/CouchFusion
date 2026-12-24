@@ -218,8 +218,10 @@ test('takes an empty installation through generation, preview, and manual Builde
   const install = page.getByRole('button', { name: 'Run install' })
   const start = page.getByRole('button', { name: 'Start dev server' })
   const openSite = page.getByRole('link', { name: 'Open site', exact: true })
+  const openBuilder = page.getByRole('link', { name: 'Open Content Builder', exact: true })
   await expect(start).toBeDisabled()
   await expect(openSite).toHaveCount(0)
+  await expect(openBuilder).toHaveCount(0)
   await page.evaluate(() => document.fonts.ready)
   for (const width of [1440, 1280, 1181, 980, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
@@ -242,6 +244,7 @@ test('takes an empty installation through generation, preview, and manual Builde
   await start.click()
   await expect(page.getByRole('heading', { name: 'Create and preview' })).toBeVisible()
   await expect(openSite).toHaveAttribute('href', 'http://127.0.0.1:4310/')
+  await expect(openBuilder).toHaveAttribute('href', 'http://127.0.0.1:4310/login')
   await page.context().route('http://127.0.0.1:4310/', route => route.fulfill({ contentType: 'text/html', body: '<h1>Home</h1>' }))
   const siteOpened = page.context().waitForEvent('page')
   await openSite.press('Enter')
@@ -320,11 +323,11 @@ test('takes an empty installation through generation, preview, and manual Builde
   expect(await savedProgress()).toEqual(progress)
   refreshing = false
   await expect.poll(async () => (await savedProgress()).activeJobId).toBeFalsy()
-  await page.context().route('http://127.0.0.1:4310/builder/', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Fixture Builder</title>' }))
+  await page.context().route('http://127.0.0.1:4310/login', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Editor sign-in</title>' }))
   const builderOpened = page.waitForEvent('popup')
   await page.getByRole('button', { name: 'Open Content Builder' }).click()
   const builder = await builderOpened
-  await expect(builder).toHaveURL(/127\.0\.0\.1:4310\/builder\/$/)
+  await expect(builder).toHaveURL(/127\.0\.0\.1:4310\/login$/)
   await builder.close()
   await page.getByLabel(/I saved the homepage/).check()
   await page.getByRole('button', { name: 'Complete getting started' }).click()
@@ -332,6 +335,7 @@ test('takes an empty installation through generation, preview, and manual Builde
 
   await page.getByRole('link', { name: 'Open site workbench' }).click()
   await expect(page).toHaveURL(/\/sites\/shop$/)
+  await expect(openBuilder).toHaveAttribute('href', 'http://127.0.0.1:4310/login')
   await expect(openSite).toHaveAttribute('href', 'http://127.0.0.1:4310/')
   await page.goBack()
   await page.reload()

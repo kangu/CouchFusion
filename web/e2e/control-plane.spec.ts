@@ -270,6 +270,10 @@ test('controls an explicit CouchFusion workspace from one local UI', async ({ pa
         await dialog.getByLabel('Admin username').fill('ephemeral')
         await dialog.getByLabel('Admin password').fill('test-only')
         await dialog.getByRole('button', { name: 'Continue' }).click()
+        await dialog.getByRole('radio', { name: 'Use an existing account' }).check()
+        await dialog.getByLabel('Editor username').fill('ephemeral-writer')
+        await dialog.getByLabel('Editor password').fill('test-editor-only')
+        await dialog.getByRole('button', { name: 'Continue' }).click()
       } else {
         await dialog.getByRole('button', { name: 'Review' }).click()
       }

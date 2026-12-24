@@ -4,7 +4,105 @@ import SiteWizard from '../components/provision/SiteWizard.vue'
 import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
 import LayerWizard from '../components/provision/LayerWizard.vue'
 
+async function openEditorStep() {
+  const wrapper = mount(SiteProvisionForm, { props: {
+    modules: ['content', 'auth'], defaultModules: ['content', 'auth'],
+  } })
+  await wrapper.get('[name=name]').setValue('studio')
+  await wrapper.get('[name=dbLoginPrefix]').setValue('ac')
+  await wrapper.get('form').trigger('submit')
+  await wrapper.get('form').trigger('submit')
+  return wrapper
+}
+
 describe('site provisioning wizard', () => {
+  it('creates a separate editor, validates confirmation and clears the credentials after submission', async () => {
+    const wrapper = await openEditorStep()
+    const form = wrapper.get('form')
+    expect(wrapper.text()).toContain('Set up your editor account')
+    expect(wrapper.text()).toContain('3/4')
+    expect(wrapper.get<HTMLInputElement>('[name=editorMode][value=create]').element.checked).toBe(true)
+    await wrapper.get('[name=editorUsername]').setValue('../invalid')
+    await wrapper.get('[name=editorPassword]').setValue('short')
+    expect(wrapper.text()).toContain('12 characters')
+    await wrapper.get('[name=editorPassword]').setValue(' secret for writer ')
+    await wrapper.get('[name=editorConfirm]').setValue('different password')
+    await form.trigger('submit')
+    expect(wrapper.text()).toContain('Passwords don’t match')
+    await wrapper.get('[name=editorConfirm]').setValue(' secret for writer ')
+    expect(wrapper.get('[type=submit]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[name=editorUsername]').setValue('writer')
+    await form.trigger('submit')
+    expect(wrapper.text()).toContain('Review site')
+    expect(wrapper.text()).toContain('Create a new editor')
+    expect(wrapper.get('.review-list').text()).toMatch(/Sign in as\s*writer/)
+    expect(wrapper.html()).not.toContain('secret for writer')
+    await form.trigger('submit')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({
+      name: 'studio', dbLoginPrefix: 'ac', branch: 'main', runtime: 'bun', modules: ['content', 'auth'],
+      editor: { mode: 'create', username: 'writer', password: ' secret for writer ' },
+    })
+    for (const field of ['editorUsername', 'editorPassword', 'editorConfirm']) {
+      expect(wrapper.get<HTMLInputElement>(`[name=${field}]`).element.value).toBe('')
+    }
+    await form.trigger('submit')
+    expect(wrapper.emitted('submit')).toHaveLength(1)
+  })
+
+  it('keeps an existing site editor separate from the private CouchDB login', async () => {
+    const wrapper = await openEditorStep()
+    const form = wrapper.get('form')
+    await wrapper.get('[name=editorPassword]').setValue('new editor secret')
+    await wrapper.get('[name=editorMode][value=existing]').setValue(true)
+    expect(wrapper.find('[name=editorConfirm]').exists()).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('[name=editorPassword]').element.value).toBe('')
+    await wrapper.get('button[type=button]').trigger('click')
+    await wrapper.get('[data-test=site-login]').setValue(true)
+    await wrapper.get('[autocomplete=username]').setValue('dbadmin')
+    await wrapper.get('[type=password]').setValue('admin-secret')
+    await form.trigger('submit')
+    await wrapper.get('[name=editorUsername]').setValue('writer')
+    await wrapper.get('[name=editorPassword]').setValue('existing')
+    await form.trigger('submit')
+    expect(wrapper.text()).toContain('Use an existing account')
+    expect(wrapper.get('.review-list').text()).toMatch(/Sign in as\s*writer/)
+    expect(wrapper.html()).not.toContain('admin-secret')
+    await form.trigger('submit')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({
+      username: 'dbadmin', password: 'admin-secret',
+      editor: { mode: 'existing', username: 'writer', password: 'existing' },
+    })
+  })
+
+  it('drops editor fields when Content is removed, on deferral and on session expiry', async () => {
+    const wrapper = await openEditorStep()
+    const form = wrapper.get('form')
+    await wrapper.get('[name=editorUsername]').setValue('private-name')
+    await wrapper.get('[name=editorPassword]').setValue('private-password')
+    await wrapper.get('button[type=button]').trigger('click')
+    const content = wrapper.get('input[type=checkbox]')
+    await content.setValue(false)
+    await form.trigger('submit')
+    expect(wrapper.text()).toContain('Review site')
+    expect(wrapper.text()).not.toContain('Editor account')
+    await wrapper.get('button[type=button]').trigger('click')
+    await wrapper.get('input[type=checkbox]').setValue(true)
+    await form.trigger('submit')
+    expect(wrapper.get<HTMLInputElement>('[name=editorUsername]').element.value).toBe('')
+    await wrapper.get('[name=editorPassword]').setValue('private-password')
+    await wrapper.get('[name=editorMode][value=later]').setValue(true)
+    expect(wrapper.find('[type=password]').exists()).toBe(false)
+    await wrapper.get('[name=editorMode][value=create]').setValue(true)
+    expect(wrapper.get<HTMLInputElement>('[name=editorPassword]').element.value).toBe('')
+    await wrapper.get('[name=editorUsername]').setValue('private-name')
+    await wrapper.get('[name=editorPassword]').setValue('private-password')
+    await wrapper.setProps({ expired: true })
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.html()).not.toContain('private-')
+    await wrapper.setProps({ expired: false })
+    expect(wrapper.get<HTMLInputElement>('[name=editorPassword]').element.value).toBe('')
+  })
+
   it('shows the workspace runtime and allows an independent site choice', async () => {
     const wrapper = mount(SiteWizard, { props: { open: true, defaultRuntime: 'node' } })
     expect(wrapper.get<HTMLSelectElement>('[name=runtime]').element.value).toBe('node')
@@ -95,6 +193,10 @@ describe('site provisioning wizard', () => {
     expect(wrapper.text()).toContain('search')
     expect(wrapper.text()).not.toContain('commerce')
     await wrapper.get('form').trigger('submit')
+    if (required.length) {
+      await wrapper.get('[value=later]').setValue(true)
+      await wrapper.get('form').trigger('submit')
+    }
     expect(wrapper.text()).toContain('ac-')
     await wrapper.get('form').trigger('submit')
     expect(wrapper.emitted('submit')?.[0]).toEqual([{ name: 'store', runtime: 'bun', dbLoginPrefix: 'ac', modules: expected, branch: 'release/sites' }])
@@ -165,6 +267,10 @@ it('locks Content and Auth into onboarding site submissions', async () => {
   await wrapper.get('form').trigger('submit')
   expect(wrapper.findAll('input[disabled]')).toHaveLength(2)
   await wrapper.get('form').trigger('submit')
+  await wrapper.get('[value=later]').setValue(true)
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.text()).toContain('Configure later')
   await wrapper.get('form').trigger('submit')
   expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ modules: ['content', 'auth'] })
+  expect(wrapper.emitted('submit')?.[0]?.[0]).not.toHaveProperty('editor')
 })

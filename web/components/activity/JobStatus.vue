@@ -64,7 +64,7 @@ const quiet = computed(() => secondsSince(props.job.events.at(-1)?.time || props
     </div>
     <button v-if="localActions && summary.running" class="compact-button compact-button--danger" type="button"
       :disabled="cancelling || reconnecting || job.status === 'stopping'" @click="emit('cancel', job.id)">Cancel job</button>
-    <NuxtLink v-else-if="showDetails && summary.link" class="compact-button" :to="summary.link.to">{{ summary.link.label }}</NuxtLink>
+    <NuxtLink v-else-if="(showDetails || summary.editorPending) && summary.link" class="compact-button" :to="summary.link.to">{{ summary.link.label }}</NuxtLink>
   </article>
   <JobPassword v-if="localActions && job.type === 'dependency.install.couchdb' && job.status === 'succeeded'"
     :key="job.id" :job-id="job.id" />
