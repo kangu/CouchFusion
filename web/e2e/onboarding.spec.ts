@@ -155,17 +155,17 @@ test('takes an empty installation through generation, preview, and manual Builde
   await expect(sidebar.getByRole('link', { name: /Shop/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Shop/ })).toHaveCSS('color', ink)
 
-  // Hold the pre-install response until the starter has built its registry.
+  // Hold the pre-install response until the new registry and preview host are ready.
   const componentRoute = '**/api/v1/workspaces/*/sites/*/components'
   let releaseInitial!: () => void
-  const installed = new Promise<void>(resolve => { releaseInitial = resolve })
+  const previewReady = new Promise<void>(resolve => { releaseInitial = resolve })
   let captured!: () => void
   const initialCheck = new Promise<void>(resolve => { captured = resolve })
   await page.route(componentRoute, async route => {
     const response = await route.fetch()
     expect((await response.json()).data.status).toBe('missing')
     captured()
-    await installed
+    await previewReady
     await route.fulfill({ response })
   }, { times: 1 })
   await page.getByRole('button', { name: /Shop/ }).click()
@@ -173,19 +173,20 @@ test('takes an empty installation through generation, preview, and manual Builde
   await expect(page.getByRole('heading', { name: 'Run locally' })).toBeVisible()
   await initialCheck
   await page.getByRole('button', { name: 'Run install' }).click()
-  const startDev = page.getByRole('button', { name: 'Start dev server' })
-  await expect(startDev).toBeEnabled()
-  const lateRead = page.waitForResponse(componentRoute)
-  releaseInitial()
-  await lateRead
-  await startDev.click()
+  await page.getByRole('button', { name: 'Start dev server' }).click()
   await expect(page.getByRole('heading', { name: 'Create and preview' })).toBeVisible()
 
   await expect(page.getByLabel('Preview an existing component')).toBeVisible()
   await page.getByLabel('Preview an existing component').selectOption({ label: 'Parallax' })
   await page.getByRole('button', { name: 'Use this component' }).click()
   await page.getByRole('button', { name: 'Start preview host' }).click()
-  await page.getByRole('button', { name: 'Open fullscreen preview' }).click()
+  const openPreview = page.getByRole('button', { name: 'Open fullscreen preview' })
+  await expect(openPreview).toBeEnabled()
+  const lateRead = page.waitForResponse(componentRoute)
+  releaseInitial()
+  await lateRead
+  await expect(openPreview).toBeEnabled()
+  await openPreview.click()
   await expect(page.getByRole('dialog', { name: 'Preview Parallax' })).toBeVisible()
   await page.getByRole('button', { name: 'Close component preview' }).click()
   await expect(page.getByRole('button', { name: 'Confirm preview' })).toBeEnabled()

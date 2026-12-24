@@ -251,6 +251,8 @@ async function loadSiteResources() {
   const base = siteBase()
   if (!base) return
   const component = state.value?.componentId
+  const initialHost = previewHost.value
+  const initialProcess = process.value
   const [registryResult, previewResult, processResult] = await Promise.allSettled([
     loadRegistry(),
     api.get<ComponentPreviewHost>(`${base}/components/preview-host`),
@@ -258,12 +260,11 @@ async function loadSiteResources() {
     agent.open(state.value!.workspaceId!, state.value!.siteId!),
   ])
   if (closed || base !== siteBase() || !bootstrap.isLocal.value) return
-  if (previewResult.status === 'fulfilled') previewHost.value = previewResult.value
-  if (processResult.status === 'fulfilled') {
-    process.value = processResult.value
+  // The user can start either server while the initial component check is pending.
+  if (previewHost.value === initialHost && previewResult.status === 'fulfilled') previewHost.value = previewResult.value
+  if (process.value === initialProcess) {
+    process.value = processResult.status === 'fulfilled' ? processResult.value : undefined
     pollProcess()
-  } else {
-    process.value = undefined
   }
   // Selecting the site again clears the preview and active job. Only a
   // fresh, ready registry for this selection can establish removal.
