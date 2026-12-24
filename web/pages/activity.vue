@@ -35,7 +35,10 @@ function monitor(kind: ActivityKind, id: string) {
   const revision = generation
   let reading = false
   let pending = false
+  let readRetry: ReturnType<typeof setTimeout> | undefined
   async function refresh() {
+    if (revision !== generation || !subscriptions.has(id)) return
+    if (readRetry) clearTimeout(readRetry)
     // A replay can deliver hundreds of events together. Read once more if an
     // event arrived during a request, so a final snapshot cannot be missed.
     if (reading) { pending = true; return }
@@ -57,17 +60,24 @@ function monitor(kind: ActivityKind, id: string) {
       } while (pending)
     } catch (cause) {
       if (revision !== generation || !subscriptions.has(id)) return
-      if (cause instanceof ApiClientError && cause.code === 'not_found') {
+      if (cause instanceof ApiClientError && ['not_found', 'unauthorized', 'forbidden'].includes(cause.code)) {
         stop(id)
         error.value = 'This entry is no longer available. Check the workspace before trying again.'
       } else {
         disconnected.add(id)
+        // A failed snapshot does not necessarily close the event stream.
+        // A quiet stream may have no further events to trigger a refresh.
+        readRetry = setTimeout(refresh, 1800)
       }
     } finally {
       reading = false
     }
   }
-  subscriptions.set(id, hub.subscribe(kind, id, refresh, refresh))
+  const unsubscribe = hub.subscribe(kind, id, refresh, refresh)
+  subscriptions.set(id, () => {
+    if (readRetry) clearTimeout(readRetry)
+    unsubscribe()
+  })
 }
 
 async function restore(revision: number) {

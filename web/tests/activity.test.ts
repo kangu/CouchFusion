@@ -2,11 +2,41 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import JobStatus from '../components/activity/JobStatus.vue'
 import LogViewer from '../components/activity/LogViewer.vue'
+import Activity from '../pages/activity.vue'
 import { useActivityStore } from '../composables/useActivityStore'
 import { ref } from 'vue'
 
 describe('activity surfaces', () => {
   const installed = { id: 'setup1', type: 'dependency.install.couchdb', status: 'succeeded' as const, createdAt: '', events: [] }
+
+  it('recovers a failed snapshot read even when the stream stays open and quiet', async () => {
+    vi.useFakeTimers()
+    const get = vi.fn().mockResolvedValueOnce([{ ...installed, status: 'running' }])
+      .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(installed)
+    const unsubscribe = vi.fn()
+    const subscribe = vi.fn().mockReturnValue(unsubscribe)
+    vi.stubGlobal('useState', () => ref([]))
+    vi.stubGlobal('useApi', () => ({ get }))
+    vi.stubGlobal('useWorkspace', () => ({ workspaces: ref([]) }))
+    vi.stubGlobal('useActivity', () => ({ subscribe }))
+    vi.stubGlobal('useActivityStore', useActivityStore)
+    vi.stubGlobal('useBootstrap', () => ({ isLocal: ref(true), isManaged: ref(false) }))
+    const wrapper = mount(Activity, { global: { components: { JobStatus, LogViewer } } })
+    try {
+      await flushPromises()
+      expect(subscribe).toHaveBeenCalledOnce()
+      await subscribe.mock.calls[0]![2]()
+      expect(wrapper.text()).toContain('Reconnecting')
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(wrapper.text()).toContain('Completed')
+      expect(get.mock.calls.map(args => args[0])).toEqual(['/jobs', '/jobs/setup1', '/jobs/setup1'])
+      expect(unsubscribe).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
 
   it('keeps focus order stable and ignores a late running snapshot after completion', () => {
     vi.stubGlobal('useState', () => ref([]))

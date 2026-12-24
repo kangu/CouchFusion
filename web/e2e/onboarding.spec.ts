@@ -61,8 +61,16 @@ test('takes an empty installation through generation, preview, and manual Builde
   await expect(git).toBeFocused()
   expect(installs).toHaveLength(0)
   await git.click()
+  let healthOffline = true
+  await page.route('**/api/v1/system/health', route => healthOffline ? route.fulfill({
+    status: 503, json: { error: { code: 'unavailable', message: 'Health temporarily unavailable' } },
+  }) : route.fallback())
   await page.getByRole('button', { name: 'Install Git' }).click()
+  await expect(page.locator('.activity-card')).toContainText('Reconnecting')
+  await expect(git).toBeDisabled()
+  healthOffline = false
   await expect(git).toHaveCount(0)
+  expect(installs).toHaveLength(1)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Set up CouchDB' }).click()
   let reveals = 0

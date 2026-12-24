@@ -442,16 +442,36 @@ function pollJob() {
 }
 
 async function finishJob(job: JobSnapshot) {
-  if (finishing.value || closed) return
+  if (finishing.value || closed || !bootstrap.isLocal.value || activeJob.value?.id !== job.id) return
   finishing.value = true
   try {
-    if (job.status === 'succeeded' || workspaceCreated(job)) await refreshInventory(job)
+    if (job.status === 'succeeded' || workspaceCreated(job)) {
+      try {
+        await refreshInventory(job)
+      } catch (cause) {
+        // Retry only the inventory reads. Keep installation and provisioning
+        // disabled until the completed job is reflected in the local state.
+        if (cause instanceof ApiClientError && cause.code === 'unavailable' && !closed) {
+          reconnecting.value = true
+          jobTimer = setTimeout(() => finishJob(job), 1800)
+          return
+        }
+        throw cause
+      }
+      if (closed || activeJob.value?.id !== job.id || !bootstrap.isLocal.value) return
+      reconnecting.value = false
+      if (job.type === 'site.create' && job.siteId && job.workspaceId === state.value?.workspaceId) {
+        const site = workspace.value?.sites.find(item => item.id === job.siteId)
+        if (site && compatibleSite(site)) await selectSite(site)
+      }
+    }
     if (state.value?.activeJobId === job.id) await act('clear_job')
     if (job.status === 'failed') {
       await nextTick()
       jobFailure.value?.focus()
     }
   } catch (cause) {
+    reconnecting.value = false
     error.value = message(cause, 'Could not refresh the workspace after this job.')
   } finally {
     finishing.value = false
@@ -468,10 +488,6 @@ async function refreshInventory(job?: JobSnapshot) {
   if (!state.value?.workspaceId) return
   selection.select(state.value.workspaceId)
   workspace.value = await inspectWorkspace(state.value.workspaceId)
-  if (job?.type === 'site.create' && job.siteId && job.workspaceId === state.value.workspaceId) {
-    const site = workspace.value.sites.find(item => item.id === job.siteId)
-    if (site && compatibleSite(site)) await selectSite(site)
-  }
   if (selectedSite.value) selectedSite.value = workspace.value.sites.find(item => item.id === selectedSite.value?.id)
 }
 
@@ -552,6 +568,9 @@ async function pauseAndOpen(path: string) {
 async function reset() {
   if (!window.confirm('Start another journey? This resets onboarding progress only.')) return
   await act('reset')
+  jobRead++
+  if (jobTimer) clearTimeout(jobTimer)
+  reconnecting.value = false
   workspace.value = undefined
   activeJob.value = undefined
   recoveredRoot.value = ''
