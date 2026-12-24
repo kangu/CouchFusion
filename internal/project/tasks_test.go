@@ -2,10 +2,58 @@ package project
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 )
+
+func TestSiteRuntimeDrivesAllLocalTasks(t *testing.T) {
+	for _, tt := range []struct {
+		name, runtime, manager, lock, exe string
+	}{
+		{"legacy defaults to Bun", "", "", "", "bun"},
+		{"site choice wins over starter artifacts", "node", "bun@1.2.0", "bun.lock", "npm"},
+		{"Bun choice wins over npm artifacts", "bun", "npm@10", "package-lock.json", "bun"},
+		{"package manager", "", "npm@10.1.0", "bun.lock", "npm"},
+		{"existing npm project", "", "", "package-lock.json", "npm"},
+		{"existing bun project", "", "", "bun.lockb", "bun"},
+		{"untrusted package manager", "", "/tmp/evil", "", "bun"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			app := filepath.Join(root, "apps", "example")
+			if err := os.MkdirAll(app, 0700); err != nil {
+				t.Fatal(err)
+			}
+			files := map[string]string{
+				"package.json":     `{"packageManager":"` + tt.manager + `","scripts":{"dev":"nuxt dev","build":"nuxt build","registry:build":"handled by the project"}}`,
+				"couchfusion.json": `{"runtime":"` + tt.runtime + `"}`,
+			}
+			if tt.lock != "" {
+				files[tt.lock] = ""
+			}
+			for name, content := range files {
+				if err := os.WriteFile(filepath.Join(app, name), []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			site, err := (Inspector{}).Site(t.Context(), root, "example")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, task := range []string{"install", "script:dev", "script:build", "script:registry:build"} {
+				command, err := (Catalog{}).Resolve(site, task)
+				if err != nil || command.Executable != tt.exe || command.Dir != site.Root {
+					t.Fatalf("%s: %+v, %v", task, command, err)
+				}
+				if tt.exe == "npm" && task == "script:dev" && !reflect.DeepEqual(command.Args, []string{"run", "dev"}) {
+					t.Fatalf("npm script args = %v", command.Args)
+				}
+			}
+		})
+	}
+}
 
 func TestCatalogReturnsInstallThenStandardAndCustomScripts(t *testing.T) {
 	site := Site{

@@ -90,9 +90,9 @@ If another tab switches tools, the previous composer keeps your unsent text. Cop
 
 After system setup, Getting Started follows six milestones.
 
-1. Confirm Git, Bun, Node and CouchDB. You can leave component coding off.
+1. Choose **Bun** (default) or **Node.js with npm** in **Runtime for new sites**. Confirm Git, your chosen runtime and CouchDB. You can leave component coding off.
 2. Initialize a new workspace or register one exact existing path.
-3. Create or select a site with Content, Auth, `dev`, and `registry:build`. Onboarding locks Content and Auth on for new sites. Check the CouchDB login under the module choices.
+3. Create or select a site with Content, Auth, `dev`, and `registry:build`. **Site runtime** lets you override the default for a new site. The choice stays with that site in `couchfusion.json`. Onboarding locks Content and Auth on for new sites. Check the CouchDB login under the module choices.
 4. Run dependency installation when required. Setup automatically reloads the component list after a successful install. Start the managed dev server and continue once it reports a loopback HTTP(S) URL.
 5. Generate a new component or select **Preview an existing component** and **Use this component**. If the registry is empty and generation is unavailable, choose **Continue to site** to pause setup. Add a component and rebuild the registry when ready. To finish the preview step, select the component, start the preview host, open the fullscreen preview and confirm it.
 6. Open `/builder/`, add the component to the homepage, save, verify the live preview and explicitly confirm completion.
@@ -150,7 +150,8 @@ Component generation never starts the preview host automatically. Start it manua
 Use **System → Run checks** before creating a workspace. On the local launcher, use **Set up** for an offered repair. Review the method and confirm the installation. Managed servers report health according to their capabilities and never offer these local installs.
 
 - Git and CouchDB need Bash and existing Homebrew on macOS, or apt and noninteractive sudo on Debian or Ubuntu. Automatic CouchDB setup on Linux also needs systemd and a distribution codename. CouchFusion does not collect a sudo password. If CouchDB is stopped or its port is busy, check your existing service and credentials before trying again.
-- Bun setup on macOS or Linux requires Bash, curl and unzip. Install Node.js LTS separately. On Windows or when an installer is unavailable, install the missing tool manually and run the checks again. Restart CouchFusion if you changed its PATH.
+- **System** shows both runtime checks. Getting Started only requires the chosen runtime. Bun setup on macOS or Linux requires Bash, curl and unzip. Node.js setup checks npm separately and offers Homebrew or compatible Debian and Ubuntu packages when available. For manual setup, use a current Node.js LTS with npm. On Windows or when an installer is unavailable, install the missing tool manually and run the checks again. Restart CouchFusion if you changed its PATH.
+- Follow an installation in the current step or **Activity**. The stage and elapsed time stay visible while the installer is quiet. Percentages apply to the individual download or package step when apt reports progress. During other steps, the bar has no percentage. If you cancel, let the current package command finish safely before retrying.
 - After a new local CouchDB installation, **Show password once** retrieves the generated admin password for the session that started the job. Save it privately before dismissing it or leaving the page. A lost response can consume the reveal. The protected file `~/.couchfusion/couchdb.env` still supplies the local login. Use the saved login or reset the password through CouchDB if you lose access.
 
 ### Coding tools

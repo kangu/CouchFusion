@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 	yaml "gopkg.in/yaml.v3"
 )
 
@@ -47,6 +48,7 @@ type ModuleConfig struct {
 // WorkspaceConfig holds directories and defaults.
 type WorkspaceConfig struct {
 	DefaultRoot string `yaml:"defaultRoot" json:"defaultRoot"`
+	Runtime     string `yaml:"runtime,omitempty" json:"runtime"`
 }
 
 // PromptConfig defines interactive defaults.
@@ -132,6 +134,10 @@ func expandHome(path string) (string, error) {
 }
 
 func (c *Config) validate() error {
+	c.Workspace.Runtime = jsruntime.WithDefault(c.Workspace.Runtime)
+	if !jsruntime.Valid(c.Workspace.Runtime) {
+		return errors.New("workspace.runtime must be bun or node")
+	}
 	if len(c.Repos) == 0 {
 		return errors.New("config missing repos definitions")
 	}

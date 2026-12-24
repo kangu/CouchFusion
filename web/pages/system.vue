@@ -18,7 +18,7 @@ const canRepair = bootstrap.isLocal
 const cards = computed(() => health.value ? [
   { name: 'Git', component: 'git', health: health.value.git, repairable: canRepair.value },
   { name: 'Bun', component: 'bun', health: health.value.bun, repairable: canRepair.value },
-  { name: 'Node.js', component: 'node', health: health.value.node, repairable: canRepair.value },
+  { name: canRepair.value ? 'Node.js with npm' : 'Node.js', component: 'node', health: health.value.node, repairable: canRepair.value },
   { name: 'CouchDB', component: 'couchdb', health: health.value.couchdb, repairable: canRepair.value },
 ] : [])
 
@@ -67,7 +67,8 @@ async function repair(component: string) {
       <div>
         <p class="eyebrow">Dependencies</p>
         <h1>System</h1>
-        <p>Independent checks for the tools CouchFusion uses.<template v-if="canRepair"> Repairs always require confirmation.</template></p>
+        <p v-if="canRepair">Each site needs either Bun or Node.js with npm. You can leave the other runtime uninstalled. Repairs always require confirmation.</p>
+        <p v-else>Independent checks for the tools CouchFusion uses.</p>
       </div>
       <button class="compact-button" type="button" :disabled="!endpoint || loading || Boolean(busy)" @click="load">{{ loading ? 'Checking…' : 'Run checks' }}</button>
     </header>

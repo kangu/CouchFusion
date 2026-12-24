@@ -40,12 +40,15 @@ export interface Warning {
   message: string
 }
 
+export type SiteRuntime = 'bun' | 'node'
+
 export interface Site {
   id: string
   name: string
   root: string
   packageName?: string
   packageManager?: string
+  runtime?: SiteRuntime
   modules: string[]
   scripts: Record<string, string>
   dependencies: Record<string, string>
@@ -126,7 +129,7 @@ export interface ConfigValues {
   agent?: { provider: CodingProvider }
   repos: Record<string, StarterConfig>
   modules: Record<string, ModuleConfig>
-  workspace: { defaultRoot: string }
+  workspace: { defaultRoot: string; runtime?: SiteRuntime }
   prompts: { defaultLayerSelection: string[] }
 }
 
@@ -148,7 +151,7 @@ export interface WorkspaceConfigEdit {
   reset?: string[]
   repos?: Record<string, Partial<StarterConfig>>
   modules?: Record<string, Partial<ModuleConfig>>
-  workspace?: { defaultRoot: string }
+  workspace?: { defaultRoot?: string; runtime?: SiteRuntime }
   prompts?: { defaultLayerSelection: string[] }
 }
 
@@ -360,6 +363,7 @@ export interface ActivityEvent {
   time: string
   code: string
   text: string
+  percent?: number
   level?: string
   stream?: string
 }

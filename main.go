@@ -32,6 +32,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/devui"
 	"github.com/nuxt-apps/couchfusion/internal/gitsetup"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
+	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 	"github.com/nuxt-apps/couchfusion/internal/logging"
 	"github.com/nuxt-apps/couchfusion/internal/mutationlease"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
@@ -269,8 +270,8 @@ func runInit(ctx context.Context, service *app.Service, args []string) error {
 		return fmt.Errorf("git preflight failed: %w", err)
 	}
 
-	if err := ensureBun(ctx, *yes); err != nil {
-		return fmt.Errorf("bun preflight failed: %w", err)
+	if err := ensureSiteRuntime(ctx, cfg.Workspace.Runtime, *yes); err != nil {
+		return err
 	}
 
 	if err := ensureCouchDB(ctx, *yes); err != nil {
@@ -351,8 +352,8 @@ func runNew(ctx context.Context, service *app.Service, args []string) error {
 		return fmt.Errorf("git preflight failed: %w", err)
 	}
 
-	if err := ensureBun(ctx, *yes); err != nil {
-		return fmt.Errorf("bun preflight failed: %w", err)
+	if err := ensureWorkspaceRuntime(ctx, *configPath, *yes); err != nil {
+		return err
 	}
 
 	if err := ensureCouchDB(ctx, *yes); err != nil {
@@ -439,8 +440,8 @@ func runCreateLayer(ctx context.Context, service *app.Service, args []string) er
 		return fmt.Errorf("git preflight failed: %w", err)
 	}
 
-	if err := ensureBun(ctx, *yes); err != nil {
-		return fmt.Errorf("bun preflight failed: %w", err)
+	if err := ensureWorkspaceRuntime(ctx, *configPath, *yes); err != nil {
+		return err
 	}
 
 	if err := ensureCouchDB(ctx, *yes); err != nil {
@@ -593,6 +594,29 @@ func ensureGit(ctx context.Context, yes bool) error {
 		return nil
 	}
 	logging.Infof("Detected Git %s", versionLabel)
+	return nil
+}
+
+func ensureWorkspaceRuntime(ctx context.Context, configPath string, yes bool) error {
+	effective, err := config.LoadEffective(configPath, ".")
+	if err != nil {
+		return fmt.Errorf("failed to load workspace settings: %w", err)
+	}
+	return ensureSiteRuntime(ctx, effective.Config.Workspace.Runtime, yes)
+}
+
+func ensureSiteRuntime(ctx context.Context, runtime string, yes bool) error {
+	if runtime == jsruntime.Node {
+		node := app.NodeToolchain(ctx)
+		if !node.Available {
+			return fmt.Errorf("Node.js preflight failed: %s", node.Problem)
+		}
+		logging.Infof("Detected Node.js %s", node.Version)
+		return nil
+	}
+	if err := ensureBun(ctx, yes); err != nil {
+		return fmt.Errorf("bun preflight failed: %w", err)
+	}
 	return nil
 }
 

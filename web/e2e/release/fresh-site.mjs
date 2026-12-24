@@ -110,6 +110,7 @@ try {
   await expect(page.locator('.activity-card').last()).toContainText(root)
   assert.equal(created, 2, 'Reload must not resubmit the job')
   const metadata = json(join(site, 'couchfusion.json'))
+  assert.equal(metadata.runtime, 'bun')
   const setup = json(join(site, 'docs/module_setup.json'))
   for (const data of [metadata, setup]) assert.equal(data.cliVersion, version)
   assert.deepEqual(metadata.modules.sort(), ['auth', 'content'])

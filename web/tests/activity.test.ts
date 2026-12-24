@@ -9,6 +9,80 @@ import { ref } from 'vue'
 describe('activity surfaces', () => {
   const installed = { id: 'setup1', type: 'dependency.install.couchdb', status: 'succeeded' as const, createdAt: '', events: [] }
 
+  it('keeps site installs visible while npm is silent without turning command output into a stage', async () => {
+    const time = new Date(Date.now() - 65000).toISOString()
+    const event = { id: 2, time, code: 'site.install', text: 'Installing site dependencies with npm' }
+    const job = { ...installed, type: 'task.run', taskId: 'install', startedAt: time, status: 'running' as const, events: [event] }
+    const wrapper = mount(JobStatus, { props: { job } })
+    try {
+      expect(wrapper.get('progress').attributes('aria-label')).toBe(event.text)
+      expect(wrapper.text()).toContain('No new output')
+      const line = { id: 3, time: new Date().toISOString(), code: 'task.output', text: 'npm warn' }
+      await wrapper.setProps({ job: { ...job, events: [event, line] } })
+      expect(wrapper.get('progress').attributes('aria-label')).toBe(event.text)
+      expect(wrapper.text()).not.toContain('No new output')
+      await wrapper.setProps({ job: { ...job, taskId: 'script:build' } })
+      expect(wrapper.find('progress').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows the latest CouchDB stage and real elapsed time without inventing a percentage', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-03-01T10:01:05Z'))
+    const clear = vi.spyOn(globalThis, 'clearInterval')
+    const time = '2026-03-01T10:00:00Z'
+    const event = { id: 2, time, code: 'couchdb.packages', text: 'Preparing the CouchDB package' }
+    const job = { ...installed, startedAt: time, status: 'running' as const, events: [event] }
+    const wrapper = mount(JobStatus, { props: { job } })
+    try {
+      expect(wrapper.text()).toContain(event.text)
+      expect(wrapper.get('[role="timer"]').text()).toContain('1:05')
+      expect(wrapper.get('progress').attributes('value')).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(wrapper.get('[role="timer"]').text()).toContain('1:07')
+      const download = { id: 3, time, code: 'couchdb.download', text: 'Downloading CouchDB', percent: 42 }
+      await wrapper.setProps({ job: { ...job, events: [event, download] } })
+      expect(wrapper.text()).toContain('Downloading CouchDB')
+      expect(wrapper.text()).toContain('42%')
+      expect(wrapper.get('progress').attributes('value')).toBe('42')
+      await wrapper.setProps({ reconnecting: true })
+      expect(wrapper.text()).toContain('Reconnecting')
+      expect(wrapper.find('progress').exists()).toBe(false)
+      expect(clear).toHaveBeenCalledOnce()
+      await wrapper.setProps({ reconnecting: false, job: { ...job, status: 'stopping' } })
+      expect(wrapper.text()).toContain('finish safely')
+      expect(wrapper.find('progress').exists()).toBe(false)
+      await wrapper.setProps({ job: installed })
+      expect(wrapper.find('[role="timer"]').exists()).toBe(false)
+      expect(clear).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.unmount()
+      clear.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('follows new progress in Live output until the user scrolls back', async () => {
+    const event = { id: 1, code: 'couchdb.download', time: '', text: 'Downloading CouchDB', percent: 42 }
+    const wrapper = mount(LogViewer, { props: { events: [event] } })
+    const pre = wrapper.get('pre').element
+    expect(pre.textContent).toContain('42%')
+    Object.defineProperties(pre, {
+      clientHeight: { value: 100 },
+      scrollHeight: { get: () => wrapper.findAll('code').length * 100 },
+    })
+    await wrapper.setProps({ events: [event, { ...event, id: 2, percent: 60 }] })
+    await flushPromises()
+    expect(pre.scrollTop).toBeGreaterThanOrEqual(100)
+    pre.scrollTop = 15
+    await wrapper.setProps({ events: [event, { ...event, id: 2 }, { ...event, id: 3 }] })
+    await flushPromises()
+    expect(pre.scrollTop).toBe(15)
+    wrapper.unmount()
+  })
+
   it('removes cancellation and password actions from cached jobs when the local session expires', async () => {
     const isLocal = ref(true)
     const jobs = [{ ...installed, id: 'running', status: 'running' }, installed]

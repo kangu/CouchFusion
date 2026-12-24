@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/nuxt-apps/couchfusion/internal/config"
 	"github.com/nuxt-apps/couchfusion/internal/gitutil"
+	"github.com/nuxt-apps/couchfusion/internal/project"
 )
 
 func TestSiteMetadataUsesTheActiveProductVersion(t *testing.T) {
@@ -44,6 +46,111 @@ func TestCreateSiteUsesExplicitRoot(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(wantTarget, "couchfusion.json")); err != nil {
 		t.Fatalf("site metadata missing: %v", err)
+	}
+}
+
+func TestOneStarterGeneratesIndependentSiteRuntimes(t *testing.T) {
+	root := newWorkspaceFixture(t)
+	cfg := testWorkspaceConfig()
+	cfg.Workspace.Runtime = "node"
+	clone := func(ctx context.Context, url, branch, target, protocol string, auth bool, options ...gitutil.CloneOption) error {
+		if err := (&fakeClone{scaffoldSite: true}).Clone(ctx, url, branch, target, protocol, auth, options...); err != nil {
+			return err
+		}
+		const starter = `{
+			"couchfusion":{"componentRegistry":true},
+			"scripts":{
+				"postinstall":"nuxt prepare && jiti ../../layers/content/scripts/generate-component-registry.mjs",
+				"registry:build":"jiti ../../layers/content/scripts/generate-component-registry.mjs",
+				"registry:watch":"jiti ../../layers/content/scripts/watch-component-registry.mjs",
+				"dev":"nuxt dev","custom":"keep me"
+			}
+		}`
+		return os.WriteFile(filepath.Join(target, "package.json"), []byte(starter), 0644)
+	}
+	for _, tt := range []struct{ name, choice, runtime, tool, runner string }{
+		{"default-site", "", "node", "npm", "node"},
+		{"second-site", "bun", "bun", "bun", "bun run"},
+	} {
+		err := CreateSite(ForBrowser(t.Context()), cfg, CreateSiteRequest{
+			Root: root, Name: tt.name, Modules: []string{"content"}, DBLoginPrefix: "ac", Runtime: tt.choice,
+		}, Dependencies{Clone: clone})
+		if err != nil {
+			t.Fatal(err)
+		}
+		site, err := (project.Inspector{}).Site(t.Context(), root, tt.name)
+		if err != nil || site.Runtime != tt.runtime || site.Scripts["custom"] != "keep me" {
+			t.Fatalf("unexpected generated site %+v, %v", site, err)
+		}
+		if site.Scripts["postinstall"] != "nuxt prepare && "+tt.tool+" run registry:build" ||
+			site.Scripts["registry:build"] != tt.runner+" ../../layers/content/scripts/generate-component-registry.mjs" ||
+			site.Scripts["registry:watch"] != tt.runner+" ../../layers/content/scripts/watch-component-registry.mjs" {
+			t.Fatalf("incorrect scripts: %v", site.Scripts)
+		}
+		command, err := (project.Catalog{}).Resolve(site, "install")
+		if err != nil || command.Executable != tt.tool || tt.tool == "npm" && !reflect.DeepEqual(command.Args, []string{"install", "--install-links"}) {
+			t.Fatalf("install %+v: %v", command, err)
+		}
+		settings, err := os.ReadFile(filepath.Join(site.Root, ".npmrc"))
+		if tt.tool == "npm" && (err != nil || string(settings) != "install-links=true\n") {
+			t.Fatalf("plain npm install also needs local layer dependencies: %q, %v", settings, err)
+		}
+		if tt.tool == "bun" && !os.IsNotExist(err) {
+			t.Fatal("Bun site got npm settings")
+		}
+	}
+	cfg.Workspace.Runtime = "bun"
+	site, err := (project.Inspector{}).Site(t.Context(), root, "default-site")
+	if err != nil || site.Runtime != "node" {
+		t.Fatal("changing the default affected an existing site")
+	}
+}
+
+func TestSiteKeepsStarterNpmSettings(t *testing.T) {
+	root := t.TempDir()
+	settings := filepath.Join(root, ".npmrc")
+	if err := os.WriteFile(settings, []byte("audit=false\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"dependencies":{}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := configureSitePackage(root, []string{"content"}, "node"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(settings); err != nil || string(got) != "audit=false\n" {
+		t.Fatalf("overwrote the starter's npm settings: %q, %v", got, err)
+	}
+}
+
+func TestSiteRuntimeRejectsArbitraryExecutablesBeforeClone(t *testing.T) {
+	clone := &fakeClone{scaffoldSite: true}
+	err := CreateSite(t.Context(), testWorkspaceConfig(), CreateSiteRequest{
+		Root: newWorkspaceFixture(t), Name: "demo", DBLoginPrefix: "ns", Runtime: "npm --force",
+	}, Dependencies{Clone: clone.Clone})
+	if err == nil || clone.calls != 0 {
+		t.Fatal("invalid runtime must be rejected before the clone")
+	}
+}
+
+func TestNodeSiteRecognizesLegacyStarterWithoutAlteringCustomScripts(t *testing.T) {
+	const previous = `{"scripts":{"postinstall":"nuxt prepare && bun run registry:build","registry:build":"bun run ../../layers/content/scripts/generate-component-registry.mjs","registry:watch":"bun run ../../layers/content/scripts/watch-component-registry.mjs"}}`
+	for _, input := range []string{previous, `{"scripts":{"postinstall":"bun run custom","registry:build":"bun run custom"}}`} {
+		var pkg map[string]any
+		if err := json.Unmarshal([]byte(input), &pkg); err != nil {
+			t.Fatal(err)
+		}
+		configureRegistryScripts(pkg, "node")
+		scripts := pkg["scripts"].(map[string]any)
+		if input == previous {
+			for _, script := range scripts {
+				if strings.Contains(script.(string), "bun") {
+					t.Fatal("legacy starter required Bun on a new Node site")
+				}
+			}
+		} else if scripts["postinstall"] != "bun run custom" || scripts["registry:build"] != "bun run custom" {
+			t.Fatal("rewrote unrelated custom scripts")
+		}
 	}
 }
 

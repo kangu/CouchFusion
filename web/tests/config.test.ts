@@ -28,6 +28,17 @@ function settings(scope: 'workspace' | 'global' = 'workspace'): EffectiveConfig 
 }
 
 describe('configuration flow', () => {
+  it('defaults to Bun and saves a Node choice together with the project root', async () => {
+    const wrapper = mount(ConfigEditor, { props: { effective: settings('global') } })
+    expect(wrapper.get<HTMLInputElement>('[name=runtime][value=bun]').element.checked).toBe(true)
+    await wrapper.get('[name=runtime][value=node]').setValue(true)
+    await wrapper.get('[name=defaultRoot]').setValue('/workspace')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.text()).toContain('Node.js with npm')
+    await wrapper.get('[data-test=confirm-config]').trigger('click')
+    expect(wrapper.emitted('save')?.[0]).toEqual([{ revision: 'v1', workspace: { runtime: 'node', defaultRoot: '/workspace' } }])
+  })
+
   it('keeps unsupported module IDs separate from editable dotted field paths', async () => {
     const data = settings('global')
     data.config.modules.search = { description: 'Original', extends: '@layers/search' }

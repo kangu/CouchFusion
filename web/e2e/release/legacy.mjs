@@ -7,7 +7,7 @@ import { environment } from './launcher.mjs'
 
 const read = file => readFileSync(file, 'utf8')
 
-function projectFiles(path, version) {
+function projectFiles(path, version, legacy = false) {
   const files = {}
   function visit(relative) {
     for (const entry of readdirSync(join(path, relative), { withFileTypes: true })) {
@@ -25,6 +25,12 @@ function projectFiles(path, version) {
         const { cliVersion, generatedAt, ...metadata } = JSON.parse(content)
         assert.equal(cliVersion, version)
         assert(Number.isFinite(Date.parse(generatedAt)))
+        if (entry.name === 'couchfusion.json') {
+          // This fixture never changes the default. The older launcher
+          // selected Bun implicitly and the new one records it explicitly.
+          assert.equal(metadata.runtime, legacy ? undefined : 'bun')
+          delete metadata.runtime
+        }
         content = JSON.stringify(metadata)
       }
       files[file] = { content, mode: statSync(target).mode & 0o777 }
@@ -77,8 +83,9 @@ export function checkLegacy({ home, site, baseline, binary, version, auth, clean
         .replaceAll(actual + ' | ', 'VERSION | ').replaceAll(/\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d/g, 'TIME'))
     }
     assert.equal(read(join(root, 'layers/reports/README.md')), 'Local layer starter\n')
-    compare(webFiles, projectFiles(join(root, 'apps/studio'), actual))
-    return { ...logs, ...projectFiles(root, actual) }
+    const legacy = label === 'previous'
+    compare(webFiles, projectFiles(join(root, 'apps/studio'), actual, legacy))
+    return { ...logs, ...projectFiles(root, actual, legacy) }
   }
   compare(exercise(baseline, 'previous'), exercise(binary, 'candidate'))
   console.log('PASS init, new, create_layer output and generated files, including web and CLI site parity')

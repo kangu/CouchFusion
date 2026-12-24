@@ -128,6 +128,7 @@ type InitializeWorkspaceRequest struct {
 
 type CreateSiteRequest struct {
 	Name          string
+	Runtime       string
 	Modules       []string
 	DBLoginPrefix string
 	Branch        string

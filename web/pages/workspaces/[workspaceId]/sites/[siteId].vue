@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteRuntimeLabel } from '../../../../utils/configuration'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import LogViewer from '../../../../components/activity/LogViewer.vue'
 import ComponentGenerator from '../../../../components/sites/ComponentGenerator.vue'
@@ -391,7 +392,7 @@ function message(cause: unknown, fallback: string) {
             <p class="eyebrow">Project fingerprint</p>
             <dl class="review-list">
               <div><dt>Package</dt><dd>{{ site.packageName || '—' }}</dd></div>
-              <div><dt>Manager</dt><dd>{{ site.packageManager || '—' }}</dd></div>
+              <div><dt>Runtime</dt><dd>{{ siteRuntimeLabel(site) }}</dd></div>
               <div><dt>Lockfiles</dt><dd>{{ site.lockfiles.join(', ') || 'None' }}</dd></div>
               <div><dt>Dependencies</dt><dd>{{ Object.keys(site.dependencies).length + Object.keys(site.devDependencies).length }}</dd></div>
             </dl>
@@ -426,7 +427,7 @@ function message(cause: unknown, fallback: string) {
             <p class="eyebrow">Project fingerprint</p>
             <dl class="review-list">
               <div><dt>Package</dt><dd>{{ site.packageName || '—' }}</dd></div>
-              <div><dt>Manager</dt><dd>{{ site.packageManager || '—' }}</dd></div>
+              <div><dt>Runtime</dt><dd>{{ siteRuntimeLabel(site) }}</dd></div>
               <div><dt>Lockfiles</dt><dd>{{ site.lockfiles.join(', ') || 'None' }}</dd></div>
               <div><dt>Dependencies</dt><dd>{{ Object.keys(site.dependencies).length + Object.keys(site.devDependencies).length }}</dd></div>
             </dl>

@@ -18,6 +18,8 @@ test('takes an empty installation through generation, preview, and manual Builde
   await expect(page.getByRole('textbox', { name: 'Default project root' })).toHaveValue('/tmp/Keep my draft')
   const { data: before } = await (await page.request.get('/api/v1/onboarding')).json()
   expect(before.status).toEqual('not_started')
+  await expect(page.getByRole('radio', { name: 'Bun', exact: true })).toBeChecked()
+  await page.getByRole('radio', { name: 'Node.js with npm' }).check()
   await page.getByRole('radio', { name: 'Codex' }).check()
   await page.getByRole('button', { name: 'Check connection' }).click()
   await expect(page.getByText('Signed in · Codex fixture')).toBeVisible()
@@ -36,7 +38,10 @@ test('takes an empty installation through generation, preview, and manual Builde
     const response = await route.fetch()
     const { data } = await response.json()
     if (!installs.length) data.git = { available: false, installMethod: 'apt' }
-    if (installs.length < 2) data.couchdb = { available: false, installMethod: 'apt' }
+    if (installs.length < 2) {
+      data.bun = { available: false, installMethod: 'bun' }
+      data.couchdb = { available: false, installMethod: 'apt' }
+    }
     await route.fulfill({ response, json: { data } })
   }, { times: 3 })
   const checking = page.waitForRequest('**/api/v1/system/health')
@@ -44,7 +49,7 @@ test('takes an empty installation through generation, preview, and manual Builde
   await page.getByRole('button', { name: 'Save and continue' }).click()
   expect((await global).postDataJSON()).toEqual({
     revision: expect.any(String), agent: { provider: 'codex' },
-    workspace: { defaultRoot: '/tmp/My first site' }, repos: { init: { branch: 'release/base' } },
+    workspace: { defaultRoot: '/tmp/My first site', runtime: 'node' }, repos: { init: { branch: 'release/base' } },
   })
   await checking
   try {
@@ -54,6 +59,8 @@ test('takes an empty installation through generation, preview, and manual Builde
     releaseChecks()
   }
   const git = page.getByRole('button', { name: 'Set up Git' })
+  await expect(page.locator('.health-card').filter({ hasText: 'Node.js' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Set up Bun' })).toHaveCount(0)
   await git.press('Enter')
   expect(await page.locator('.repair-confirm').evaluate(node => node.clientWidth)).toBeGreaterThan(240)
   await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeFocused()
@@ -67,9 +74,10 @@ test('takes an empty installation through generation, preview, and manual Builde
   }) : route.fallback())
   await page.getByRole('button', { name: 'Install Git' }).click()
   await expect(page.locator('.activity-card')).toContainText('Reconnecting')
-  await expect(git).toBeDisabled()
-  healthOffline = false
+  await expect(page.locator('.health-card').filter({ hasText: 'Git' })).toContainText('Reconnecting')
   await expect(git).toHaveCount(0)
+  healthOffline = false
+  await expect(page.locator('.health-card').filter({ hasText: 'Git' })).toContainText('Available')
   expect(installs).toHaveLength(1)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Set up CouchDB' }).click()
@@ -79,7 +87,31 @@ test('takes an empty installation through generation, preview, and manual Builde
     reveals++
     await route.fulfill({ json: { data: { secret: fixture } } })
   })
+  let releaseInstall!: () => void
+  const packageReady = new Promise<void>((resolve) => { releaseInstall = resolve })
+  await page.route('**/api/v1/system/dependencies/couchdb/install', async route => {
+    const response = await route.fetch()
+    const { data } = await response.json()
+    await page.route(`**/api/v1/jobs/${data.id}`, async poll => {
+      await packageReady
+      await poll.continue()
+    }, { times: 1 })
+    data.status = 'running'
+    delete data.completedAt
+    data.events = [{ id: 2, code: 'couchdb.download', time: data.startedAt, text: 'Downloading CouchDB', percent: 42 }]
+    await route.fulfill({ response, json: { data } })
+  }, { times: 1 })
   await page.getByRole('button', { name: 'Install CouchDB' }).click()
+  try {
+    const card = page.locator('.health-card').filter({ hasText: 'CouchDB' })
+    await expect(card).toContainText('Installing')
+    await expect(card).not.toContainText('Missing')
+    await expect(page.getByRole('progressbar', { name: 'Downloading CouchDB' })).toHaveAttribute('value', '42')
+    await expect(page.getByLabel('Activity log')).toContainText('42%')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  } finally {
+    releaseInstall()
+  }
   await expect(page.getByRole('heading', { name: 'Connect workspace' })).toBeFocused()
   await expect(page.getByRole('heading', { name: 'Connect workspace' })).toBeInViewport()
   expect(installs).toEqual(['/api/v1/system/dependencies/git/install', '/api/v1/system/dependencies/couchdb/install'])

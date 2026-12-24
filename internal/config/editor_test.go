@@ -56,6 +56,45 @@ func TestGlobalEditBoundToFileAndReview(t *testing.T) {
 	}
 }
 
+func TestRuntimePreferenceIsInheritedValidatedAndResetIndependently(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "global.yaml")
+	read := func(root, want string, source Source) Effective {
+		t.Helper()
+		view, err := LoadEffective(path, root)
+		if err != nil || string(view.Config.Workspace.Runtime) != want || view.Sources["workspace.runtime"] != source {
+			t.Fatalf("runtime %q (%s), want %q (%s): %v", view.Config.Workspace.Runtime, view.Sources["workspace.runtime"], want, source, err)
+		}
+		return view
+	}
+	edit := func(view Effective, runtime string) Override {
+		var result Override
+		if err := json.Unmarshal([]byte(`{"workspace":{"runtime":"`+runtime+`"}}`), &result); err != nil {
+			t.Fatal(err)
+		}
+		result.Revision = view.Revision
+		return result
+	}
+	initial := read("", "bun", SourceEmbedded)
+	for _, invalid := range []string{"", "npx", "/tmp/bun", "npm run dev"} {
+		if err := WriteGlobalOverride(path, edit(initial, invalid)); !errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("accepted runtime %q: %v", invalid, err)
+		}
+	}
+	if err := WriteGlobalOverride(path, edit(initial, "node")); err != nil {
+		t.Fatal(err)
+	}
+	inherited := read(dir, "node", SourceGlobal)
+	if err := WriteWorkspace(dir, path, edit(inherited, "bun")); err != nil {
+		t.Fatal(err)
+	}
+	local := read(dir, "bun", SourceWorkspace)
+	if err := WriteWorkspace(dir, path, Override{Revision: local.Revision, Reset: []string{"workspace.runtime"}}); err != nil {
+		t.Fatal(err)
+	}
+	read(dir, "node", SourceGlobal)
+}
+
 func TestEditorRejectsUnsafeEdits(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "defaults.yaml")
 	const original = "# team defaults\nrepos: {new: {branch: dev}, create_app: {branch: hidden}}\nmodules: {custom: {description: Hi, plugin: keep}}\n"

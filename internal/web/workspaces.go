@@ -410,6 +410,7 @@ func (h apiHandler) createSite(writer http.ResponseWriter, request *http.Request
 	}
 	var input struct {
 		Name          string   `json:"name"`
+		Runtime       string   `json:"runtime"`
 		Modules       []string `json:"modules"`
 		DBLoginPrefix string   `json:"dbLoginPrefix"`
 		Branch        string   `json:"branch"`
@@ -421,7 +422,10 @@ func (h apiHandler) createSite(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	sessionID, _ := SessionID(request.Context())
-	job, err := h.application.CreateSite(request.Context(), workspaceID, app.CreateSiteRequest{Name: input.Name, Modules: append([]string{}, input.Modules...), DBLoginPrefix: input.DBLoginPrefix, Branch: input.Branch, Username: input.Username, Password: input.Password}, sessionID)
+	job, err := h.application.CreateSite(request.Context(), workspaceID, app.CreateSiteRequest{
+		Name: input.Name, Runtime: input.Runtime, Modules: append([]string{}, input.Modules...),
+		DBLoginPrefix: input.DBLoginPrefix, Branch: input.Branch, Username: input.Username, Password: input.Password,
+	}, sessionID)
 	if err != nil {
 		writeApplicationError(writer, err)
 		return

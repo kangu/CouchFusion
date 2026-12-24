@@ -5,6 +5,19 @@ import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
 import LayerWizard from '../components/provision/LayerWizard.vue'
 
 describe('site provisioning wizard', () => {
+  it('shows the workspace runtime and allows an independent site choice', async () => {
+    const wrapper = mount(SiteWizard, { props: { open: true, defaultRuntime: 'node' } })
+    expect(wrapper.get<HTMLSelectElement>('[name=runtime]').element.value).toBe('node')
+    await wrapper.get('[name=runtime]').setValue('bun')
+    await wrapper.get('[name=name]').setValue('studio')
+    await wrapper.get('[name=dbLoginPrefix]').setValue('ac')
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.text()).toContain('Bun')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ runtime: 'bun' })
+  })
+
   it('uses a site login only for Auth and clears it after submission', async () => {
     const wrapper = mount(SiteProvisionForm, { props: { modules: ['auth'], defaultModules: ['auth'] } })
     const form = wrapper.get('form')
@@ -30,7 +43,7 @@ describe('site provisioning wizard', () => {
     expect(wrapper.find('[type=password]').exists()).toBe(false)
     await form.trigger('submit')
     await form.trigger('submit')
-    expect(wrapper.emitted('submit')?.[1]?.[0]).toEqual({ name: 'studio', dbLoginPrefix: 'ac', branch: 'main', modules: [] })
+    expect(wrapper.emitted('submit')?.[1]?.[0]).toEqual({ name: 'studio', runtime: 'bun', dbLoginPrefix: 'ac', branch: 'main', modules: [] })
   })
 
   it('drops the draft login when Auth is removed or the stored login is restored', async () => {
@@ -48,7 +61,7 @@ describe('site provisioning wizard', () => {
     expect(wrapper.get<HTMLInputElement>('[data-test=site-login]').element.checked).toBe(false)
     await wrapper.get('form').trigger('submit')
     await wrapper.get('form').trigger('submit')
-    expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({ name: 'studio', dbLoginPrefix: 'ac', branch: 'main', modules: ['auth'] })
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({ name: 'studio', runtime: 'bun', dbLoginPrefix: 'ac', branch: 'main', modules: ['auth'] })
   })
 
   it('only reviews names that match the actual site or layer directory', async () => {
@@ -84,7 +97,7 @@ describe('site provisioning wizard', () => {
     await wrapper.get('form').trigger('submit')
     expect(wrapper.text()).toContain('ac-')
     await wrapper.get('form').trigger('submit')
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{ name: 'store', dbLoginPrefix: 'ac', modules: expected, branch: 'release/sites' }])
+    expect(wrapper.emitted('submit')?.[0]).toEqual([{ name: 'store', runtime: 'bun', dbLoginPrefix: 'ac', modules: expected, branch: 'release/sites' }])
   })
 
   it('uses the configured layer branch and submits only once while busy', async () => {
@@ -128,6 +141,7 @@ describe('site provisioning wizard', () => {
     await form.trigger('submit')
     expect(wrapper.emitted('submit')?.[0]).toEqual([{
       name: 'catalog',
+      runtime: 'bun',
       modules: [],
       dbLoginPrefix: 'ac',
       branch: 'main',

@@ -1,5 +1,5 @@
 import { computed, readonly } from 'vue'
-import type { OnboardingAction, OnboardingState, OnboardingStatus, ProcessSnapshot, SystemHealth } from '../types/api'
+import type { OnboardingAction, OnboardingState, OnboardingStatus, ProcessSnapshot, SiteRuntime, SystemHealth } from '../types/api'
 
 export function needsSystemSettings(state?: OnboardingState) {
   return Boolean(state && state.status !== 'completed' && !state.workspaceId && !state.activeJobId && !state.settingsReviewedAt)
@@ -10,6 +10,7 @@ export function shouldAutoOpenOnboarding(status?: OnboardingStatus) {
 }
 
 export interface MilestoneEvidence {
+  runtime?: SiteRuntime
   state: OnboardingState | undefined
   health: SystemHealth | undefined
   workspaceValid: boolean
@@ -21,7 +22,7 @@ export interface MilestoneEvidence {
 export function deriveOnboardingMilestone(evidence: MilestoneEvidence) {
   if (evidence.state?.status === 'completed') return 6
   const health = evidence.health
-  if (!health || !health.git.available || !health.bun.available || !health.node.available || !health.couchdb.available) return 1
+  if (!health || !health.git.available || !health[evidence.runtime ?? 'bun'].available || !health.couchdb.available) return 1
   if (!evidence.state?.workspaceId || !evidence.workspaceValid) return 2
   if (!evidence.state.siteId || !evidence.siteValid) return 3
   if (!validatedDevURL(evidence.process)) return 4

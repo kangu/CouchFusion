@@ -4,6 +4,8 @@ import (
 	"errors"
 	"sort"
 	"strings"
+
+	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 )
 
 var ErrTaskNotFound = errors.New("site task was not found")
@@ -49,14 +51,34 @@ func (Catalog) Tasks(site Site) []Task {
 }
 
 func (Catalog) Resolve(site Site, taskID string) (Command, error) {
+	manager := "bun"
+	if site.Runtime == jsruntime.Node {
+		manager = "npm"
+	}
 	if taskID == "install" {
-		return Command{Executable: "bun", Args: []string{"install"}, Dir: site.Root}, nil
+		args := []string{"install"}
+		if site.Runtime == jsruntime.Node {
+			for _, dependency := range site.Dependencies {
+				if strings.HasPrefix(dependency, "file:../../layers/") {
+					// npm otherwise links local layers without their dependencies.
+					args = append(args, "--install-links")
+					break
+				}
+			}
+		}
+		return Command{Executable: manager, Args: args, Dir: site.Root}, nil
 	}
 	name, ok := strings.CutPrefix(taskID, "script:")
 	if !ok || !validScriptName(name) || site.Scripts[name] == "" {
 		return Command{}, ErrTaskNotFound
 	}
-	return Command{Executable: "bun", Args: []string{"run", name}, Dir: site.Root}, nil
+	args := []string{"run", name}
+	if site.Runtime == jsruntime.Bun {
+		// Respect an explicit Bun choice even for a Node shebang on a
+		// machine with both tools. Leave pre-choice sites unchanged.
+		args = []string{"run", "--bun", name}
+	}
+	return Command{Executable: manager, Args: args, Dir: site.Root}, nil
 }
 
 func scriptTask(name string) Task {

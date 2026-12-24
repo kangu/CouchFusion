@@ -1,5 +1,5 @@
 import { computed, reactive, watch } from 'vue'
-import type { CodingProvider, ConfigSource, EffectiveConfig, WorkspaceConfigEdit } from '../types/api'
+import type { CodingProvider, ConfigSource, EffectiveConfig, SiteRuntime, WorkspaceConfigEdit } from '../types/api'
 import { branchError, isAbsolutePath, moduleNameError, remoteError, starterLabels, type Section, type SettingValue, type StarterKey } from '../utils/configuration'
 
 export interface Setting<T extends SettingValue = SettingValue> {
@@ -74,6 +74,8 @@ export function useConfigDraft(read: () => EffectiveConfig) {
     const root = field('general', 'workspace.defaultRoot', 'Default project root',
       config.workspace.defaultRoot, parent?.workspace.defaultRoot,
       value => value === '.' || isAbsolutePath(value) ? '' : 'Enter an absolute path or a single dot for the current directory.')
+    const runtime = field<SiteRuntime>('general', 'workspace.runtime', 'Runtime for new sites',
+      config.workspace.runtime ?? 'bun', parent?.workspace.runtime)
     const starters = (Object.keys(starterLabels) as StarterKey[]).flatMap((key) => {
       const repo = config.repos[key]
       if (!repo) return []
@@ -117,7 +119,7 @@ export function useConfigDraft(read: () => EffectiveConfig) {
     const active = fields.filter(entry => !hiddenByRemoval(entry.path))
     const changes = active.filter(entry => entry.changed)
     const errors = active.filter(entry => entry.error)
-    return { root, tool, starters, modules, selection, changes, errors }
+    return { root, runtime, tool, starters, modules, selection, changes, errors }
   })
 
   function addModule(name: string) {
@@ -153,7 +155,9 @@ export function useConfigDraft(read: () => EffectiveConfig) {
       } else if (path === 'agent.provider') {
         result.agent = { provider: value as CodingProvider }
       } else if (path === 'workspace.defaultRoot') {
-        result.workspace = { defaultRoot: value as string }
+        result.workspace = { ...result.workspace, defaultRoot: value as string }
+      } else if (path === 'workspace.runtime') {
+        result.workspace = { ...result.workspace, runtime: value as SiteRuntime }
       } else if (path === 'prompts.defaultLayerSelection') {
         result.prompts = { defaultLayerSelection: [...value as string[]] }
       } else {

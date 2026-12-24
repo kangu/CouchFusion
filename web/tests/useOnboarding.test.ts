@@ -11,6 +11,16 @@ function state(value: Partial<OnboardingState> = {}): OnboardingState {
 }
 
 describe('onboarding milestone derivation', () => {
+  it('requires only the selected site runtime', () => {
+    const start = { state: state(), process: undefined, workspaceValid: false, siteValid: false, componentValid: false }
+    const bunOnly = { ...health, node: { available: false } }
+    const nodeOnly = { ...health, bun: { available: false } }
+    expect(deriveOnboardingMilestone({ ...start, health: bunOnly })).toBe(2)
+    expect(deriveOnboardingMilestone({ ...start, health: nodeOnly, runtime: 'node' })).toBe(2)
+    expect(deriveOnboardingMilestone({ ...start, health: bunOnly, runtime: 'node' })).toBe(1)
+    expect(deriveOnboardingMilestone({ ...start, health: nodeOnly, runtime: 'bun' })).toBe(1)
+  })
+
   it('only asks for system settings before a workspace or job and preserves existing journeys', () => {
     expect(needsSystemSettings(undefined)).toBe(false)
     expect(needsSystemSettings(state({ status: 'not_started' }))).toBe(true)

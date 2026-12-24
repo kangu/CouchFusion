@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useConfigDraft } from '../../composables/useConfigDraft'
-import { displayValue, moduleNameError, starterLabels, toolLabels, type Section } from '../../utils/configuration'
+import { displayValue, moduleNameError, runtimeLabels, starterLabels, toolLabels, type Section } from '../../utils/configuration'
 import type { AgentReadiness, CodingProvider, EffectiveConfig, WorkspaceConfigEdit } from '../../types/api'
 import ConfigReview from './ConfigReview.vue'
 import SettingField from './SettingField.vue'
@@ -163,6 +163,14 @@ function cancelDiscard() {
             <template #default="{ attributes }">
               <input v-bind="{ ...attributes, name: 'defaultRoot' }" v-model="model.root.value" spellcheck="false" autocapitalize="off">
             </template>
+          </SettingField>
+          <SettingField :field="model.runtime" group hint="You can choose again when creating a site. Existing sites keep their runtime.">
+            <div class="coding-tools" role="radiogroup" aria-labelledby="workspace.runtime-label" aria-describedby="workspace.runtime-note">
+              <label v-for="(label, value) in runtimeLabels" :key="value">
+                <input v-model="model.runtime.value" type="radio" name="runtime" :value="value">
+                {{ label }}
+              </label>
+            </div>
           </SettingField>
           <SettingField v-if="model.tool" :field="model.tool" group>
             <div class="coding-tools" role="radiogroup" aria-labelledby="agent.provider-label" aria-describedby="tool-instructions">

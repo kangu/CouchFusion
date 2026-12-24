@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { DependencyHealth } from '../../types/api'
 
-const props = defineProps<{ name: string; component: string; health: DependencyHealth; repairable?: boolean; busy?: boolean }>()
+const props = defineProps<{ name: string; component: string; health: DependencyHealth; repairable?: boolean; busy?: boolean; installState?: string }>()
 const emit = defineEmits<{ repair: [component: string] }>()
 const confirming = ref(false)
 const opener = ref<HTMLButtonElement>()
@@ -11,7 +11,7 @@ const method = computed(() => {
   const { component, health } = props
   if (health.available || !props.repairable) return ''
   if (component === 'bun' && health.installMethod === 'bun') return 'the Bun installer'
-  if (component !== 'git' && component !== 'couchdb') return ''
+  if (!['git', 'node', 'couchdb'].includes(component)) return ''
   if (health.installMethod === 'homebrew') return 'Homebrew'
   return health.installMethod === 'apt' ? 'apt' : ''
 })
@@ -31,23 +31,25 @@ function submit() {
 </script>
 
 <template>
-  <article class="health-card" :class="{ 'health-card--down': !health.available }">
+  <article class="health-card" :class="{ 'health-card--down': !installState && !health.available }">
     <header>
-      <span class="signal" :class="{ 'signal--danger': !health.available }" />
+      <span class="signal" :class="{ 'signal--waiting': installState, 'signal--danger': !installState && !health.available }" />
       <h2>{{ name }}</h2>
     </header>
-    <p v-if="health.available" class="health-card__state">
+    <p v-if="installState" class="health-card__state" role="status">{{ installState }}</p>
+    <p v-else-if="health.available" class="health-card__state">
       Available <code v-if="health.version">{{ health.version }}</code>
     </p>
     <p v-else class="health-card__state">{{ health.problem || (method ? 'Missing' : 'Unavailable') }}</p>
     <small v-if="health.available && health.problem">{{ health.problem }}</small>
     <small v-if="health.path">{{ health.path }}</small>
-    <template v-if="method">
+    <template v-if="method && !installState">
       <button v-if="!confirming" ref="opener" type="button" class="compact-button" :disabled="busy" @click="review(true)">Set up {{ name }}</button>
       <div v-else class="repair-confirm" @keydown.esc.prevent="review(false)">
         <p>Install {{ name }} on this computer using {{ method }}?</p>
         <p v-if="component === 'couchdb'">This starts a database on 127.0.0.1:5984 and saves its admin login locally. You can view the password once.</p>
         <p v-if="component === 'bun'">This downloads Bun from bun.com and updates your shell profile.</p>
+        <p v-if="component === 'node'">This installs Node.js and npm for local site tasks. Existing sites keep their runtime.</p>
         <p v-if="method === 'apt'">This uses existing sudo access. CouchFusion won’t ask for a password.</p>
         <div class="button-row">
           <button ref="back" type="button" class="compact-button" @click="review(false)">Back</button>
@@ -55,8 +57,8 @@ function submit() {
         </div>
       </div>
     </template>
-    <div v-else-if="repairable && !health.available" class="manual-repair">
-      <p v-if="component === 'node'">Install Node.js LTS from nodejs.org and verify with <code>node --version</code>.</p>
+    <div v-else-if="repairable && !health.available && !installState" class="manual-repair">
+      <p v-if="component === 'node'">Install Node.js LTS with npm from nodejs.org. Check <code>node --version</code> and <code>npm --version</code>.</p>
       <p v-else-if="component === 'git'">Use your system’s package manager and verify with <code>git --version</code>.</p>
       <p v-else-if="component === 'bun'">Follow the setup at bun.com and verify with <code>bun --version</code>.</p>
       <p v-else>Follow the single-node setup at docs.couchdb.org and check the service on 127.0.0.1:5984.</p>

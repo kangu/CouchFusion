@@ -1,4 +1,10 @@
-import type { CodingProvider, ConfigSource, WorkspaceConfigEdit } from '../types/api'
+import type { CodingProvider, ConfigSource, Site, SiteRuntime, WorkspaceConfigEdit } from '../types/api'
+
+export const runtimeLabels: Record<SiteRuntime, string> = { bun: 'Bun', node: 'Node.js with npm' }
+
+export function siteRuntimeLabel(site: Site) {
+  return site.runtime ? runtimeLabels[site.runtime] : site.packageManager || runtimeLabels.bun
+}
 
 export const toolLabels: Record<CodingProvider, string> = { off: 'Off', codex: 'Codex', claude: 'Claude Code' }
 
@@ -18,6 +24,7 @@ export const sourceLabels: Record<ConfigSource, string> = {
 }
 
 export function displayValue(value?: SettingValue, path?: string) {
+  if (path === 'workspace.runtime' && typeof value === 'string') return runtimeLabels[value as SiteRuntime] || value
   if (path === 'agent.provider' && typeof value === 'string') return toolLabels[value as CodingProvider] || 'Off'
   if (Array.isArray(value)) return value.length ? value.join(', ') : 'No modules'
   if (typeof value === 'boolean') return value ? 'Enabled' : 'Disabled'

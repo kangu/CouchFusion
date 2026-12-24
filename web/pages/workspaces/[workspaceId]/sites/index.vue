@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { workspaceActivityKey } from '../../../../composables/useNavigationData'
 import { siteStatus } from '../../../../utils/navigation'
+import { siteRuntimeLabel } from '../../../../utils/configuration'
 import '../../../../assets/css/studio-sites.css'
 
 definePageMeta({ middleware: 'workspace', key: route => route.path })
@@ -60,7 +61,7 @@ const matching = computed(() => filter.value === 'All sites' || !activity?.value
             <h2><SiteMark :index="mark" />{{ site.name }}</h2>
             <code :title="site.root">{{ path }}</code>
             <p>{{ site.modules.join(' · ') || 'No modules' }}</p>
-            <small>{{ site.packageManager || 'Package manager unknown' }} · {{ site.dependenciesInstalled ? 'Dependencies installed' : 'Install required' }}</small>
+            <small>{{ siteRuntimeLabel(site) }} · {{ site.dependenciesInstalled ? 'Dependencies installed' : 'Install required' }}</small>
           </div>
           <div v-if="status.label !== 'Unknown'" class="sites-state" :class="{ 'is-running': status.label === 'Running' }">
             <span>{{ status.label }}</span><code v-if="status.port">:{{ status.port }}</code>
@@ -76,6 +77,7 @@ const matching = computed(() => filter.value === 'All sites' || !activity?.value
     </div>
   </section>
   <SiteWizard v-if="wizard && effective && (local || expired)" open :expired="expired" :busy="busy" :error="submitError"
+    :default-runtime="effective.config.workspace.runtime"
     :default-branch="effective.config.repos.new?.branch" :modules="Object.keys(effective.config.modules)"
     :default-modules="effective.config.prompts.defaultLayerSelection" @close="wizard = false" @submit="create" />
 </template>

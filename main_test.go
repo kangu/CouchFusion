@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +21,52 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/couchdb"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
 )
+
+func TestLegacyPreflightHonorsNodeWithoutInstallingBun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell fixtures")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	for name, version := range map[string]string{"node": "v22.14.0", "npm": "10.8.2"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho "+version+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ensureSiteRuntime(t.Context(), "node", false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkspacePreflightUsesTheWorkspaceRuntimeForSitesAndLayers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell fixtures")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", dir)
+	for _, root := range []string{"apps", "layers"} {
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, data := range map[string]string{
+		"git":                      "#!/bin/sh\necho 'git version 2.45.0'\n",
+		"node":                     "#!/bin/sh\necho v18.0.0\n",
+		config.WorkspaceConfigName: "workspace:\n  runtime: node\n",
+	} {
+		if err := os.WriteFile(file, []byte(data), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Stop at the deliberately incompatible Node version, before any setup.
+	for _, run := range []func(context.Context, *app.Service, []string) error{runNew, runCreateLayer} {
+		if err := run(t.Context(), nil, []string{"--name", "example"}); err == nil || !strings.Contains(err.Error(), "Node.js preflight failed") {
+			t.Fatalf("ignored the workspace runtime: %v", err)
+		}
+	}
+}
 
 func TestNewUIServiceUsesSavedToolWithoutRestart(t *testing.T) {
 	home := t.TempDir()

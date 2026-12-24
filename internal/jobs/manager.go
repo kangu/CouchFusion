@@ -42,6 +42,8 @@ type Event struct {
 	Stream string    `json:"stream,omitempty"`
 	Code   string    `json:"code"`
 	Text   string    `json:"text"`
+	// Percent measures the current operation only. Zero means no measurement yet.
+	Percent int `json:"percent,omitempty"`
 }
 
 type SafeError struct {
@@ -69,6 +71,7 @@ type Snapshot struct {
 
 type Reporter interface {
 	Event(level, code, text string)
+	Progress(code, text string, percent int)
 	Secret(value string)
 }
 
@@ -459,13 +462,24 @@ func (m *Manager) finish(id string, contextErr, runErr error, panicked bool) {
 }
 
 func (r jobReporter) Event(level, code, text string) {
+	r.report(Event{Level: level, Code: code, Text: text})
+}
+
+func (r jobReporter) Progress(code, text string, percent int) {
+	if percent < 0 || percent > 100 {
+		percent = 0
+	}
+	r.report(Event{Level: "info", Code: code, Text: text, Percent: percent})
+}
+
+func (r jobReporter) report(event Event) {
 	r.manager.mu.Lock()
 	defer r.manager.mu.Unlock()
 	state, exists := r.manager.jobs[r.jobID]
 	if !exists || terminal(state.snapshot.Status) {
 		return
 	}
-	r.manager.addEventLocked(state, level, code, text)
+	r.manager.recordEventLocked(state, event)
 }
 
 func (r jobReporter) Secret(value string) {
@@ -480,14 +494,16 @@ func (r jobReporter) Secret(value string) {
 }
 
 func (m *Manager) addEventLocked(state *job, level, code, text string) {
+	m.recordEventLocked(state, Event{Level: level, Code: code, Text: text})
+}
+
+func (m *Manager) recordEventLocked(state *job, event Event) {
 	state.nextEventID++
-	event := Event{
-		ID:    state.nextEventID,
-		Time:  m.options.Now(),
-		Level: strings.TrimSpace(level),
-		Code:  strings.TrimSpace(code),
-		Text:  m.redactor.Text(text),
-	}
+	event.ID = state.nextEventID
+	event.Time = m.options.Now()
+	event.Level = strings.TrimSpace(event.Level)
+	event.Code = strings.TrimSpace(event.Code)
+	event.Text = m.redactor.Text(event.Text)
 	state.snapshot.Events = append(state.snapshot.Events, event)
 	if excess := len(state.snapshot.Events) - m.options.MaxEvents; excess > 0 {
 		state.snapshot.Events = append([]Event{}, state.snapshot.Events[excess:]...)

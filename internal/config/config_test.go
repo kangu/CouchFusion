@@ -26,6 +26,19 @@ func TestLoadEffectiveUsesEmbeddedDefaultsWhenFilesAreMissing(t *testing.T) {
 	}
 }
 
+func TestLegacyCompleteConfigurationIncludesDefaultRuntime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	writeConfigFixture(t, path, `repos:
+  init: {url: /tmp/layers, branch: main}
+  new: {url: /tmp/app, branch: main}
+  create_layer: {url: /tmp/layer, branch: main}
+`)
+	cfg, _, err := Load(path)
+	if err != nil || cfg.Workspace.Runtime != "bun" {
+		t.Fatalf("expected Bun as legacy default, got %+v, %v", cfg, err)
+	}
+}
+
 func TestLoadEffectiveMergesGlobalAndWorkspaceValuesWithSources(t *testing.T) {
 	base := t.TempDir()
 	globalPath := filepath.Join(base, "global.yaml")

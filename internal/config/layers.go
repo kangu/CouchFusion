@@ -73,6 +73,7 @@ type ModuleOverride struct {
 
 type WorkspaceOverride struct {
 	DefaultRoot *string `yaml:"defaultRoot,omitempty" json:"defaultRoot,omitempty"`
+	Runtime     *string `yaml:"runtime,omitempty" json:"runtime,omitempty"`
 }
 
 type PromptOverride struct {
@@ -265,6 +266,10 @@ func applyOverride(cfg *Config, sources SourceMap, override Override, source Sou
 		cfg.Workspace.DefaultRoot = *override.Workspace.DefaultRoot
 		sources["workspace.defaultRoot"] = source
 	}
+	if override.Workspace != nil && override.Workspace.Runtime != nil {
+		cfg.Workspace.Runtime = *override.Workspace.Runtime
+		sources["workspace.runtime"] = source
+	}
 	if override.Prompts != nil && override.Prompts.DefaultLayerSelection != nil {
 		cfg.Prompts.DefaultLayerSelection = append([]string{}, (*override.Prompts.DefaultLayerSelection)...)
 		sources["prompts.defaultLayerSelection"] = source
@@ -275,6 +280,7 @@ func sourcesForConfig(cfg Config, source Source) SourceMap {
 	sources := SourceMap{
 		"agent.provider":                source,
 		"workspace.defaultRoot":         source,
+		"workspace.runtime":             source,
 		"prompts.defaultLayerSelection": source,
 	}
 	for key := range cfg.Repos {

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +141,27 @@ func TestManagerFindsActiveProcessByOwner(t *testing.T) {
 	waitForStatus(t, manager, started.ID, Stopped)
 	if _, err := manager.Find("w", "s", "script:dev"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Find() after stop error = %v", err)
+	}
+}
+
+func TestStopInterruptsThePackageManagerAndDevServer(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("uses POSIX signals")
+	}
+	manager := newTestManager(t, Options{StopGrace: 3 * time.Second})
+	started, err := manager.Start(t.Context(), StartRequest{
+		WorkspaceID: "w", SiteID: "npm-site", TaskID: "script:dev", Command: helperCommand(t.TempDir(), "wrapper"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForEventText(t, manager, started.ID, "child ready")
+	if err := manager.Stop(t.Context(), started.ID); err != nil {
+		t.Fatal(err)
+	}
+	stopped := waitForStatus(t, manager, started.ID, Stopped)
+	if !hasEventText(stopped.Events, "child interrupted") {
+		t.Fatalf("dev server was left running: %+v", stopped.Events)
 	}
 }
 
@@ -369,6 +392,23 @@ func TestProcessHelper(t *testing.T) {
 	}
 	mode := os.Args[separator+1]
 	switch mode {
+	case "wrapper":
+		cmd := exec.Command(os.Args[0], "-test.run=^TestProcessHelper$", "--", "server")
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+	case "server":
+		interrupts := make(chan os.Signal, 1)
+		signal.Notify(interrupts, os.Interrupt)
+		defer signal.Stop(interrupts)
+		fmt.Fprintln(os.Stdout, "child ready")
+		select {
+		case <-interrupts:
+			fmt.Fprintln(os.Stdout, "child interrupted")
+		case <-time.After(1500 * time.Millisecond):
+			fmt.Fprintln(os.Stdout, "interrupt missed")
+		}
 	case "output":
 		root, _ := os.Getwd()
 		fmt.Fprintln(os.Stdout, "stdout line")

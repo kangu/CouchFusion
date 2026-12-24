@@ -149,20 +149,23 @@ func installDarwin(ctx context.Context, runner CommandRunner, adminUser, passwor
 }
 
 func buildDarwinInstallScript() string {
-	return darwinHomebrewPrelude() + `
+	return progressPrelude + darwinHomebrewPrelude() + `
 set -euo pipefail
 ensure_homebrew
 ensure_homebrew_shellenv_profiles
+cf_progress brew.update
 brew update
+cf_progress brew.install
 brew list couchdb >/dev/null 2>&1 || brew install couchdb
 `
 }
 
 func buildDarwinConfigScript(adminUser, password string) string {
-	return fmt.Sprintf(darwinHomebrewPrelude()+`
+	return progressPrelude + fmt.Sprintf(darwinHomebrewPrelude()+`
 set -euo pipefail
 ensure_homebrew
 ensure_homebrew_shellenv_profiles
+cf_progress configure
 BREW_PREFIX="$(brew --prefix)"
 CONF_FILE="$BREW_PREFIX/etc/local.ini"
 LOCAL_D="$BREW_PREFIX/etc/local.d"
@@ -203,8 +206,10 @@ port = 5984
 n = 1
 EOF
 chmod 0644 "$LOCAL_D/10-single-node.ini"
+cf_progress start
 brew services stop couchdb >/dev/null 2>&1 || true
 brew services start couchdb
+cf_progress verify
 `, shellEscape(adminUser), shellEscape(password))
 }
 
@@ -262,26 +267,38 @@ func installLinux(ctx context.Context, runner CommandRunner, adminUser, password
 }
 
 func buildLinuxInstallScript(adminUser, password, cookie string) string {
-	return fmt.Sprintf(`
+	return progressPrelude + fmt.Sprintf(`
 set -euo pipefail
 . /etc/os-release
 if [ -z "${VERSION_CODENAME:-}" ]; then
   echo "Unsupported Linux distribution: missing VERSION_CODENAME" >&2
   exit 1
 fi
+apt_progress=()
+if [ "${COUCHFUSION_WEB_INSTALL:-}" = 1 ]; then
+  apt_progress=(-o APT::Status-Fd=1)
+fi
+cf_progress update
 sudo -v
 sudo apt update -y
-sudo apt install -y curl apt-transport-https gnupg debconf-utils openssl
+cf_progress dependencies
+sudo apt install -y curl apt-transport-https gnupg debconf-utils openssl "${apt_progress[@]}"
+cf_progress repository
 curl -fsSL https://couchdb.apache.org/repo/keys.asc | gpg --dearmor | sudo tee /usr/share/keyrings/couchdb-archive-keyring.gpg >/dev/null
 echo "deb [signed-by=/usr/share/keyrings/couchdb-archive-keyring.gpg] https://apache.jfrog.io/artifactory/couchdb-deb/ ${VERSION_CODENAME} main" | sudo tee /etc/apt/sources.list.d/couchdb.list >/dev/null
+cf_progress refresh
 sudo apt update -y
+cf_progress configure
 echo "couchdb couchdb/mode select standalone" | sudo debconf-set-selections
 echo "couchdb couchdb/bindaddress string 127.0.0.1" | sudo debconf-set-selections
 echo "couchdb couchdb/cookie string %[3]s" | sudo debconf-set-selections
 echo "couchdb couchdb/adminpass password %[2]s" | sudo debconf-set-selections
 echo "couchdb couchdb/adminpass_again password %[2]s" | sudo debconf-set-selections
-sudo DEBIAN_FRONTEND=noninteractive apt install -y couchdb
+cf_progress packages
+sudo DEBIAN_FRONTEND=noninteractive apt install -y couchdb "${apt_progress[@]}"
+cf_progress start
 sudo systemctl restart couchdb
+cf_progress verify
 `, shellEscape(adminUser), shellEscape(password), shellEscape(cookie))
 }
 

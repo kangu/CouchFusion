@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 	"github.com/nuxt-apps/couchfusion/internal/registry"
 )
 
@@ -40,6 +42,7 @@ type Site struct {
 	Root                  string            `json:"root"`
 	PackageName           string            `json:"packageName,omitempty"`
 	PackageManager        string            `json:"packageManager,omitempty"`
+	Runtime               string            `json:"runtime,omitempty"`
 	Modules               []string          `json:"modules"`
 	Scripts               map[string]string `json:"scripts"`
 	Dependencies          map[string]string `json:"dependencies"`
@@ -151,7 +154,12 @@ func (Inspector) Site(ctx context.Context, workspaceRoot, siteID string) (Site, 
 	if err != nil {
 		return Site{}, err
 	}
+	return InspectSiteRoot(siteRoot, siteID), nil
+}
 
+// InspectSiteRoot reads a site at an already resolved, trusted path. Both the
+// task catalog and the coding tool's completion hook must use the same choice.
+func InspectSiteRoot(siteRoot, siteID string) Site {
 	site := Site{
 		ID:              siteID,
 		Name:            siteID,
@@ -166,6 +174,7 @@ func (Inspector) Site(ctx context.Context, workspaceRoot, siteID string) (Site, 
 	metadata := struct {
 		AppName string   `json:"appName"`
 		Modules []string `json:"modules"`
+		Runtime string   `json:"runtime"`
 	}{}
 	if err := decodeOptionalJSON(filepath.Join(siteRoot, "couchfusion.json"), &metadata); err != nil {
 		site.Warnings = append(site.Warnings, Warning{Code: "site.metadata_invalid", Message: "Could not read couchfusion.json"})
@@ -174,6 +183,11 @@ func (Inspector) Site(ctx context.Context, workspaceRoot, siteID string) (Site, 
 			site.Name = metadata.AppName
 		}
 		site.Modules = append(site.Modules, metadata.Modules...)
+		if jsruntime.Valid(metadata.Runtime) {
+			site.Runtime = metadata.Runtime
+		} else if metadata.Runtime != "" {
+			site.Warnings = append(site.Warnings, Warning{Code: "site.runtime_invalid", Message: "Unknown site runtime in couchfusion.json"})
+		}
 	}
 
 	packageData := struct {
@@ -204,7 +218,15 @@ func (Inspector) Site(ctx context.Context, workspaceRoot, siteID string) (Site, 
 			site.Lockfiles = append(site.Lockfiles, name)
 		}
 	}
-	return site, nil
+	// Legacy sites have no explicit selection. Honor a declared npm project
+	// or an unambiguous npm lock. Keep the original Bun command otherwise.
+	if site.Runtime == "" {
+		manager, _, _ := strings.Cut(site.PackageManager, "@")
+		if manager == "npm" || manager == "" && slices.Equal(site.Lockfiles, []string{"package-lock.json"}) {
+			site.Runtime = jsruntime.Node
+		}
+	}
+	return site
 }
 
 func containedChild(parent, childID string) (string, error) {

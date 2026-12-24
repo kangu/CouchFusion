@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nuxt-apps/couchfusion/internal/couchdb"
+	"github.com/nuxt-apps/couchfusion/internal/jobs"
 )
 
 type repairHost struct {
@@ -124,14 +125,24 @@ func existingCouchDB() bool {
 // inherit the terminal. For web jobs, send the script over a pipe (it may
 // contain a generated password), detach its input and fail closed if sudo
 // authorization expires midway through installation.
-type webInstallRunner struct{}
+type webInstallRunner struct {
+	onOutput func(string)
+}
+
+func couchDBRunner(ctx context.Context, reporter jobs.Reporter) webInstallRunner {
+	return webInstallRunner{onOutput: couchdb.InstallProgress(func(stage, text string, percent int) {
+		if ctx.Err() == nil {
+			reporter.Progress("couchdb."+stage, text, percent)
+		}
+	})}
+}
 
 func (r webInstallRunner) Run(ctx context.Context, name string, args ...string) error {
 	_, err := r.Output(ctx, name, args...)
 	return err
 }
 
-func (webInstallRunner) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
+func (r webInstallRunner) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if name != "bash" || len(args) != 2 || args[0] != "-lc" {
 		return nil, errors.New("unsupported installer command")
 	}
@@ -146,7 +157,7 @@ sudo() {
   fi
 }
 `
-	return runRepairCommand(ctx, os.Environ(), prelude+args[1])
+	return runRepairCommand(ctx, os.Environ(), prelude+args[1], r.onOutput)
 }
 
 // Bun supplies its own environment, including BUN_INSTALL and PATH. Give
@@ -162,5 +173,5 @@ func (webBunRunner) Output(ctx context.Context, env []string, name string, args 
 	if name != "bash" || len(args) != 2 || args[0] != "-c" {
 		return nil, errors.New("unsupported installer command")
 	}
-	return runRepairCommand(ctx, env, args[1])
+	return runRepairCommand(ctx, env, args[1], nil)
 }

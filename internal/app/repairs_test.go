@@ -18,7 +18,7 @@ func TestCancelledRepairKeepsLeaseUntilPackageCommandSettles(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("uses a POSIX package stub")
 	}
-	for _, component := range []string{"git", "bun"} {
+	for _, component := range []string{"git", "bun", "node", "couchdb"} {
 		t.Run(component, func(t *testing.T) { checkCancelledRepair(t, component) })
 	}
 }
@@ -55,13 +55,17 @@ touch "$REPAIR/finished"
 	}()
 	done := make(chan struct{})
 	first, err := manager.Start(jobs.Request{Type: "dependency.install." + component, SystemScope: "dependencies",
-		Run: func(ctx context.Context, _ jobs.Reporter) error {
+		Run: func(ctx context.Context, reporter jobs.Reporter) error {
 			defer close(done)
 			if component == "bun" {
 				return (webBunRunner{}).Run(ctx, os.Environ(), "bash", "-c", `printf '%s\n' 'exec "$REPAIR/package" >/dev/null 2>&1' | bash
 touch "$REPAIR/next"`)
 			}
-			return (webInstallRunner{}).Run(ctx, "bash", "-lc", `"$REPAIR/package" >/dev/null 2>&1
+			runner := webInstallRunner{}
+			if component == "couchdb" {
+				runner = couchDBRunner(ctx, reporter)
+			}
+			return runner.Run(ctx, "bash", "-lc", `"$REPAIR/package" >/dev/null 2>&1
 touch "$REPAIR/next"`)
 		}})
 	if err != nil {
@@ -218,13 +222,13 @@ func TestRepairPreservesStoredOrStoppedCouchDB(t *testing.T) {
 }
 
 func TestRepairRechecksSupportBeforeJobCreation(t *testing.T) {
-	for _, component := range []string{"git", "bun", "couchdb"} {
+	for _, component := range []string{"git", "bun", "node", "couchdb"} {
 		t.Run(component, func(t *testing.T) {
 			health := &healthFake{}
 			installer := &installerFake{}
 			service := newServiceForTest(t, Dependencies{Health: health, Installer: installer})
 			for _, status := range []DependencyHealth{{Problem: "Install manually"}, {Available: true, InstallMethod: "apt"}} {
-				health.result = Health{Git: status, Bun: status, CouchDB: status}
+				health.result = Health{Git: status, Bun: status, Node: status, CouchDB: status}
 				job, err := service.InstallDependency(t.Context(), component, "owner")
 				if err == nil || job.ID != "" {
 					t.Fatalf("unexpected install %+v, %v", job, err)

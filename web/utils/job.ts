@@ -7,6 +7,7 @@ const titles: Record<string, string> = {
   'component-registry.rebuild': 'Rebuild component registry',
   'dependency.install.git': 'Install Git',
   'dependency.install.bun': 'Install Bun',
+  'dependency.install.node': 'Install Node.js with npm',
   'dependency.install.couchdb': 'Install CouchDB',
 }
 

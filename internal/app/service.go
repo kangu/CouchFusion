@@ -23,6 +23,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/gitsetup"
 	"github.com/nuxt-apps/couchfusion/internal/gitutil"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
+	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
 	"github.com/nuxt-apps/couchfusion/internal/preview"
 	"github.com/nuxt-apps/couchfusion/internal/processes"
@@ -398,15 +399,15 @@ func (s *Service) InstallDependency(ctx context.Context, component, sessionID st
 		return jobs.Snapshot{}, MapError(err)
 	}
 	component = strings.ToLower(strings.TrimSpace(component))
-	if component != "git" && component != "bun" && component != "couchdb" {
-		return jobs.Snapshot{}, ValidationError("component", "Component must be git, bun, or couchdb")
+	if component != "git" && component != "bun" && component != "node" && component != "couchdb" {
+		return jobs.Snapshot{}, ValidationError("component", "Component must be git, bun, node, or couchdb")
 	}
 	// A browser may have been open for hours. Never trust an old health check.
 	health, err := s.dependencies.Health.Check(ctx, "")
 	if err != nil {
 		return jobs.Snapshot{}, MapError(err)
 	}
-	status := map[string]DependencyHealth{"git": health.Git, "bun": health.Bun, "couchdb": health.CouchDB}[component]
+	status := map[string]DependencyHealth{"git": health.Git, "bun": health.Bun, "node": health.Node, "couchdb": health.CouchDB}[component]
 	if status.Available || status.InstallMethod == "" {
 		return jobs.Snapshot{}, &Error{Code: ErrorConflict, Message: "Setup has changed. Run checks again before installing."}
 	}
@@ -446,6 +447,9 @@ func (s *Service) CreateSiteAtRoot(ctx context.Context, root string, request Cre
 }
 
 func validateCreateSiteRequest(request CreateSiteRequest) error {
+	if request.Runtime != "" && !jsruntime.Valid(request.Runtime) {
+		return ValidationError("runtime", "Choose Bun or Node.js")
+	}
 	if strings.TrimSpace(request.Name) == "" {
 		return ValidationError("name", "Site name is required")
 	}
@@ -664,6 +668,13 @@ func (s *Service) RunTask(ctx context.Context, workspaceID, siteID, taskID, sess
 		SiteID:      site.ID,
 		SessionID:   sessionID,
 		Run: func(jobContext context.Context, reporter jobs.Reporter) error {
+			if task.ID == "install" {
+				label := "Installing site dependencies with Bun"
+				if site.Runtime == jsruntime.Node {
+					label = "Installing site dependencies with npm"
+				}
+				reporter.Event("info", "site.install", label)
+			}
 			if err := s.dependencies.Commands.Run(jobContext, command, reporter); err != nil {
 				return &Error{Code: ErrorProcess, Message: "Task execution failed", cause: err}
 			}
@@ -903,7 +914,7 @@ func (h registryCompletionHook) Complete(ctx context.Context, request conversati
 	if h.tasks == nil || h.commands == nil {
 		return model.RegistryResult{State: model.RegistryFailed, Problem: "Registry rebuild failed"}
 	}
-	site := project.Site{ID: request.SiteID, Root: request.SiteRoot, Scripts: map[string]string{"registry:build": "managed"}}
+	site := project.InspectSiteRoot(request.SiteRoot, request.SiteID)
 	if !hasComponentRegistryTask(h.tasks.Tasks(site)) {
 		return model.RegistryResult{State: model.RegistryFailed, Problem: "Registry rebuild failed"}
 	}
@@ -924,6 +935,7 @@ func (h registryCompletionHook) Complete(ctx context.Context, request conversati
 type boundedAgentReporter struct{}
 
 func (boundedAgentReporter) Event(string, string, string) {}
+func (boundedAgentReporter) Progress(string, string, int) {}
 func (boundedAgentReporter) Secret(string)                {}
 
 func generatedComponentID(changes []model.ChangedFile) string {
@@ -1025,7 +1037,10 @@ func (workspaceProvisioner) CreateSite(ctx context.Context, cfg config.Config, r
 	if request.Username != "" || request.Password != "" {
 		auth = &workspace.AuthCredentials{Username: request.Username, Password: request.Password}
 	}
-	return workspace.CreateSite(ctx, &cfg, workspace.CreateSiteRequest{Root: root, Name: request.Name, Modules: append([]string{}, request.Modules...), DBLoginPrefix: request.DBLoginPrefix, Branch: request.Branch, Force: request.Force, Auth: auth}, workspace.Dependencies{Events: workspaceEventReporter{reporter: reporter}})
+	return workspace.CreateSite(ctx, &cfg, workspace.CreateSiteRequest{
+		Root: root, Name: request.Name, Runtime: request.Runtime, Modules: append([]string{}, request.Modules...),
+		DBLoginPrefix: request.DBLoginPrefix, Branch: request.Branch, Force: request.Force, Auth: auth,
+	}, workspace.Dependencies{Events: workspaceEventReporter{reporter: reporter}})
 }
 
 func (workspaceProvisioner) CreateLayer(ctx context.Context, cfg config.Config, root string, request CreateLayerRequest, reporter jobs.Reporter) error {
@@ -1061,24 +1076,30 @@ func (h systemHealth) Check(ctx context.Context, _ string) (Health, error) {
 	if err != nil {
 		return Health{}, err
 	}
-	bunStatus, err := bunProbe.Probe(ctx)
-	if err != nil {
+	bunCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	bunStatus, bunErr := bunProbe.Probe(bunCtx)
+	cancel()
+	if err := ctx.Err(); err != nil {
 		return Health{}, err
 	}
 	couchStatus, err := couchProbe.Probe(ctx)
 	if err != nil {
 		return Health{}, err
 	}
-	nodeStatus := probeCommand(ctx, "node", "--version")
+	host := inspectRepairHost(ctx)
 	health := Health{
 		Git:     DependencyHealth{Available: gitStatus.Available, Version: gitStatus.Version, Path: gitStatus.Path},
 		Bun:     DependencyHealth{Available: bunStatus.Available, Version: bunStatus.Version, Path: bunStatus.Path},
-		Node:    nodeStatus,
+		Node:    inspectNode(ctx, host),
 		CouchDB: DependencyHealth{Available: couchStatus.Running, Version: couchStatus.Version, URL: couchStatus.URL},
 	}
-	host := inspectRepairHost(ctx)
 	host.describe("git", &health.Git)
-	host.describe("bun", &health.Bun)
+	if bunErr != nil {
+		// A broken optional executable must not block a working Node site.
+		health.Bun = DependencyHealth{Problem: "Could not check Bun. Check its location on PATH."}
+	} else {
+		host.describe("bun", &health.Bun)
+	}
 	host.describe("couchdb", &health.CouchDB)
 	return health, nil
 }
@@ -1106,15 +1127,19 @@ func (systemInstaller) Install(ctx context.Context, component string, reporter j
 		}
 		return err
 	case "bun":
+		reporter.Event("info", "bun.install", "Downloading and setting up Bun")
 		result, err := (bun.Manager{AutoApprove: true, Shell: os.Getenv("SHELL"), Installer: bun.SystemInstaller{NonInteractive: true, Runner: webBunRunner{}}}).Ensure(ctx)
 		if err == nil {
 			reporter.Event("success", "bun.ready", "Bun is ready ("+result.Status.Version+")")
 		}
 		return err
+	case "node":
+		return installNode(ctx, reporter)
 	case "couchdb":
+		reporter.Event("info", "couchdb.check", "Checking for an existing CouchDB service")
 		result, err := (couchdb.Manager{
 			AutoApprove: true, FreshInstall: true,
-			Installer: couchdb.SystemInstaller{Runner: webInstallRunner{}, SkipPhoton: true},
+			Installer: couchdb.SystemInstaller{Runner: couchDBRunner(ctx, reporter), SkipPhoton: true},
 		}).Ensure(ctx)
 		if err == nil {
 			reporter.Event("success", "couchdb.ready", "CouchDB is ready ("+result.Status.Version+")")
@@ -1131,8 +1156,7 @@ func (systemInstaller) Install(ctx context.Context, component string, reporter j
 type execCommandRunner struct{}
 
 func (execCommandRunner) Run(ctx context.Context, command project.Command, reporter jobs.Reporter) error {
-	cmd := exec.CommandContext(ctx, command.Executable, command.Args...)
-	cmd.Dir = command.Dir
+	cmd := processes.TaskCommand(ctx, command)
 	wait, err := processes.StartWithOutput(cmd, func(stream, line string) {
 		level := "info"
 		if stream == "stderr" {

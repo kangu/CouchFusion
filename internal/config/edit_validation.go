@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 )
 
 var (
@@ -26,6 +28,9 @@ func validateEdit(edit Override) error {
 		default:
 			return fmt.Errorf("%w: unknown coding tool", ErrInvalidConfig)
 		}
+	}
+	if edit.Workspace != nil && edit.Workspace.Runtime != nil && !jsruntime.Valid(*edit.Workspace.Runtime) {
+		return fmt.Errorf("%w: choose Bun or Node.js", ErrInvalidConfig)
 	}
 	if edit.Workspace != nil && edit.Workspace.DefaultRoot != nil {
 		root := *edit.Workspace.DefaultRoot
@@ -77,7 +82,7 @@ func starterKey(key string) bool {
 }
 
 func resettable(path string) bool {
-	if path == "workspace.defaultRoot" || path == "prompts.defaultLayerSelection" || path == "agent.provider" {
+	if path == "workspace.defaultRoot" || path == "workspace.runtime" || path == "prompts.defaultLayerSelection" || path == "agent.provider" {
 		return true
 	}
 	parts := strings.Split(path, ".")

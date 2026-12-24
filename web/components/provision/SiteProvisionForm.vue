@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { branchError, projectNameError } from '../../utils/configuration'
+import { branchError, projectNameError, runtimeLabels } from '../../utils/configuration'
+import type { SiteRuntime } from '../../types/api'
 
 export interface SiteFormValue {
   name: string
+  runtime: SiteRuntime
   modules: string[]
   dbLoginPrefix: string
   branch: string
@@ -11,7 +13,7 @@ export interface SiteFormValue {
   password?: string
 }
 
-const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: string[]; busy?: boolean; expired?: boolean; defaultModules?: string[]; defaultBranch?: string | undefined }>(), {
+const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: string[]; busy?: boolean; expired?: boolean; defaultModules?: string[]; defaultBranch?: string | undefined; defaultRuntime?: SiteRuntime | undefined }>(), {
   modules: () => [],
   defaultModules: () => [],
   requiredModules: () => [],
@@ -19,7 +21,7 @@ const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: s
 const emit = defineEmits<{ submit: [value: SiteFormValue] }>()
 const step = ref(1)
 const form = reactive<SiteFormValue>({
-  name: '', dbLoginPrefix: '', branch: props.defaultBranch || 'main',
+  name: '', runtime: props.defaultRuntime ?? 'bun', dbLoginPrefix: '', branch: props.defaultBranch || 'main',
   modules: [...new Set([...props.requiredModules, ...props.defaultModules.filter(item => props.modules.includes(item))])],
 })
 const stepOneValid = computed(() => !projectNameError(form.name) && /^[a-z]{2}$/.test(form.dbLoginPrefix) && !branchError(form.branch))
@@ -77,6 +79,7 @@ function advanceOrSubmit() {
   <p v-if="!expired" class="eyebrow">Site provisioning · {{ step }}/3</p>
   <h2>{{ expired ? 'Site draft' : step === 3 ? 'Review site' : 'Create a site' }}</h2>
   <dl v-if="expired" class="review-list">
+    <div><dt>Runtime</dt><dd>{{ runtimeLabels[form.runtime] }}</dd></div>
     <div><dt>Site</dt><dd>{{ form.name }}</dd></div><div><dt>Database prefix</dt><dd>{{ form.dbLoginPrefix }}</dd></div>
     <div><dt>Branch</dt><dd>{{ form.branch }}</dd></div><div><dt>Modules</dt><dd>{{ form.modules.join(', ') || 'None' }}</dd></div>
   </dl>
@@ -87,6 +90,11 @@ function advanceOrSubmit() {
       <small v-show="form.name && projectNameError(form.name)" id="site-name-error" class="field-error">{{ projectNameError(form.name) }}</small>
       <label>Database login prefix<input v-model="form.dbLoginPrefix" name="dbLoginPrefix" pattern="[a-z]{2}" minlength="2" maxlength="2" required placeholder="ac" aria-describedby="db-login-prefix-help"></label>
       <p id="db-login-prefix-help" class="dialog__note">Exactly two lowercase letters. CouchFusion stores this as {{ form.dbLoginPrefix || '••' }}-.</p>
+      <label>Site runtime
+        <select v-model="form.runtime" name="runtime">
+          <option v-for="(label, value) in runtimeLabels" :key="value" :value="value">{{ label }}</option>
+        </select>
+      </label>
       <label>Starter branch<input v-model="form.branch" name="branch"></label>
       <small v-if="branchError(form.branch)" class="field-error">{{ branchError(form.branch) }}</small>
     </template>
@@ -109,6 +117,7 @@ function advanceOrSubmit() {
       </fieldset>
     </template>
     <dl v-else class="review-list">
+      <div><dt>Runtime</dt><dd>{{ runtimeLabels[form.runtime] }}</dd></div>
       <div><dt>Site</dt><dd>{{ form.name }}</dd></div><div><dt>Database prefix</dt><dd>{{ form.dbLoginPrefix }}-</dd></div><div><dt>Branch</dt><dd>{{ form.branch }}</dd></div><div><dt>Modules</dt><dd>{{ [...new Set([...requiredModules, ...form.modules])].join(', ') || 'None' }}</dd></div>
       <div v-if="auth"><dt>CouchDB</dt><dd>{{ siteLogin ? 'Site login' : 'Stored login' }}</dd></div>
     </dl>

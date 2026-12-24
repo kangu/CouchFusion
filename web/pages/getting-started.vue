@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiClientError } from '../composables/useApi'
 import JobStatus from '../components/activity/JobStatus.vue'
 import { shouldRefreshComponents, workspaceCreated } from '../utils/job'
-import { isAbsolutePath } from '../utils/configuration'
+import { isAbsolutePath, runtimeLabels } from '../utils/configuration'
 import LogViewer from '../components/activity/LogViewer.vue'
 import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
 import ComponentGenerator from '../components/sites/ComponentGenerator.vue'
@@ -69,6 +69,14 @@ let jobRead = 0
 let registryRead = 0
 const jobFailure = ref<HTMLElement>()
 const jobRunning = computed(() => reconnecting.value || finishing.value || Boolean(activeJob.value && !terminal(activeJob.value.status)))
+function installState(component: string) {
+  const job = activeJob.value
+  if (!jobRunning.value || job?.type !== `dependency.install.${component}`) return ''
+  if (reconnecting.value) return 'Reconnecting'
+  if (finishing.value) return 'Checking installation'
+  if (cancelling.value || job.status === 'stopping') return 'Stopping'
+  return job.status === 'queued' ? 'Queued' : 'Installing'
+}
 useHead({ link: [{ rel: 'stylesheet', href: '/fonts/figtree/font.css' }] })
 let jobTimer: ReturnType<typeof setTimeout> | undefined
 let closed = false
@@ -81,11 +89,15 @@ const globalSettings = useConfigResource(() => state.value && !configuring.value
 const localSettings = useConfigResource(() => state.value?.workspaceId || undefined)
 const globalConfig = computed(() => globalSettings.effective.value?.config)
 const localConfig = computed(() => localSettings.effective.value?.config)
+const defaultRuntime = computed(() => localConfig.value?.workspace.runtime ?? globalConfig.value?.workspace.runtime ?? 'bun')
+// Once a site is selected its toolchain stays independent of future defaults.
+const runtime = computed(() => selectedSite.value ? selectedSite.value.runtime ?? 'bun' : defaultRuntime.value)
 const existingComponent = ref('')
 const workspaceValid = computed(() => Boolean(workspace.value?.available && workspace.value.id === state.value?.workspaceId))
 const siteValid = computed(() => Boolean(selectedSite.value && compatibleSite(selectedSite.value)))
 const componentValid = computed(() => registry.value.status === 'ready' && registry.value.components.some(item => item.id === state.value?.componentId))
 const currentStep = computed(() => deriveOnboardingMilestone({
+  runtime: runtime.value,
   state: state.value,
   health: health.value,
   workspaceValid: workspaceValid.value,
@@ -96,15 +108,15 @@ const currentStep = computed(() => deriveOnboardingMilestone({
 const devURL = computed(() => validatedDevURL(process.value))
 const handoffURL = computed(() => builderURL(process.value))
 const generatedComponent = computed(() => registry.value.components.find(item => item.id === state.value?.componentId))
-const milestones = [
-  ['Prepare local tools', 'Git, Bun, Node, and CouchDB'],
+const milestones = computed(() => [
+  ['Prepare local tools', `Git, ${runtimeLabels[runtime.value]}, and CouchDB`],
   ['Connect workspace', 'Initialize new or register exact path'],
   ['Create or select site', 'Content and Auth enabled'],
   ['Run locally', 'Install and start a managed dev server'],
   ['Create and preview', 'Generate a component or choose an existing one'],
   ['Place and verify', 'Save the homepage in Content Builder'],
-] as const
-const currentMilestone = computed(() => milestones[currentStep.value - 1]!)
+] as const)
+const currentMilestone = computed(() => milestones.value[currentStep.value - 1]!)
 
 onMounted(load)
 onBeforeUnmount(() => {
@@ -117,7 +129,7 @@ onBeforeUnmount(() => {
 
 watch(currentStep, async (step, previous) => {
   if (step === previous) return
-  announcement.value = `Milestone ${step}: ${milestones[step - 1]![0]}`
+  announcement.value = `Milestone ${step}: ${milestones.value[step - 1]![0]}`
   inspectedStep.value = step
   await nextTick()
   stepHeading.value?.focus()
@@ -722,10 +734,10 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
 
         <section v-if="currentStep === 1" class="runway-section">
           <div v-if="health" class="health-grid">
-            <HealthCard name="Git" component="git" :health="health.git" repairable :busy="Boolean(busy) || jobRunning" @repair="repair" />
-            <HealthCard name="Bun" component="bun" :health="health.bun" repairable :busy="Boolean(busy) || jobRunning" @repair="repair" />
-            <HealthCard name="Node.js" component="node" :health="health.node" repairable />
-            <HealthCard name="CouchDB" component="couchdb" :health="health.couchdb" repairable :busy="Boolean(busy) || jobRunning" @repair="repair" />
+            <HealthCard name="Git" component="git" :health="health.git" :install-state="installState('git')" repairable :busy="Boolean(busy) || jobRunning" @repair="repair" />
+            <HealthCard :key="runtime" :name="runtimeLabels[runtime]" :component="runtime" :health="health[runtime]"
+              :install-state="installState(runtime)" repairable :busy="Boolean(busy) || jobRunning" @repair="repair" />
+            <HealthCard name="CouchDB" component="couchdb" :health="health.couchdb" :install-state="installState('couchdb')" repairable :busy="Boolean(busy) || jobRunning" @repair="repair" />
           </div>
           <button class="compact-button" type="button" :disabled="Boolean(busy) || jobRunning" @click="load">Run checks again</button>
           <details v-if="health?.agent" class="optional-tool">
@@ -758,6 +770,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
           <div v-if="workspace?.sites.some(compatibleSite)" class="selection-list"><h3>Select a compatible site</h3><button v-for="item in workspace.sites.filter(compatibleSite)" :key="item.id" type="button" @click="selectSite(item)"><strong>{{ item.name }}</strong><span>Content + Auth · Select →</span></button></div>
           <div v-if="localConfig" class="embedded-form">
             <SiteProvisionForm :busy="busy === 'site' || jobRunning" :required-modules="['content', 'auth']" :modules="Object.keys(localConfig.modules)"
+              :default-runtime="defaultRuntime"
               :default-modules="localConfig.prompts.defaultLayerSelection" :default-branch="localConfig.repos.new?.branch" @submit="submitSite" />
           </div>
           <p v-else-if="localSettings.error.value" role="alert">{{ localSettings.error.value }}
@@ -767,7 +780,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         </section>
 
         <section v-else-if="currentStep === 4" class="runway-section">
-          <div class="run-local-card"><div><span class="status-lozenge">{{ selectedSite?.dependenciesInstalled ? 'Dependencies present' : 'Install required' }}</span><h3>{{ selectedSite?.name }}</h3><p>Installation and the managed dev process are separate, explicit actions.</p></div><div class="button-row"><button v-if="!selectedSite?.dependenciesInstalled" class="compact-button" type="button" :disabled="Boolean(busy) || jobRunning" @click="runInstall">Run install</button><button class="compact-button compact-button--primary" type="button" :disabled="Boolean(busy) || jobRunning || !selectedSite?.dependenciesInstalled" @click="startDev">Start dev server</button></div></div>
+          <div class="run-local-card"><div><span class="status-lozenge">{{ selectedSite?.dependenciesInstalled ? 'Dependencies present' : 'Install required' }}</span><h3>{{ selectedSite?.name }}</h3><p>This site uses {{ runtimeLabels[runtime] }}. Install dependencies, then start the dev server.</p></div><div class="button-row"><button v-if="!selectedSite?.dependenciesInstalled" class="compact-button" type="button" :disabled="Boolean(busy) || jobRunning" @click="runInstall">Run install</button><button class="compact-button compact-button--primary" type="button" :disabled="Boolean(busy) || jobRunning || !selectedSite?.dependenciesInstalled" @click="startDev">Start dev server</button></div></div>
           <p v-if="process && !devURL" class="notice">The process is running; waiting for a validated loopback HTTP(S) URL…</p>
           <a v-if="devURL" class="runway-link" :href="devURL" target="_blank" rel="noopener noreferrer">Open local website ↗</a>
         </section>

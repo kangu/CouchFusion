@@ -20,6 +20,7 @@ import (
 
 	"github.com/nuxt-apps/couchfusion/internal/config"
 	"github.com/nuxt-apps/couchfusion/internal/gitutil"
+	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 )
 
 type InitRequest struct {
@@ -31,6 +32,7 @@ type InitRequest struct {
 type CreateSiteRequest struct {
 	Root          string
 	Name          string
+	Runtime       string
 	Modules       []string
 	DBLoginPrefix string
 	Branch        string
@@ -143,6 +145,13 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 	if cfg == nil {
 		return errors.New("config is required")
 	}
+	runtime := request.Runtime
+	if runtime == "" {
+		runtime = jsruntime.WithDefault(cfg.Workspace.Runtime)
+	}
+	if !jsruntime.Valid(runtime) {
+		return errors.New("site runtime must be bun or node")
+	}
 	if err := checkInitialized(root); err != nil {
 		return err
 	}
@@ -193,7 +202,7 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 	if err := reinitializeGitRepo(ctx, targetDir); err != nil {
 		return err
 	}
-	if err := updateLayerDependencies(targetDir, request.Modules); err != nil {
+	if err := configureSitePackage(targetDir, request.Modules, runtime); err != nil {
 		return err
 	}
 	if apply != nil {
@@ -208,7 +217,7 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 		return err
 	}
 	dependencies.emit(EventSuccess, "site.config.database_prefix", "Database login prefix configured")
-	if err := writeAppMetadata(targetDir, name, request.Modules); err != nil {
+	if err := writeAppMetadata(targetDir, name, request.Modules, runtime); err != nil {
 		return err
 	}
 	if err := writeModuleSetup(targetDir, cfg, request.Modules); err != nil {
@@ -449,9 +458,10 @@ func checkInitialized(root string) error {
 	return nil
 }
 
-func writeAppMetadata(targetDir, appName string, modules []string) error {
+func writeAppMetadata(targetDir, appName string, modules []string, runtime string) error {
 	meta := map[string]any{
 		"appName":     appName,
+		"runtime":     runtime,
 		"modules":     modules,
 		"generatedAt": time.Now().UTC().Format(time.RFC3339),
 		"cliVersion":  version(),
@@ -573,14 +583,13 @@ func EnsureCurrentWorkspace() error {
 	return checkInitialized(root)
 }
 
-func updateLayerDependencies(targetDir string, modules []string) error {
-	if len(modules) == 0 {
-		return nil
-	}
-
+func configureSitePackage(targetDir string, modules []string, runtime string) error {
 	pkgPath := filepath.Join(targetDir, "package.json")
 
 	data, err := os.ReadFile(pkgPath)
+	if errors.Is(err, os.ErrNotExist) && len(modules) == 0 {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("failed to read package.json: %w", err)
 	}
@@ -610,7 +619,10 @@ func updateLayerDependencies(targetDir string, modules []string) error {
 		deps[depName] = fmt.Sprintf("file:../../layers/%s", module)
 	}
 
-	pkg["dependencies"] = deps
+	if len(modules) > 0 {
+		pkg["dependencies"] = deps
+	}
+	configureRegistryScripts(pkg, runtime)
 
 	updated, err := json.MarshalIndent(pkg, "", "  ")
 	if err != nil {
@@ -624,7 +636,52 @@ func updateLayerDependencies(targetDir string, modules []string) error {
 		return fmt.Errorf("failed to write package.json: %w", err)
 	}
 
+	if runtime == jsruntime.Node && len(modules) > 0 {
+		// Plain npm install must resolve the dependencies of file: layers too.
+		// A starter's own settings take precedence. Never follow a symlink.
+		file, err := os.OpenFile(filepath.Join(targetDir, ".npmrc"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("create project npm settings: %w", err)
+		}
+		_, writeErr := file.WriteString("install-links=true\n")
+		if err := errors.Join(writeErr, file.Close()); err != nil {
+			return fmt.Errorf("write project npm settings: %w", err)
+		}
+	}
+
 	return nil
+}
+
+// Only the shared starter opts into script generation. Recognize its previous
+// exact script set on newly cloned branches too. Never search and replace
+// arbitrary commands in a custom starter or rewrite an existing project.
+func configureRegistryScripts(pkg map[string]any, runtime string) {
+	const generate = "../../layers/content/scripts/generate-component-registry.mjs"
+	const watch = "../../layers/content/scripts/watch-component-registry.mjs"
+	scripts, ok := pkg["scripts"].(map[string]any)
+	if !ok {
+		return
+	}
+	template, _ := pkg["couchfusion"].(map[string]any)
+	// The package-manager-neutral fallback also works with launchers that
+	// predate the runtime preference. Preserve any customized script.
+	neutral := template["componentRegistry"] == true && scripts["postinstall"] == "nuxt prepare && jiti "+generate &&
+		scripts["registry:build"] == "jiti "+generate && scripts["registry:watch"] == "jiti "+watch
+	legacy := scripts["postinstall"] == "nuxt prepare && bun run registry:build" &&
+		scripts["registry:build"] == "bun run "+generate && scripts["registry:watch"] == "bun run "+watch
+	if !neutral && !legacy {
+		return
+	}
+	manager, runner := "bun", "bun run"
+	if runtime == jsruntime.Node {
+		manager, runner = "npm", "node"
+	}
+	scripts["postinstall"] = "nuxt prepare && " + manager + " run registry:build"
+	scripts["registry:build"] = runner + " " + generate
+	scripts["registry:watch"] = runner + " " + watch
 }
 
 func updateNuxtExtends(targetDir string, modules []string) error {

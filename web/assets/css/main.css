@@ -125,7 +125,7 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .dialog__close { position: absolute; top: .7rem; right: .8rem; border: 0; background: transparent; color: var(--ink); cursor: pointer; font: 2rem/1 var(--display); }
 .dialog form, .config-editor { display: grid; gap: 1.2rem; }
 .dialog label, .config-editor label, .dialog fieldset { display: grid; gap: .55rem; color: #46504b; font: 700 .64rem/1.4 var(--mono); letter-spacing: .05em; text-transform: uppercase; }
-.dialog input:not([type="checkbox"]), .config-editor input { width: 100%; padding: .85rem .9rem; border: 1px solid #77807c; border-radius: 0; background: var(--paper-bright); color: var(--ink); font: .86rem/1 var(--mono); }
+.dialog input:not([type="checkbox"]), .dialog select, .config-editor input { width: 100%; padding: .85rem .9rem; border: 1px solid #77807c; border-radius: 0; background: var(--paper-bright); color: var(--ink); font: .86rem/1 var(--mono); }
 .check-row { display: flex !important; align-items: center; gap: .7rem !important; padding: .45rem 0; }
 .dialog__note { margin: 0; color: #59625e; font-size: .92rem; line-height: 1.5; }
 .review-list { margin: 0; border-top: 1px solid var(--line-paper); }
@@ -215,7 +215,7 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .onboarding-page .embedded-form :is(h2,label,legend) { text-transform: none; letter-spacing: normal; }
 .onboarding-page .embedded-form :is(label,legend) { font: 600 .96rem/1.35 var(--body); }
 .onboarding-page .embedded-form fieldset { min-width: 0; border: 1px solid var(--line-paper); padding: .8rem 1rem; }
-.onboarding-page .embedded-form input:not([type="checkbox"]) { font: 450 1rem/1.35 var(--body); border-radius: .35rem; }
+.onboarding-page .embedded-form :is(input:not([type="checkbox"]),select) { font: 450 1rem/1.35 var(--body); border-radius: .35rem; }
 .onboarding-page .embedded-form input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: #0e605a; }
 .onboarding-page .notice[role="alert"] { scroll-margin-top: 6rem; }
 .onboarding-page .runway-section :is(.compact-button,.action-button) { min-height: 2.85rem; padding: .65rem 1rem; }
@@ -268,7 +268,7 @@ a.site-card:hover { background: var(--paper-bright); transform: translateY(-2px)
 .embedded-form h2 { margin: 0 0 1rem; font: 700 1.35rem/1 var(--display); text-transform: uppercase; }
 .embedded-form form { display: grid; gap: 1rem; }
 .embedded-form label, .embedded-form fieldset { display: grid; gap: .5rem; color: #46504b; font: 700 .62rem/1.4 var(--mono); letter-spacing: .05em; text-transform: uppercase; }
-.embedded-form input:not([type="checkbox"]) { width: 100%; padding: .78rem; border: 1px solid #77807c; background: var(--paper-bright); color: var(--ink); font: .8rem/1 var(--mono); }
+.embedded-form input:not([type="checkbox"]), .embedded-form select { width: 100%; padding: .78rem; border: 1px solid #77807c; background: var(--paper-bright); color: var(--ink); font: .8rem/1 var(--mono); }
 .selection-list { display: grid; gap: .5rem; }
 .selection-list h3, .run-local-card h3, .preview-control h3, .builder-handoff h3, .completion-summary h3 { margin: 0; font: 700 1.15rem/1 var(--display); text-transform: uppercase; }
 .selection-list > button { display: grid; grid-template-columns: minmax(0, .6fr) minmax(0, 1fr) auto; gap: .7rem; align-items: center; padding: .85rem; border: 1px solid var(--line-paper); background: transparent; color: var(--ink); text-align: left; cursor: pointer; }

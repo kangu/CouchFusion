@@ -5,7 +5,7 @@
 CouchFusion is the opinionated developer platform that powers our Nuxt applications and shared CouchDB-backed layers. It combines a consistent monorepo structure (`/apps`, `/layers`, `/docs`), reusable feature packs, and automation that keeps every project aligned.
 
 ## Platform Overview
-- **Stack** – [Nuxt 4](https://nuxt.com/) with [VueJS](https://vuejs.org/), TypeScript, [Bun](https://bun.sh/) + Node for local dev parity, and [CouchDB](https://couchdb.apache.org/) for persistence. ([Why not React?](./docs/specs/why-not-react.md))
+- **Stack** – [Nuxt 4](https://nuxt.com/) with [VueJS](https://vuejs.org/), TypeScript, [Bun](https://bun.sh/) or Node.js with npm, and [CouchDB](https://couchdb.apache.org/) for persistence. ([Why not React?](./docs/specs/why-not-react.md))
 - **Workspace** – A single repository where Nuxt apps extend layers such as analytics, auth, content, and more. Each layer ships with docs and upgrade guidance.
 - **Automation** – The local web workbench initializes workspaces, creates sites and layers, and configures CouchDB access. Existing Go commands remain available to scripts during this compatibility release.
 
@@ -38,7 +38,7 @@ couchfusion ui --port 4400
 couchfusion ui --config ~/.couchfusion/config.yaml
 ```
 
-On first use, **Getting Started** opens the system settings editor. Choose a default project folder, review the workspace, site and layer starters, and select the modules to offer by default. Keep the built-in choices with **Continue with these settings** or select **Review changes** and **Save and continue**. The editor shows the destination file before writing.
+On first use, **Getting Started** opens the system settings editor. Choose **Bun** (default) or **Node.js with npm** under **Runtime for new sites**. Choose a default project folder, review the starters and select the modules to offer. Keep the built-in choices with **Continue with these settings** or select **Review changes** and **Save and continue**. The editor shows the destination file before writing.
 
 **Component coding is optional.** Leave it **Off** to preview an existing registered component or continue to your site. To generate one, select **Codex** or **Claude Code**, sign in with your subscription using the local tool and select **Check connection**. CouchFusion saves the tool name. Provider credentials stay with the local tool. Generation sends your request and code context to the provider and can use your plan allowance. Claude Code proposals show the full Vue file for approval.
 
@@ -69,11 +69,25 @@ The browser still connects to the authenticated Go server. Go forwards page, ass
 
 ### Prerequisites
 
-For a full site, install Git, Bun, Node.js LTS and CouchDB 3.x. Run CouchDB on `127.0.0.1:5984`. Configure an SSH agent or Git credential helper for private starters. The [System checks](./docs/ui-server.md#readiness-and-repair) offer an installation review for supported tools before making changes.
+The packaged launcher includes Workbench. A local site needs Git, **one** JavaScript runtime and CouchDB 3.x on `127.0.0.1:5984`. Configure an SSH agent or Git credential helper for private starters. The [System checks](./docs/ui-server.md#readiness-and-repair) offer an installation review for supported tools before making changes.
 
 - Git and CouchDB setup use existing Homebrew on macOS, or apt with noninteractive sudo on Debian or Ubuntu. CouchDB setup on Linux also needs systemd and a distribution codename. Start an existing database yourself.
-- Bun setup requires Bash, curl and unzip on macOS or Linux. Install Node separately.
+- Bun setup requires Bash, curl and unzip on macOS or Linux.
+- For Node.js, use an LTS release with npm compatible with the starter (`^20.19.0 || >=22.12.0`). Workbench can install Node and npm using Homebrew or a compatible Debian or Ubuntu package. Some systems package npm separately.
 - On Windows and other unsupported hosts, install dependencies manually. Select **Run checks** in **System** after installation. Restart the launcher if its PATH changed.
+
+### Choosing a site runtime
+
+The shared starter contains standard Nuxt scripts and no package manager lockfile. In **Create site**, use **Site runtime** to override the default for this project. The launcher writes `runtime` to the site's `couchfusion.json`, sets up registry scripts for the chosen runtime and uses it for site tasks. The first install creates the corresponding lockfile. Commit it with your site.
+
+| Site choice | Install in the site directory | Develop | Build |
+|---|---|---|---|
+| Bun | `bun install` | `bun run --bun dev` | `bun run --bun build` |
+| Node.js with npm | `npm install --install-links` | `npm run dev` | `npm run build` |
+
+With the standard Node starter, a project `.npmrc` enables `install-links` so plain `npm install` also installs dependencies of local layers. Workbench supplies the flag itself and preserves custom npm settings.
+
+Changing the system or workspace default affects future sites. Older sites keep their scripts and lockfiles. The launcher recognizes an npm `packageManager` or an unambiguous `package-lock.json` and otherwise keeps the legacy Bun commands. Custom starters and older workspaces may have their own runtime requirements. Use the matching StarterApp and BaseLayers revisions for automatic component updates on both runtimes. Building Workbench from source still uses Bun.
 
 ### Quick Install
 macOS / Linux:
@@ -149,6 +163,7 @@ modules:
     description: Content editing workbench
 workspace:
   defaultRoot: "/Users/me/Projects/nuxt-apps"
+  runtime: bun  # or node
 prompts:
   defaultLayerSelection:
     - analytics
@@ -174,7 +189,7 @@ The terminal commands `init`, `new` and `create_layer` retain the following pref
    - checks `git --version`
    - shows the detected Git version when available
    - installs Git on macOS or Debian/Ubuntu when missing and approved
-5. Runs the managed Bun preflight:
+5. Checks the configured runtime. For `node`, install Node.js and npm before using the terminal commands. The Bun preflight runs for `bun` or when the setting is absent. It
    - checks `bun --version`
    - installs Bun on macOS/Linux when missing and approved
    - ensures Linux prerequisites `unzip`, `ca-certificates`, and `curl` are present before running Bun's installer
@@ -189,7 +204,7 @@ The terminal commands `init`, `new` and `create_layer` retain the following pref
    - installs and starts CouchDB on macOS or Debian/Ubuntu when missing and approved
    - on macOS, ensures Homebrew is available in the install process and future zsh/bash sessions
    - prints the generated admin password after installation and waits for Enter before continuing
-7. Prints warnings for any missing non-fatal prerequisites but continues execution unless configuration, input validation, Git setup, Bun setup, or CouchDB setup fails.
+7. Prints warnings for any missing non-fatal prerequisites but continues execution unless configuration, input validation, Git setup, the selected runtime check, or CouchDB setup fails.
 
 Use `--config` to select an alternate config file. Use `--yes` or `-y` to approve Git/Bun/CouchDB setup in non-interactive automation. `--verbose` and `--quiet` remain planned logging enhancements.
 

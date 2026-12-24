@@ -171,6 +171,19 @@ func devPort(urls []string) int {
 	return 0
 }
 
+// TaskCommand keeps the package manager, its script shell and Nuxt together.
+// The installer has separate cancellation rules for system package commands.
+func TaskCommand(ctx context.Context, command project.Command) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, command.Executable, command.Args...)
+	cmd.Dir = command.Dir
+	if len(command.Environment) > 0 {
+		cmd.Env = mergeEnvironment(os.Environ(), command.Environment)
+	}
+	configureTaskGroup(cmd)
+	cmd.Cancel = func() error { return killTask(cmd.Process) }
+	return cmd
+}
+
 func (m *Manager) Start(ctx context.Context, request StartRequest) (Snapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return Snapshot{}, err
@@ -205,11 +218,7 @@ func (m *Manager) Start(ctx context.Context, request StartRequest) (Snapshot, er
 	}
 
 	processContext, cancel := context.WithCancel(context.Background())
-	command := exec.CommandContext(processContext, request.Command.Executable, request.Command.Args...)
-	command.Dir = request.Command.Dir
-	if len(request.Command.Environment) > 0 {
-		command.Env = mergeEnvironment(os.Environ(), request.Command.Environment)
-	}
+	command := TaskCommand(processContext, request.Command)
 	wait, err := StartWithOutput(command, func(stream, line string) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -306,7 +315,7 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	m.mu.Unlock()
 
 	if firstRequest {
-		if err := process.Signal(os.Interrupt); err != nil && !processFinished(done) {
+		if err := interruptTask(process); err != nil && !processFinished(done) {
 			m.recordEvent(id, "lifecycle", "process.interrupt_failed", "Process did not accept interrupt")
 		}
 	}
@@ -462,7 +471,7 @@ func (m *Manager) finish(id string, waitErr error) {
 
 func (m *Manager) forceKill(id string, process *os.Process) {
 	m.recordEvent(id, "lifecycle", "process.kill", "Process did not stop in time; forcing termination")
-	_ = process.Kill()
+	_ = killTask(process)
 }
 
 func (m *Manager) recordEvent(id, stream, code, text string) {

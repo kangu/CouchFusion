@@ -181,6 +181,25 @@ func TestAgentRegistryCompletionUsesExactCuratedTask(t *testing.T) {
 	}
 }
 
+func TestAgentRegistryCompletionHonorsNodeSite(t *testing.T) {
+	root := t.TempDir()
+	for file, body := range map[string]string{
+		"couchfusion.json": `{"runtime":"node"}`,
+		"package.json":     `{"scripts":{"registry:build":"node generate.mjs"}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := &commandRunnerFake{}
+	hook := NewRegistryCompletionHook(project.Catalog{}, runner)
+	result := hook.Complete(t.Context(), conversations.CompletionRequest{SiteID: "shop", SiteRoot: root})
+	if result.State != model.RegistrySucceeded || runner.calls != 1 || runner.command.Executable != "npm" ||
+		!reflect.DeepEqual(runner.command.Args, []string{"run", "registry:build"}) {
+		t.Fatalf("completion = %+v, command = %#v", result, runner.command)
+	}
+}
+
 func TestShutdownStopsAgentBeforeJobsAndProcesses(t *testing.T) {
 	agent := &agentFake{}
 	jobs := &shutdownJobManager{agent: agent}
