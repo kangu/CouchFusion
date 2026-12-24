@@ -40,11 +40,12 @@ type Server struct {
 	sessions    *sessionManager
 	launchToken string
 
-	mu        sync.Mutex
-	listener  net.Listener
-	started   bool
-	serveDone chan struct{}
-	serveErr  error
+	mu             sync.Mutex
+	listener       net.Listener
+	started        bool
+	cancelRequests context.CancelFunc
+	serveDone      chan struct{}
+	serveErr       error
 }
 
 func NewServer(options Options) (*Server, error) {
@@ -103,6 +104,9 @@ func (s *Server) Start(ctx context.Context) (LaunchInfo, error) {
 	}
 	s.listener = listener
 	s.started = true
+	requests, cancel := context.WithCancel(ctx)
+	s.cancelRequests = cancel
+	s.httpServer.BaseContext = func(net.Listener) context.Context { return requests }
 	address := listener.Addr().String()
 	launchURL := "http://" + address + "/?token=" + url.QueryEscape(s.launchToken)
 	go func() {
@@ -116,7 +120,11 @@ func (s *Server) Start(ctx context.Context) (LaunchInfo, error) {
 	}()
 	if ctx.Done() != nil {
 		go func() {
-			<-ctx.Done()
+			select {
+			case <-s.serveDone:
+				return
+			case <-ctx.Done():
+			}
 			shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			_ = s.Shutdown(shutdownContext)
@@ -127,11 +135,14 @@ func (s *Server) Start(ctx context.Context) (LaunchInfo, error) {
 
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
-	started := s.started
+	cancel := s.cancelRequests
 	s.mu.Unlock()
-	if !started {
+	if cancel == nil {
 		return nil
 	}
+	// A quiet event stream may be waiting for a job or process that the
+	// launcher stops only after HTTP drains. End its subscription first.
+	cancel()
 	if err := s.httpServer.Shutdown(ctx); err != nil {
 		return err
 	}

@@ -32,6 +32,45 @@ func TestServerStartsOnlyOnIPv4Loopback(t *testing.T) {
 	}
 }
 
+func TestShutdownCancelsQuietStreamsBeforeDrainingHTTP(t *testing.T) {
+	stopped := make(chan struct{})
+	server := newSecurityTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		close(stopped)
+	}))
+	cookie := authenticatedCookie(t, server)
+	launch, err := server.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+launch.Address+"/api/v1/jobs/quiet/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(cookie)
+	client := &http.Client{Timeout: 4 * time.Second}
+	response, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != 200 || response.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("stream did not open: %s", response.Status)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := server.Shutdown(ctx); err != nil {
+		t.Fatalf("open stream consumed the shutdown deadline: %v", err)
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Error("stream handler still running after shutdown")
+	}
+}
+
 func TestLaunchTokenHasAtLeast256BitsAndIsConsumedOnce(t *testing.T) {
 	server := newSecurityTestServer(t, nil)
 	raw, err := base64.RawURLEncoding.DecodeString(server.launchToken)

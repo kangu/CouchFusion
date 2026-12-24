@@ -53,6 +53,46 @@ def read_until(fd, pattern):
     return match
 
 
+@contextlib.contextmanager
+def activity_stream(home, origin, session):
+    """Keep the loopback subscription open until the launcher has exited."""
+    root = home / "stream workspace"
+    site = root / "apps" / "studio"
+    site.mkdir(parents=True)
+    (root / "layers").mkdir()
+    (site / "package.json").write_text('{"scripts":{"dev":"nuxt dev"}}\n')
+    (site / "nuxt.config.ts").write_text("export default defineNuxtConfig({})\n")
+    tool = home / "bun"
+    tool.write_text('#!/bin/sh\n[ "$*" = "run dev" ] || exit 1\nexec /bin/sleep 45\n')
+    tool.chmod(0o700)
+
+    def post(path, body):
+        req = urllib.request.Request(origin + "/api/v1/" + path, json.dumps(body).encode(),
+                                     {"Content-Type": "application/json", "Origin": origin})
+        with session.open(req, timeout=5) as response:
+            return json.load(response)["data"]
+
+    wid = post("workspaces/register", {"root": str(root), "name": "Stream"})["id"]
+    dev = post(f"workspaces/{wid}/sites/studio/processes/script:dev/start", {})
+    pid = dev["pid"]
+    assert pid > 1 and dev["status"] == "running"
+    try:
+        url = origin + "/api/v1/processes/" + dev["id"] + "/events"
+        with session.open(url, timeout=5) as stream:
+            assert stream.headers.get_content_type() == "text/event-stream"
+            assert stream.readline().startswith(b"id: ")
+            os.kill(pid, 0)
+            yield
+    finally:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            pass
+        else:
+            os.kill(pid, signal.SIGKILL)
+            raise AssertionError("Launcher left a managed child running")
+
+
 def check_ui(binary, home, env, stopping_signal, *, manual=False):
     opener = home / "opened"
     opener.unlink(missing_ok=True)
@@ -74,8 +114,10 @@ def check_ui(binary, home, env, stopping_signal, *, manual=False):
             assert response.status == 200 and b"<html" in response.read().lower()
         with session.open(origin + "/api/v1/bootstrap", timeout=5) as response:
             assert json.load(response)["data"]
-        child.send_signal(stopping_signal)
-        assert child.wait(timeout=15) == 0
+        stream = activity_stream(home, origin, session) if manual else contextlib.nullcontext()
+        with stream:
+            child.send_signal(stopping_signal)
+            assert child.wait(timeout=15) == 0, "Launcher failed to stop cleanly"
         if manual:
             assert not opener.exists()
         with socket.socket() as sock:
@@ -139,7 +181,7 @@ def main():
         check_ui(binary, home, env, signal.SIGINT)
         check_ui(binary, home, env, signal.SIGTERM)
         check_ui(binary, home, env, signal.SIGTERM, manual=True)
-    print("PASS CLI output, terminal detection, browser failure, loopback session, signals and shutdown")
+    print("PASS CLI output, terminal detection, browser failure, loopback session, signals, live stream and child shutdown")
 
 
 if __name__ == "__main__":
