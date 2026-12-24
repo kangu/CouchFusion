@@ -136,6 +136,16 @@ Repeated onboarding without a page reload and delayed the health check to verify
 
 **Local evidence, 24 December 2026** — The isolated Linux VM built stable `v0.6.0` and rehearsal-only `v0.6.0-rc.1` archives for all five targets. Malformed labels, stale assets, a mismatched target and cross-label packaging were rejected. Both managed implementations passed 92 smoke checks each and the shared workbench and interoperability tests. Installer rejection, startup without a coding tool, upgrade, restart and rollback passed on native ARM64 and emulated AMD64 Linux. The restored login authenticated against disposable CouchDB. The retained UI and registry, paused onboarding, both YAML scopes, sites and post-upgrade edits survived. An independent reversal of `5c304c1` restored bare exit 2 while explicit `ui` and the data guards still worked. PowerShell on Linux exercised the Windows ZIP and failed upgrades without executing the Windows binary.
 
+### Review and local verification, 24 December 2026
+
+The review fixes passed all 34 Go test packages, race detection and vet, 281 frontend tests, type checking, 83 Rust tests and all five browser suites. Each managed server passed 92 smoke checks and the shared workbench and interoperability checks. Native platform evidence is still required before tagging.
+
+- A real Git checkout on each Linux binary rejected seven linked output paths and left unrelated files intact. An unrelated link remained usable. Explicit CLI provisioning retained its existing behavior.
+- A simulated package manager exercised cancellation, failure and success through the launcher. Cancellation waited for the current command. Interrupted CouchDB setup kept a private recovery login and prevented repeat installation. Successful setup authenticated to a disposable CouchDB 3.5.4 instance, created the three system databases and allowed one password reveal. The Homebrew script ran against a temporary prefix on Linux.
+- With a live child and an open Activity subscription, SIGTERM released the stream, stopped the child and returned success. Expired sessions no longer offered cancellation or a password reveal.
+- A registry outage and repeated failed reads preserved the selected component, preview confirmation and tracked job. Retrying recovered the Builder step. Stale, invalid and missing registries also preserved the selection.
+- Compact stable-release metadata with other keys before `tag_name` worked in the shell and PowerShell download fixtures.
+
 ## After the compatibility release
 
 Remove terminal provisioning only in an announced breaking release after confirming downstream automation has migrated or has a supported pinned fallback. Remove Bubble Tea forms, prompts, `internal/ui` and unused dependencies in a dedicated change. Keep the shared workspace functions, job engine, web launcher, version metadata and Rust operator commands. Retired verbs should fail promptly with migration guidance. Repeat the full release and rollback checks before shipping.

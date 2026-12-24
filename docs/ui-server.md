@@ -47,6 +47,8 @@ On the managed Rust and Go servers, **Activity** remains a navigation link. The 
 
 The legacy `init` command maps to **All workspaces → Initialize new**. In the selected workspace, use **Sites → Create site** for `new` or **Layers → Create layer** for `create_layer`. These commands continue to work in scripts during this compatibility release. The browser asks for confirmation before writing and rejects forced replacement. It cannot answer interactive Git prompts. Set up an SSH agent or credential helper first.
 
+Use ordinary directories for the workspace and the destination under `apps` or `layers`. A starter must also provide ordinary files or leave space for `package.json`, `nuxt.config.ts`, `.env`, `couchfusion.json` and `docs/module_setup.json`. If a link redirects one of those paths, browser setup stops before editing the checkout. Inspect the partial clone, fix the starter and choose a fresh destination. Links elsewhere in the starter can remain in place.
+
 ## Configure the system
 
 On a fresh installation, **Getting Started** opens **Set up CouchFusion**. The first screen shows the global file path, project folder and optional coding tool. Use the section list or the **Section** menu on a small screen to edit the other defaults.
@@ -96,6 +98,8 @@ After system setup, Getting Started follows six milestones.
 6. Open `/builder/`, add the component to the homepage, save, verify the live preview and explicitly confirm completion.
 
 Provisioning job state and selections survive browser reloads. Restarting CouchFusion stops managed dev processes, so an active journey can return to **Run locally**. **Pause** opens the normal workbench. **Resume setup** continues your journey. **Start another journey** resets onboarding progress and keeps the projects and settings you saved.
+
+If the component list cannot load, use **Retry component check**. A failed read or a stale, missing or invalid registry leaves the saved component, preview confirmation and active job intact. Once a current registry is available, setup checks whether the selected component still exists.
 
 CouchFusion cannot inspect the cross-origin Builder tab. Builder authentication uses the site's configured CouchDB account, and CouchFusion neither exposes those credentials nor marks placement complete automatically.
 
