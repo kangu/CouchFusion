@@ -106,6 +106,10 @@ func Init(ctx context.Context, cfg *config.Config, request InitRequest, dependen
 	}
 
 	dependencies.emit(EventInfo, "workspace.init.started", "Initializing workspace")
+	layersDir := filepath.Join(root, "layers")
+	if err := checkDirectories(ctx, root, filepath.Join(root, "apps"), layersDir); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return fmt.Errorf("failed to create target path: %w", err)
 	}
@@ -113,7 +117,6 @@ func Init(ctx context.Context, cfg *config.Config, request InitRequest, dependen
 	if err := ensureDir(filepath.Join(root, "apps")); err != nil {
 		return err
 	}
-	layersDir := filepath.Join(root, "layers")
 	if err := prepareForClone(layersDir, request.Force); err != nil {
 		return err
 	}
@@ -155,6 +158,9 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 		return err
 	}
 	targetDir := filepath.Join(root, "apps", name)
+	if err := checkDirectories(ctx, root, filepath.Dir(targetDir), targetDir); err != nil {
+		return err
+	}
 	if err := prepareForClone(targetDir, request.Force); err != nil {
 		return err
 	}
@@ -179,6 +185,9 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 	}
 	dependencies.emit(EventInfo, "site.clone.started", "Cloning site starter")
 	if err := dependencies.Clone(ctx, repo.URL, branch, targetDir, repo.Protocol, repo.AuthPrompt); err != nil {
+		return err
+	}
+	if err := checkStarter(ctx, targetDir); err != nil {
 		return err
 	}
 	if err := reinitializeGitRepo(ctx, targetDir); err != nil {
@@ -227,6 +236,9 @@ func CreateLayer(ctx context.Context, cfg *config.Config, request CreateLayerReq
 		return errors.New("layer name cannot be empty")
 	}
 	targetDir := filepath.Join(root, "layers", name)
+	if err := checkDirectories(ctx, root, filepath.Dir(targetDir), targetDir); err != nil {
+		return err
+	}
 	if err := prepareForClone(targetDir, request.Force); err != nil {
 		return err
 	}
@@ -239,6 +251,9 @@ func CreateLayer(ctx context.Context, cfg *config.Config, request CreateLayerReq
 	}
 	dependencies.emit(EventInfo, "layer.clone.started", "Cloning layer starter")
 	if err := dependencies.Clone(ctx, repo.URL, branch, targetDir, repo.Protocol, repo.AuthPrompt); err != nil {
+		return err
+	}
+	if err := checkDirectories(ctx, filepath.Dir(targetDir), targetDir, filepath.Join(targetDir, ".git")); err != nil {
 		return err
 	}
 	if err := reinitializeGitRepo(ctx, targetDir); err != nil {

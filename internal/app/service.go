@@ -847,10 +847,13 @@ func provisioningContext(ctx context.Context, sessionID string) context.Context 
 	if sessionID == CLISessionID {
 		return ctx
 	}
-	return gitutil.WithoutPrompts(ctx)
+	return workspace.ForBrowser(ctx)
 }
 
 func provisioningError(err error, sessionID, failure, recovery string) error {
+	if sessionID != CLISessionID && errors.Is(err, workspace.ErrUnsafePath) {
+		return &Error{Code: ErrorConflict, Message: "Setup stopped at a link or an unexpected file type. Check the workspace folders and generated files in the starter before retrying.", cause: err}
+	}
 	if sessionID != CLISessionID && errors.Is(err, gitutil.ErrUnattendedClone) {
 		return &Error{Code: ErrorGit, Message: "Git could not clone the starter. Check the URL and branch, then verify the credential helper or SSH agent and known host before retrying.", cause: err}
 	}
