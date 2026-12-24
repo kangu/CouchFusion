@@ -96,6 +96,35 @@ func TestSiteRejectsTraversalAndSymlinkEscapes(t *testing.T) {
 	}
 }
 
+func TestStarterNeedsNuxtBeforeDevServerIsReady(t *testing.T) {
+	root := newProjectWorkspace(t)
+	writeSiteFixture(t, root, "demo", `{
+  "couchfusion": {"componentRegistry": true},
+  "scripts": {"dev": "nuxt dev --host 127.0.0.1"},
+  "dependencies": {"nuxt": "4.1.2"}
+}`, `{"runtime":"node"}`)
+	siteRoot := filepath.Join(root, "apps", "demo")
+	bin := filepath.Join(siteRoot, "node_modules", ".bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if InspectSiteRoot(siteRoot, "demo").DependenciesInstalled {
+		t.Fatal("an interrupted install must not hide Run install")
+	}
+	for _, name := range []string{"nuxt", "nuxt.cmd", "nuxt.exe"} {
+		path := filepath.Join(bin, name)
+		if err := os.WriteFile(path, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if !InspectSiteRoot(siteRoot, "demo").DependenciesInstalled {
+			t.Errorf("missing install detection with %s", name)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestSiteReadsMetadataDependenciesScriptsAndInstallationState(t *testing.T) {
 	root := newProjectWorkspace(t)
 	writeSiteFixture(t, root, "shop", `{

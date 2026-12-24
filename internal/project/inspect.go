@@ -193,6 +193,7 @@ func InspectSiteRoot(siteRoot, siteID string) Site {
 	packageData := struct {
 		Name            string            `json:"name"`
 		PackageManager  string            `json:"packageManager"`
+		CouchFusion     any               `json:"couchfusion"`
 		Scripts         map[string]string `json:"scripts"`
 		Dependencies    map[string]string `json:"dependencies"`
 		DevDependencies map[string]string `json:"devDependencies"`
@@ -213,6 +214,13 @@ func InspectSiteRoot(siteRoot, siteID string) Site {
 	}
 	site.Modules = uniqueSorted(site.Modules)
 	site.DependenciesInstalled = isDirectory(filepath.Join(siteRoot, "node_modules"))
+	// npm can leave a populated node_modules behind after a failed download.
+	// Only the standard starter promises a site-local Nuxt executable.
+	starter, _ := packageData.CouchFusion.(map[string]any)
+	if site.DependenciesInstalled && starter["componentRegistry"] == true &&
+		strings.HasPrefix(site.Scripts["dev"], "nuxt dev") && site.Dependencies["nuxt"] != "" {
+		site.DependenciesInstalled = hasNuxtCommand(siteRoot)
+	}
 	for _, name := range []string{"bun.lock", "bun.lockb", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"} {
 		if info, err := os.Stat(filepath.Join(siteRoot, name)); err == nil && !info.IsDir() {
 			site.Lockfiles = append(site.Lockfiles, name)
@@ -227,6 +235,16 @@ func InspectSiteRoot(siteRoot, siteID string) Site {
 		}
 	}
 	return site
+}
+
+func hasNuxtCommand(siteRoot string) bool {
+	for _, name := range []string{"nuxt", "nuxt.cmd", "nuxt.exe"} {
+		info, err := os.Stat(filepath.Join(siteRoot, "node_modules", ".bin", name))
+		if err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
 }
 
 func containedChild(parent, childID string) (string, error) {
