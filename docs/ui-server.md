@@ -93,7 +93,7 @@ After system setup, Getting Started follows six milestones.
 1. Confirm Git, Bun, Node and CouchDB. You can leave component coding off.
 2. Initialize a new workspace or register one exact existing path.
 3. Create or select a site with Content, Auth, `dev`, and `registry:build`. Onboarding locks Content and Auth on for new sites. Check the CouchDB login under the module choices.
-4. Run dependency installation when required, then explicitly start the managed dev server. Continue once it reports a loopback HTTP(S) URL.
+4. Run dependency installation when required. Setup automatically reloads the component list after a successful install. Start the managed dev server and continue once it reports a loopback HTTP(S) URL.
 5. Generate a new component or select **Preview an existing component** and **Use this component**. If the registry is empty and generation is unavailable, choose **Continue to site** to pause setup. Add a component and rebuild the registry when ready. To finish the preview step, select the component, start the preview host, open the fullscreen preview and confirm it.
 6. Open `/builder/`, add the component to the homepage, save, verify the live preview and explicitly confirm completion.
 

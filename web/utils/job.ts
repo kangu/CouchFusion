@@ -18,6 +18,13 @@ export function workspaceCreated(job: JobSnapshot) {
   return job.type === 'workspace.initialize' && job.events.some(event => event.code === 'workspace.init.completed')
 }
 
+export function shouldRefreshComponents(job: JobSnapshot, workspaceId?: string, siteId?: string) {
+  if (!workspaceId || !siteId || job.workspaceId !== workspaceId || job.siteId !== siteId) return false
+  // The starter's postinstall script builds the registry, including on the first install.
+  return job.type === 'task.run' && job.status === 'succeeded'
+    && (job.taskId === 'install' || job.taskId === 'script:postinstall' || job.taskId === 'script:registry:build')
+}
+
 export function jobSummary(job: JobSnapshot, workspaceName?: string) {
   const running = runningJob(job)
   const success = job.status === 'succeeded'

@@ -95,6 +95,7 @@ type fixtureApplication struct {
 	settingsDir       string
 	mu                sync.Mutex
 	registered        bool
+	needsInstall      bool
 	entry             registry.Entry
 	jobs              map[string]jobs.Snapshot
 	process           processes.Snapshot
@@ -109,12 +110,14 @@ type fixtureApplication struct {
 func newFixtureApplication(settingsDir string) *fixtureApplication {
 	now := time.Now().UTC()
 	agentScenario := os.Getenv("COUCHFUSION_AGENT_E2E") == "1"
+	onboardingScenario := os.Getenv("COUCHFUSION_ONBOARDING_E2E") == "1"
 	onboardingState := onboarding.State{Version: onboarding.CurrentVersion, Status: onboarding.StatusCompleted, CompletedAt: &now, UpdatedAt: now}
-	if os.Getenv("COUCHFUSION_ONBOARDING_E2E") == "1" {
+	if onboardingScenario {
 		onboardingState = onboarding.DefaultState()
 	}
 	return &fixtureApplication{
 		settingsDir:       settingsDir,
+		needsInstall:      onboardingScenario,
 		entry:             registry.Entry{ID: "workspace-e2e", Name: "E2E Workspace", Root: workspaceRoot, Available: true, CreatedAt: now, LastOpenedAt: now},
 		jobs:              map[string]jobs.Snapshot{},
 		agentConversation: model.Conversation{ID: "conversation-e2e", WorkspaceID: "workspace-e2e", SiteID: "shop", Title: "Fixture generation", Status: model.ConversationReady, Registry: model.RegistryResult{State: model.RegistrySucceeded}, BindingValid: true, CreatedAt: now, UpdatedAt: now},
@@ -150,7 +153,7 @@ func (f *fixtureApplication) Workspace(context.Context, string) (project.Workspa
 	if !f.registered {
 		return project.Workspace{}, project.ErrNotFound
 	}
-	return project.Workspace{ID: f.entry.ID, Name: f.entry.Name, Root: f.entry.Root, Available: true, Sites: []project.Site{fixtureSite()}, Layers: []project.Layer{{ID: "content", Name: "Content", Root: f.entry.Root + "/layers/content"}}, Warnings: []project.Warning{}}, nil
+	return project.Workspace{ID: f.entry.ID, Name: f.entry.Name, Root: f.entry.Root, Available: true, Sites: []project.Site{f.fixtureSite()}, Layers: []project.Layer{{ID: "content", Name: "Content", Root: f.entry.Root + "/layers/content"}}, Warnings: []project.Warning{}}, nil
 }
 func (f *fixtureApplication) InspectWorkspace(ctx context.Context, id string) (project.Workspace, error) {
 	return f.Workspace(ctx, id)
@@ -244,12 +247,22 @@ func (f *fixtureApplication) CreateLayer(context.Context, string, app.CreateLaye
 	return f.newJob("layer.create", ""), nil
 }
 func (f *fixtureApplication) Site(context.Context, string, string) (project.Site, error) {
-	return fixtureSite(), nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fixtureSite(), nil
 }
 func (f *fixtureApplication) Tasks(context.Context, string, string) ([]project.Task, error) {
 	return []project.Task{{ID: "script:build", Name: "Build", Kind: "script"}, {ID: "script:dev", Name: "Dev server", Kind: "script", LongRunning: true}, {ID: "script:registry:build", Name: "registry:build", Kind: "script"}}, nil
 }
 func (f *fixtureApplication) Components(context.Context, string, string) (app.ComponentRegistryView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.needsInstall {
+		return app.ComponentRegistryView{
+			ComponentRegistry: project.ComponentRegistry{Status: project.ComponentRegistryMissing, Components: []project.ComponentDefinition{}},
+			CanRebuild:        true,
+		}, nil
+	}
 	return app.ComponentRegistryView{
 		ComponentRegistry: project.ComponentRegistry{
 			Status: project.ComponentRegistryReady,
@@ -295,8 +308,13 @@ func (f *fixtureApplication) StopComponentPreviewHost(context.Context, string, s
 	f.previewHost = preview.View{Status: preview.Stopped}
 	return f.previewHost, nil
 }
-func (f *fixtureApplication) RunTask(context.Context, string, string, string, string) (app.TaskRunResult, error) {
-	job := f.newJob("task.run", "shop")
+func (f *fixtureApplication) RunTask(_ context.Context, _, siteID, taskID, _ string) (app.TaskRunResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if taskID == "install" {
+		f.needsInstall = false
+	}
+	job := f.newJobLocked("task.run", siteID, taskID)
 	return app.TaskRunResult{Job: &job}, nil
 }
 func (f *fixtureApplication) StartProcess(context.Context, string, string, string) (processes.Snapshot, error) {
@@ -509,12 +527,15 @@ func (f *fixtureApplication) SubscribeAgentConversation(context.Context, string,
 func (f *fixtureApplication) newJob(kind, siteID string) jobs.Snapshot {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.newJobLocked(kind, siteID, "")
+}
+func (f *fixtureApplication) newJobLocked(kind, siteID, taskID string) jobs.Snapshot {
 	now := time.Now().UTC()
 	id := kind + "-e2e"
-	job := jobs.Snapshot{ID: id, Type: kind, WorkspaceID: f.entry.ID, SiteID: siteID, Status: jobs.Succeeded, CreatedAt: now, StartedAt: now, CompletedAt: now, Events: []jobs.Event{{ID: 1, Time: now, Level: "success", Code: kind + ".complete", Text: "Fixture operation complete"}}}
+	job := jobs.Snapshot{ID: id, Type: kind, WorkspaceID: f.entry.ID, SiteID: siteID, TaskID: taskID, Status: jobs.Succeeded, CreatedAt: now, StartedAt: now, CompletedAt: now, Events: []jobs.Event{{ID: 1, Time: now, Level: "success", Code: kind + ".complete", Text: "Fixture operation complete"}}}
 	f.jobs[id] = job
 	return job
 }
-func fixtureSite() project.Site {
-	return project.Site{ID: "shop", Name: "Shop", Root: workspaceRoot + "/apps/shop", PackageName: "@fixture/shop", PackageManager: "bun", Modules: []string{"content", "auth"}, Scripts: map[string]string{"build": "nuxt build", "dev": "nuxt dev", "registry:build": "bun run ../../cli-content/generate-component-registry.mjs"}, Dependencies: map[string]string{"nuxt": "latest"}, DevDependencies: map[string]string{}, DependenciesInstalled: true, Lockfiles: []string{"bun.lock"}, Warnings: []project.Warning{}}
+func (f *fixtureApplication) fixtureSite() project.Site {
+	return project.Site{ID: "shop", Name: "Shop", Root: workspaceRoot + "/apps/shop", PackageName: "@fixture/shop", PackageManager: "bun", Modules: []string{"content", "auth"}, Scripts: map[string]string{"build": "nuxt build", "dev": "nuxt dev", "registry:build": "bun run ../../cli-content/generate-component-registry.mjs"}, Dependencies: map[string]string{"nuxt": "latest"}, DevDependencies: map[string]string{}, DependenciesInstalled: !f.needsInstall, Lockfiles: []string{"bun.lock"}, Warnings: []project.Warning{}}
 }

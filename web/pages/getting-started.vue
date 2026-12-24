@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiClientError } from '../composables/useApi'
 import JobStatus from '../components/activity/JobStatus.vue'
-import { workspaceCreated } from '../utils/job'
+import { shouldRefreshComponents, workspaceCreated } from '../utils/job'
 import { isAbsolutePath } from '../utils/configuration'
 import LogViewer from '../components/activity/LogViewer.vue'
 import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
@@ -66,6 +66,7 @@ const cancelling = ref(false)
 const reconnecting = ref(false)
 const finishing = ref(false)
 let jobRead = 0
+let registryRead = 0
 const jobFailure = ref<HTMLElement>()
 const jobRunning = computed(() => reconnecting.value || finishing.value || Boolean(activeJob.value && !terminal(activeJob.value.status)))
 useHead({ link: [{ rel: 'stylesheet', href: '/fonts/figtree/font.css' }] })
@@ -150,8 +151,8 @@ watch([requestedGeneration, agent.conversation], async ([requested, turn]) => {
   const site = siteBase()
   busy.value = 'component'
   try {
-    await loadRegistry()
-    if (!component || closed || site !== siteBase()) return
+    const result = await loadRegistry()
+    if (!result || !component || closed || site !== siteBase()) return
     await act('select_component', component)
     existingComponent.value = ''
   } catch (cause) {
@@ -472,8 +473,15 @@ async function finishJob(job: JobSnapshot) {
       if (job.type === 'site.create' && job.siteId && job.workspaceId === state.value?.workspaceId) {
         const site = workspace.value?.sites.find(item => item.id === job.siteId)
         if (site && compatibleSite(site)) await selectSite(site)
+      } else if (shouldRefreshComponents(job, state.value?.workspaceId, selectedSite.value?.id)) {
+        try {
+          await loadRegistry()
+        } catch {
+          // The component check has its own retry. Always finish the successful install.
+        }
       }
     }
+    if (closed || activeJob.value?.id !== job.id || !bootstrap.isLocal.value) return
     if (state.value?.activeJobId === job.id) await act('clear_job')
     if (job.status === 'failed') {
       await nextTick()
@@ -512,14 +520,18 @@ async function repair(component: string) {
 async function loadRegistry() {
   const base = siteBase()
   if (!base) return
+  // A slow site-selection read can arrive after the postinstall registry.
+  const read = ++registryRead
+  const current = () => !closed && read === registryRead && base === siteBase() && bootstrap.isLocal.value
   try {
     const result = await api.get<ComponentRegistryResponse>(`${base}/components`)
-    if (closed || base !== siteBase() || !bootstrap.isLocal.value) return
+    if (!current()) return
     registry.value = result
     registryReadFailed.value = false
     return result
   } catch (cause) {
-    if (!closed && base === siteBase()) registryReadFailed.value = true
+    if (!current()) return
+    registryReadFailed.value = true
     throw cause
   }
 }

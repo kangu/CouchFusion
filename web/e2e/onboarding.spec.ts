@@ -154,12 +154,34 @@ test('takes an empty installation through generation, preview, and manual Builde
   await expect(sidebar.getByRole('button', { name: 'Switch workspace, E2E Workspace' })).toBeVisible()
   await expect(sidebar.getByRole('link', { name: /Shop/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Shop/ })).toHaveCSS('color', ink)
+
+  // Hold the pre-install response until the starter has built its registry.
+  const componentRoute = '**/api/v1/workspaces/*/sites/*/components'
+  let releaseInitial!: () => void
+  const installed = new Promise<void>(resolve => { releaseInitial = resolve })
+  let captured!: () => void
+  const initialCheck = new Promise<void>(resolve => { captured = resolve })
+  await page.route(componentRoute, async route => {
+    const response = await route.fetch()
+    expect((await response.json()).data.status).toBe('missing')
+    captured()
+    await installed
+    await route.fulfill({ response })
+  }, { times: 1 })
   await page.getByRole('button', { name: /Shop/ }).click()
 
   await expect(page.getByRole('heading', { name: 'Run locally' })).toBeVisible()
-  await page.getByRole('button', { name: 'Start dev server' }).click()
+  await initialCheck
+  await page.getByRole('button', { name: 'Run install' }).click()
+  const startDev = page.getByRole('button', { name: 'Start dev server' })
+  await expect(startDev).toBeEnabled()
+  const lateRead = page.waitForResponse(componentRoute)
+  releaseInitial()
+  await lateRead
+  await startDev.click()
   await expect(page.getByRole('heading', { name: 'Create and preview' })).toBeVisible()
 
+  await expect(page.getByLabel('Preview an existing component')).toBeVisible()
   await page.getByLabel('Preview an existing component').selectOption({ label: 'Parallax' })
   await page.getByRole('button', { name: 'Use this component' }).click()
   await page.getByRole('button', { name: 'Start preview host' }).click()
@@ -201,7 +223,6 @@ test('takes an empty installation through generation, preview, and manual Builde
   expect(progress.componentId).toBe('hero')
   expect(progress.previewConfirmedAt).toBeTruthy()
   expect(progress.activeJobId).toBe('registry-refresh')
-  const componentRoute = '**/api/v1/workspaces/*/sites/*/components'
   await page.route(componentRoute, route => route.fulfill({
     status: 503, json: { error: { code: 'unavailable', message: 'Registry temporarily unavailable' } },
   }))

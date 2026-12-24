@@ -10,6 +10,7 @@ import DevSessionCard from '../../../../components/sites/DevSessionCard.vue'
 import { modelLabel } from '../../../../composables/useLlmRequest'
 import { useAgentConversation } from '../../../../composables/useAgentConversation'
 import { LOCAL_SIGN_IN_HINT } from '../../../../composables/useApi'
+import { shouldRefreshComponents } from '../../../../utils/job'
 import type {
   ActivityEvent,
   AgentConversation,
@@ -196,7 +197,9 @@ async function run(taskId: string) {
   busyTask.value = taskId
   try {
     const result = await api.post<TaskRunResult>(`${base.value}/tasks/${encodeURIComponent(taskId)}/run`)
-    if (result.job) watchJob(result.job)
+    if (result.job) watchJob(result.job, (job) => {
+      if (bootstrap.isLocal.value && shouldRefreshComponents(job, workspaceId.value, siteId.value)) return loadComponents()
+    })
     if (result.process) watchProcess(result.process)
   } catch (cause) {
     error.value = message(cause, 'Task failed to start.')

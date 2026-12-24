@@ -336,6 +336,40 @@ describe('site detail', () => {
     expect(wrapper.get('.component-registry__error[role="alert"]').text()).toContain('Editor is unavailable.')
   })
 
+  it.each([
+    ['install', 'succeeded', 'shop', true],
+    ['script:registry:build', 'succeeded', 'shop', true],
+    ['script:postinstall', 'succeeded', 'shop', true],
+    ['script:build', 'succeeded', 'shop', false],
+    ['install', 'cancelled', 'shop', false],
+    ['install', 'failed', 'shop', false],
+    ['install', 'succeeded', 'other', false],
+  ] as const)('checks the component list after %s (%s on %s) only when needed', async (taskId, status, siteId, refresh) => {
+    let reads = 0
+    const get = async (path: string) => {
+      if (path.endsWith('/tasks')) return [{ id: taskId, name: taskId, kind: 'script', longRunning: false }]
+      if (path.endsWith('/components')) return ++reads === 1 ? { status: 'missing', components: [], canRebuild: true } : readyRegistry
+      if (path.endsWith('/components/preview-host')) return stoppedPreviewHost
+      if (path.endsWith('/agent-conversations')) return { readiness: { available: false }, conversations: [] }
+      return { id: 'shop', name: 'Shop', modules: ['content'], dependencies: {}, devDependencies: {}, lockfiles: [], warnings: [] }
+    }
+    const job = { id: 'task', type: 'task.run', workspaceId: 'w1', siteId, taskId, status, events: [] }
+    vi.stubGlobal('definePageMeta', vi.fn())
+    vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
+    vi.stubGlobal('useApi', () => ({ get, post: async () => ({ job }) }))
+    vi.stubGlobal('useBootstrap', () => localBootstrap)
+    vi.stubGlobal('useActivity', () => ({ subscribe: vi.fn() }))
+    vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn() }))
+
+    const wrapper = mount(SiteDetailPage)
+    await flushPromises()
+    await wrapper.get('[data-task]').trigger('click')
+    await flushPromises()
+    expect(reads).toBe(refresh ? 2 : 1)
+    expect(wrapper.find('[data-component="hero"]').exists()).toBe(refresh)
+    wrapper.unmount()
+  })
+
   it('monitors a ready host while fullscreen preview is open and exposes crash recovery', async () => {
     vi.useFakeTimers()
     let previewReads = 0
