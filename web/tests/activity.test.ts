@@ -69,15 +69,23 @@ describe('activity surfaces', () => {
     const wrapper = mount(LogViewer, { props: { events: [event] } })
     const pre = wrapper.get('pre').element
     expect(pre.textContent).toContain('42%')
+    let lineHeight = 100
     Object.defineProperties(pre, {
       clientHeight: { value: 100 },
-      scrollHeight: { get: () => wrapper.findAll('code').length * 100 },
+      scrollHeight: { get: () => wrapper.findAll('code').length * lineHeight },
     })
     await wrapper.setProps({ events: [event, { ...event, id: 2, percent: 60 }] })
     await flushPromises()
     expect(pre.scrollTop).toBeGreaterThanOrEqual(100)
-    pre.scrollTop = 15
+    // A narrower column wraps the existing lines even without a new event.
+    // Keep following while the user hasn't scrolled back.
+    lineHeight = 200
     await wrapper.setProps({ events: [event, { ...event, id: 2 }, { ...event, id: 3 }] })
+    await flushPromises()
+    expect(pre.scrollTop).toBe(600)
+    pre.scrollTop = 15
+    await wrapper.get('pre').trigger('scroll')
+    await wrapper.setProps({ events: [event, { ...event, id: 2 }, { ...event, id: 3 }, { ...event, id: 4 }] })
     await flushPromises()
     expect(pre.scrollTop).toBe(15)
     wrapper.unmount()

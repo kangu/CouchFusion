@@ -83,6 +83,7 @@ try {
   const registered = page.locator('.selection-list button').filter({ hasText: root })
   await registered.click()
   await expect(heading('Create or select site')).toBeVisible()
+  await expect(page.getByText('Select the workspace to continue.', { exact: true })).toHaveCount(0)
   await page.getByLabel('Site name').fill('studio')
   await page.getByLabel('Database login prefix').fill('ac')
   await expect(page.getByLabel('Starter branch')).toHaveValue(branch)

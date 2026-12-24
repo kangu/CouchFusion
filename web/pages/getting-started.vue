@@ -330,6 +330,11 @@ async function selectWorkspace(id: string) {
   selection.syncRegistry(workspaces.value)
   selection.select(id)
   workspace.value = await inspectWorkspace(id)
+  // The next step already has a workspace. The completed job and its
+  // "Select the workspace" instruction remain available in Activity.
+  if (activeJob.value?.type === 'workspace.initialize' && terminal(activeJob.value.status)) {
+    activeJob.value = undefined
+  }
   selectedSite.value = undefined
   existingComponent.value = ''
   registry.value = { status: 'missing', components: [], canRebuild: false }
@@ -826,7 +831,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         <header><p class="eyebrow">Evidence / recovery</p><strong>{{ state?.status?.replace('_', ' ') || 'loading' }}</strong></header>
         <p class="inspected-milestone"><strong>{{ String(inspectedStep).padStart(2, '0') }} · {{ milestones[inspectedStep - 1]![0] }}</strong><span>{{ milestones[inspectedStep - 1]![1] }}</span></p>
         <dl><div><dt>Workspace</dt><dd>{{ workspace?.name || 'Not selected' }}</dd></div><div><dt>Site</dt><dd>{{ selectedSite?.name || 'Not selected' }}</dd></div><div><dt>Dev URL</dt><dd>{{ devURL || 'Not running' }}</dd></div><div><dt>Component</dt><dd>{{ generatedComponent?.label || state?.componentId || 'Not selected' }}</dd></div></dl>
-        <LogViewer v-if="activeJob" :events="activeJob.events" :connected="!reconnecting" :complete="terminal(activeJob.status)" />
+        <LogViewer v-if="activeJob" :key="activeJob.id" :events="activeJob.events" :connected="!reconnecting" :complete="terminal(activeJob.status)" />
         <template v-else-if="process"><p class="notice">Dev process: {{ process.status }}</p><LogViewer :events="process.events" :connected="process.status === 'running'" /></template>
         <button v-if="state?.workspaceId && currentStep > 2 && state.status !== 'completed'" class="evidence-change" type="button" @click="changeWorkspaceSelection">Change selection from workspace</button>
       </aside>

@@ -1,24 +1,29 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { ActivityEvent } from '../../types/api'
 const props = withDefaults(defineProps<{ events: ActivityEvent[]; connected?: boolean; complete?: boolean; limit?: number }>(), { connected: true, limit: 500 })
 const visibleEvents = computed(() => props.events.slice(-props.limit))
 const output = ref<HTMLPreElement>()
-function followOutput() {
-  if (output.value) output.value.scrollTop = output.value.scrollHeight
-}
-onMounted(() => { if (!props.complete) followOutput() })
-watch(() => visibleEvents.value.at(-1)?.id, () => {
-  // Check before Vue appends the next line. Leave scrollback alone while reading.
+// Track the reader's scroll position separately from layout changes. A
+// narrower column can wrap existing lines and move the bottom far away.
+let following = !props.complete
+function rememberPosition() {
   const el = output.value
-  if (el && el.scrollHeight - el.clientHeight - el.scrollTop <= 24) void nextTick(followOutput)
-})
+  if (el) following = el.scrollHeight - el.clientHeight - el.scrollTop <= 24
+}
+function followOutput() {
+  if (following && output.value) output.value.scrollTop = output.value.scrollHeight
+}
+onMounted(followOutput)
+useResizeObserver(output, followOutput)
+watch(() => visibleEvents.value.at(-1)?.id, followOutput, { flush: 'post' })
 </script>
 
 <template>
   <section class="log-viewer" aria-label="Activity log">
     <header><span v-if="!complete" class="signal" :class="{ 'signal--waiting': !connected }" /><strong>{{ complete ? 'Final output' : connected ? 'Live output' : 'Reconnecting' }}</strong><small>{{ visibleEvents.length }} {{ visibleEvents.length === 1 ? 'line' : 'lines' }}</small></header>
-    <pre ref="output" aria-live="polite"><code v-for="event in visibleEvents" :key="event.id"><span>{{ String(event.id).padStart(3, '0') }}</span> {{ event.text }}<template v-if="event.percent != null"> · {{ event.percent }}%</template>
+    <pre ref="output" aria-live="polite" @scroll.passive="rememberPosition"><code v-for="event in visibleEvents" :key="event.id"><span>{{ String(event.id).padStart(3, '0') }}</span> {{ event.text }}<template v-if="event.percent != null"> · {{ event.percent }}%</template>
 </code></pre>
   </section>
 </template>

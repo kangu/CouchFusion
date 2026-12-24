@@ -98,7 +98,9 @@ test('takes an empty installation through generation, preview, and manual Builde
     }, { times: 1 })
     data.status = 'running'
     delete data.completedAt
-    data.events = [{ id: 2, code: 'couchdb.download', time: data.startedAt, text: 'Downloading CouchDB', percent: 42 }]
+    data.events = Array.from({ length: 14 }, (_, index) => ({
+      id: index + 1, code: 'couchdb.download', time: data.startedAt, text: 'Downloading CouchDB', percent: 3 * (index + 1),
+    }))
     await route.fulfill({ response, json: { data } })
   }, { times: 1 })
   await page.getByRole('button', { name: 'Install CouchDB' }).click()
@@ -109,6 +111,15 @@ test('takes an empty installation through generation, preview, and manual Builde
     await expect(page.getByRole('progressbar', { name: 'Downloading CouchDB' })).toHaveAttribute('value', '42')
     await expect(page.getByLabel('Activity log')).toContainText('42%')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    const output = page.getByLabel('Activity log').locator('pre')
+    const gap = () => output.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
+    await expect.poll(gap).toBeLessThan(2)
+    await page.setViewportSize({ width: 1440, height: 760 })
+    await expect.poll(gap).toBeLessThan(2)
+    await output.evaluate(el => { el.scrollTop = 0 })
+    await expect.poll(gap).toBeGreaterThan(40)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(gap).toBeGreaterThan(40)
   } finally {
     releaseInstall()
   }
