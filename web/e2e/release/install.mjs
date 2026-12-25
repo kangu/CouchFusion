@@ -1,5 +1,5 @@
 // Run from the repository root with a packaged, unpublished RC and matching-OS
-// pre-switch binary. Downloads are intercepted. The launchers and assets are real.
+// pre-switch binary. Downloads are intercepted. Only real launchers are executed.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
@@ -21,27 +21,29 @@ assert(existsSync(join(dist, file)))
 const scratch = mkdtempSync(join(tmpdir(), 'cf install test '))
 const tools = join(scratch, 'tools')
 const stable = join(scratch, 'stable')
+const powershell = process.env.CF_TEST_POWERSHELL || 'powershell.exe'
 const baseline = resolve(previous)
 const digest = path => createHash('sha256').update(readFileSync(path)).digest('hex')
 const installed = home => join(home, '.couchfusion', 'bin', binary)
 const text = path => readFileSync(path, 'utf8')
 const write = (path, body) => writeFileSync(path, body, { mode: 0o600 })
 
-function install(home, tag, badHash = false) {
+function install(home, tag, { latest = '0.6.0', files = tag ? dist : stable, reject = false, badHash = false } = {}) {
   const env = {
-    ...environment(home), COUCHFUSION_VERSION: tag, CF_TEST_DIST: dist, CF_TEST_FILE: file, CF_TEST_STABLE: stable,
+    ...environment(home), COUCHFUSION_VERSION: tag, CF_TEST_DIST: files, CF_TEST_FILE: file, CF_TEST_LATEST: latest,
     CF_TEST_BAD_HASH: badHash ? '1' : '', PATH: tools + delimiter + process.env.PATH,
     SHELL: '/bin/bash', COUCHFUSION_SKIP_PATH: windows ? '1' : '',
     POWERSHELL_TELEMETRY_OPTOUT: '1',
   }
+  if (windows) env.PROCESSOR_ARCHITECTURE = mode === 'windows-archive' ? 'AMD64' : process.env.PROCESSOR_ARCHITECTURE
   const [cmd, ...args] = windows
-    ? [process.env.CF_TEST_POWERSHELL || 'powershell.exe', '-NoLogo', '-NonInteractive', '-NoProfile',
+    ? [powershell, '-NoLogo', '-NonInteractive', '-NoProfile',
         '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/release/mock-download.ps1')]
     : ['bash', resolve('scripts/install.sh')]
   const result = spawnSync(cmd, args, { cwd: home, env, encoding: 'utf8', timeout: 40_000 })
   if (result.error) throw result.error
-  if (badHash || (tag && tag !== label)) {
-    assert(result.status !== null && result.status !== 0, 'Installer accepted a corrupt checksum or mismatched release')
+  if (reject) {
+    assert(result.status !== null && result.status !== 0, 'Installer accepted invalid release ' + (tag || latest))
     return
   }
   assert.equal(result.status, 0, 'Installer failed: ' + result.stderr.slice(0, 400))
@@ -56,23 +58,59 @@ function saveMockTools() {
   }
   writeFileSync(join(tools, 'curl'), `#!/bin/sh
 set -eu
-prefix="https://github.com/kangu/CouchFusion/releases/download/$COUCHFUSION_VERSION/"
+release="https://github.com/kangu/CouchFusion/releases"
+prefix="$release/download/\${COUCHFUSION_VERSION:-$CF_TEST_LATEST}/"
 case "$2" in
-  "https://api.github.com/repos/kangu/CouchFusion/releases/latest") echo '{"id":42,"author":{"login":"fixture"},"tag_name":"0.6.0","assets":[]}';;
-  "https://github.com/kangu/CouchFusion/releases/download/0.6.0/$CF_TEST_FILE")
-    tar -czf "$4" -C "$CF_TEST_STABLE" couchfusion;;
+  "$release/latest")
+    [ -z "$COUCHFUSION_VERSION" ] || exit 89
+    echo "$release/tag/$CF_TEST_LATEST";;
   "$prefix$CF_TEST_FILE") cp "$CF_TEST_DIST/$CF_TEST_FILE" "$4";;
   "$prefix"SHA256SUMS)
-    if [ -n "$CF_TEST_BAD_HASH" ]; then echo "bad checksum" > "$4"; else cp "$CF_TEST_DIST/SHA256SUMS" "$4"; fi;;
+    if [ -n "$CF_TEST_BAD_HASH" ]; then printf '%064d  %s\\n' 0 "$CF_TEST_FILE" > "$4"; else cp "$CF_TEST_DIST/SHA256SUMS" "$4"; fi;;
   *) exit 88;;
 esac
 `, { mode: 0o755 })
 }
 
+function packStable(home) {
+  const archive = join(stable, file)
+  if (windows) {
+    execFileSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+      'Compress-Archive -LiteralPath couchfusion.exe -DestinationPath couchfusion_windows_amd64.zip -Force'],
+      { cwd: stable, env: environment(home) })
+  } else {
+    execFileSync('tar', ['-czf', archive, '-C', stable, binary])
+  }
+  write(join(stable, 'SHA256SUMS'), digest(archive) + '  ' + file + '\n')
+}
+
+function checkLatest(home) {
+  // Change the release behind Latest without changing the installer or pinning a version.
+  const latest = 'v1.2.3'
+  write(join(stable, binary), 'CouchFusion[v1.2.3]')
+  packStable(home)
+  install(home, '', { latest })
+  assert.equal(text(installed(home)), 'CouchFusion[v1.2.3]')
+  const before = digest(installed(home))
+  for (const options of [{ latest, badHash: true }, { latest: 'v1.2.4' }, { latest: label, files: dist }]) {
+    install(home, '', { ...options, reject: true })
+    assert.equal(digest(installed(home)), before, 'A failed automatic update replaced the launcher')
+  }
+  for (const asset of ['SHA256SUMS', file]) {
+    const path = join(stable, asset)
+    const saved = readFileSync(path)
+    rmSync(path)
+    install(home, '', { latest, reject: true })
+    assert.equal(digest(installed(home)), before, 'A missing ' + asset + ' changed the launcher')
+    write(path, saved)
+  }
+  console.log('PASS automatic stable release selection, checksum, version and prerelease checks')
+}
+
 function checkRejected(home) {
   const before = digest(installed(home))
   for (const [tag, badHash] of [[label, true], [label + '1', false]]) {
-    install(home, tag, badHash)
+    install(home, tag, { badHash, reject: true })
     assert.equal(digest(installed(home)), before, 'A failed install changed the existing binary')
   }
 }
@@ -87,9 +125,21 @@ async function run() {
   const expectedBinary = digest(installed(fresh))
   const target = installed(home)
   mkdirSync(stable)
+  const profile = join(home, system === 'darwin' ? '.bash_profile' : '.bashrc')
+  if (!windows) write(profile, 'export PREVIOUS_SETTING=preserved') // No trailing newline.
+  checkLatest(home)
+  const updatedProfile = windows ? '' : text(profile)
   copyFileSync(baseline, join(stable, binary))
+  packStable(home)
+  rmSync(join(stable, 'SHA256SUMS')) // Legacy, unprefixed release.
   install(home, '')
   assert.equal(digest(target), digest(baseline), 'Default discovery did not install the stable fixture')
+  if (!windows) {
+    assert.equal(text(profile), updatedProfile, 'Repeated installation changed the profile')
+    const shell = execFileSync('bash', ['-c', 'source "$1"; echo "$PREVIOUS_SETTING"; command -v couchfusion', 'bash', profile],
+      { env: environment(home), encoding: 'utf8' })
+    assert.equal(shell, 'preserved\n' + target + '\n')
+  }
   checkRejected(home)
   if (mode === 'windows-archive') {
     install(home, label)

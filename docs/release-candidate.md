@@ -26,11 +26,25 @@ The Linux command performs these checks in order.
 2. Run the Playwright control plane, onboarding, coding agent, HMR and component preview suites sequentially. Run the Rust and managed Go smoke tests, interoperability checks and workbench tests. The managed smoke scripts create their own projects. Agent tests use local doubles.
 3. Reject an RC presented as a stable release. Check the launcher path, operating system, CPU, product version and generated assets in each executable. Verify the archive contents byte for byte and write `SHA256SUMS`. The HTTP API remains version `1`.
 4. Test the packaged Linux launcher with a pseudo-terminal, each redirected stream, a failed browser helper, an occupied port and both shutdown signals. Keep a live Activity stream open during SIGTERM and require the managed child to exit. Compare all three terminal provisioning commands with the pre-switch binary and compare the resulting site with web setup.
-5. Exercise the installers using local responses at the expected release URLs. Confirm stable discovery from compact release JSON, an explicit RC pin, rejection of bad checksums and wrong versions, initial setup without Codex or Claude, an upgrade, a second launch and rollback.
+5. Exercise the installers using local responses at the expected release URLs. Confirm automatic selection when GitHub's Latest link changes, support for older numeric tags, an explicit RC pin, rejection of missing or invalid checksums and wrong versions, initial setup without Codex or Claude, an upgrade, a second launch and rollback.
 
 For the native installer check alone, prepare the same `dist/` and browser dependencies on each target. Build the baseline there, using an `.exe` suffix on Windows, then run `node web/e2e/release/install.mjs v0.6.0-rc.1 /path/to/previous`. The test uses a disposable home and skips Windows user PATH changes. Only the Linux database rehearsal checks authentication against the live test database. Other runners check that the private login files remain available.
 
 The five required runner targets are Linux AMD64 and ARM64, macOS Intel and Apple silicon, and Windows AMD64. The workflow uses [GitHub-hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). A cross-build, emulated run or extracted archive does not establish a native pass.
+
+## Installer assets
+
+For each release use the tag passed to both `build.sh` and `release.sh`. Attach the five archives below and the generated `SHA256SUMS` file from `dist/` to that release. Keep the filenames unchanged.
+
+| Target | Archive |
+| --- | --- |
+| Linux x64 | `couchfusion_linux_amd64.tar.gz` |
+| Linux ARM64 | `couchfusion_linux_arm64.tar.gz` |
+| macOS Intel | `couchfusion_darwin_amd64.tar.gz` |
+| macOS Apple silicon | `couchfusion_darwin_arm64.tar.gz` |
+| Windows x64 | `couchfusion_windows_amd64.zip` |
+
+The [one-line installers](../README.md#quick-install) follow [GitHub's Latest link](https://github.com/kangu/CouchFusion/releases/latest) once and download the archive and manifest from that same tag. For `vX.Y.Z` and explicitly pinned `vX.Y.Z-rc.N` releases, both the archive checksum and embedded launcher version must match before replacement. Older numeric tags without the `v` prefix predate this verification. If the required asset is missing, the installer stops and keeps the existing executable.
 
 ## Rollback and decision
 

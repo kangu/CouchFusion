@@ -22,6 +22,26 @@ Deliver a batteries-included platform where any contributor can clone the repo, 
 
 The Go executable includes the web workbench. You can configure a fresh installation before installing project dependencies or signing in to a coding tool.
 
+### Quick Install
+
+Run the command for your platform to install or update CouchFusion. Each run downloads the matching binary from the [latest stable GitHub release](https://github.com/kangu/CouchFusion/releases/latest). You can inspect the [Bash installer](./scripts/install.sh) or [PowerShell installer](./scripts/install.ps1) first. No Git checkout, Go compiler or JavaScript runtime is needed to install the launcher.
+
+**macOS or Linux** · Intel/AMD x64 and ARM64
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kangu/CouchFusion/main/scripts/install.sh | bash
+```
+
+**Windows x64** · PowerShell
+
+```powershell
+& { Invoke-RestMethod -UseBasicParsing https://raw.githubusercontent.com/kangu/CouchFusion/main/scripts/install.ps1 | Invoke-Expression }
+```
+
+Open a new terminal and run `couchfusion --version`. The installer prints the full command for the current terminal. It installs under `~/.couchfusion/bin` or `%USERPROFILE%\.couchfusion\bin` and adds that folder to your user PATH. Set `COUCHFUSION_SKIP_PATH=1` to manage PATH yourself.
+
+The script comes from `main`. The installed features depend on the published release. Older releases such as `0.4.2` predate Workbench. For early access to a published candidate, set `COUCHFUSION_VERSION` to its exact `vX.Y.Z-rc.N` tag when running the installer. Unset it to resume automatic selection.
+
 ### Web UI quick start
 
 In an interactive terminal, run the launcher and keep it open while you work.
@@ -92,21 +112,6 @@ The shared starter contains standard Nuxt scripts and no package manager lockfil
 With the standard Node starter, a project `.npmrc` enables `install-links` so plain `npm install` also installs dependencies of local layers. Workbench supplies the flag itself and preserves custom npm settings.
 
 Changing the system or workspace default affects future sites. Older sites keep their scripts and lockfiles. The launcher recognizes an npm `packageManager` or an unambiguous `package-lock.json` and otherwise keeps the legacy Bun commands. Custom starters and older workspaces may have their own runtime requirements. Use the matching StarterApp and BaseLayers revisions for automatic component updates on both runtimes. Building Workbench from source still uses Bun.
-
-### Quick Install
-macOS / Linux:
-```bash
-curl -fsSL https://raw.githubusercontent.com/kangu/CouchFusion/main/scripts/install.sh | bash
-```
-
-Windows (PowerShell):
-```powershell
-powershell -ExecutionPolicy Bypass -NoLogo -Command "iwr https://raw.githubusercontent.com/kangu/CouchFusion/main/scripts/install.ps1 -UseBasicParsing | iex"
-```
-
-> With no version set, the installer selects the latest stable release. Candidates require an explicit `COUCHFUSION_VERSION` of the form `vX.Y.Z-rc.N` and a matching `SHA256SUMS` file. Only use a tag that has actually been published.
-
-The installers place the binary in `~/.couchfusion/bin` (or `%USERPROFILE%\.couchfusion\bin`) and add that directory to your shell PATH if needed.
 
 ### Moving setup to the browser
 
@@ -393,6 +398,8 @@ For local packaging, pass the same label to both commands. The following example
 ```
 
 The build refreshes `internal/web/dist`. The packager checks the product version, target and embedded files, then writes five archives and `SHA256SUMS` to `dist/`. Stable labels use `vX.Y.Z`. Hold tagging and publication until every required platform passes.
+
+When you publish a stable release, use the same tag you built and attach [all six files](./docs/release-candidate.md#installer-assets) from `dist/` unchanged. Mark the release as **Latest** on GitHub. Both [install commands](#quick-install) pick it up on the next run. Mark candidates as prereleases to keep them opt-in.
 
 ## 🔗 Related Repositories
 

@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-$repo = "kangu/CouchFusion"
+$releases = "https://github.com/kangu/CouchFusion/releases"
 $installDir = Join-Path $env:USERPROFILE ".couchfusion\bin"
 $binaryName = "couchfusion.exe"
 
@@ -9,18 +9,37 @@ function Write-Log($message) {
 }
 
 function Get-Architecture {
-    if ([Environment]::Is64BitOperatingSystem) {
-        return "amd64"
-    }
-    throw "Unsupported architecture. couchfusion releases are provided for 64-bit Windows only."
+    # Check the native CPU first when launched by a 32-bit shell.
+    $cpu = $env:PROCESSOR_ARCHITEW6432
+    if (-not $cpu) { $cpu = $env:PROCESSOR_ARCHITECTURE }
+    if ($cpu -eq 'AMD64') { return 'amd64' }
+    throw "Unsupported Windows architecture '$cpu'. CouchFusion publishes a Windows x64 build."
 }
 
 function Get-LatestVersion {
-    $release = Invoke-WebRequest -Uri "https://api.github.com/repos/$repo/releases/latest" -UseBasicParsing
-    $json = $release.Content | ConvertFrom-Json
-    return $json.tag_name
+    # Resolve Latest once so the archive and manifest use the same tag.
+    $response = Invoke-WebRequest -Uri "$releases/latest" -Method Head -UseBasicParsing
+    $url = if ($PSVersionTable.PSVersion.Major -lt 6) {
+        $response.BaseResponse.ResponseUri.AbsoluteUri
+    } else {
+        $response.BaseResponse.RequestMessage.RequestUri.AbsoluteUri
+    }
+    $prefix = "$releases/tag/"
+    if (-not $url -or -not $url.StartsWith($prefix, [StringComparison]::Ordinal)) {
+        throw "Could not resolve $releases/latest. Check GitHub or set COUCHFUSION_VERSION."
+    }
+    return $url.Substring($prefix.Length)
 }
 
+function Save-ReleaseAsset($name, $destination) {
+    try {
+        Invoke-WebRequest -Uri "$baseUrl/$name" -OutFile $destination -UseBasicParsing
+    } catch {
+        throw "Could not download $baseUrl/$name. Check the release assets and retry. $_"
+    }
+}
+
+$arch = Get-Architecture
 $version = $env:COUCHFUSION_VERSION
 if (-not $version) {
     Write-Log "Discovering latest release..."
@@ -38,9 +57,9 @@ if (-not $stable -and (-not $env:COUCHFUSION_VERSION -or -not $candidate)) {
     throw "Use a stable release or pin vX.Y.Z-rc.N explicitly."
 }
 
-$arch = Get-Architecture
 $assetName = "couchfusion_windows_$arch.zip"
-$baseUrl = "https://github.com/$repo/releases/download/$version"
+$baseUrl = "$releases/download/$version"
+$verify = $version.StartsWith('v')
 
 Write-Log "Installing couchfusion $version for windows/$arch"
 
@@ -50,22 +69,25 @@ $temp = Join-Path $installDir (".install." + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $temp | Out-Null
 try {
     $tempZip = Join-Path $temp $assetName
-    Invoke-WebRequest -Uri "$baseUrl/$assetName" -OutFile $tempZip -UseBasicParsing
-    if ($candidate) {
+    Save-ReleaseAsset $assetName $tempZip
+    if ($verify) {
         $manifest = Join-Path $temp "SHA256SUMS"
-        Invoke-WebRequest -Uri "$baseUrl/SHA256SUMS" -OutFile $manifest -UseBasicParsing
+        Save-ReleaseAsset "SHA256SUMS" $manifest
         $hash = (Get-FileHash -LiteralPath $tempZip -Algorithm SHA256).Hash
         $lines = @(Get-Content -LiteralPath $manifest | Where-Object { $_ -match "^\S+\s+$([regex]::Escape($assetName))$" })
         if ($lines.Count -ne 1 -or ($lines[0] -split '\s+')[0] -ne $hash) {
             throw "Checksum mismatch for $assetName."
         }
+        Write-Log "Verified SHA-256 for $assetName."
+    } else {
+        Write-Log "Legacy release $version has no required checksum manifest."
     }
 
     $unpacked = Join-Path $temp 'unpacked'
     Expand-Archive -LiteralPath $tempZip -DestinationPath $unpacked
     $staged = Join-Path $unpacked $binaryName
     if ((Get-Item -LiteralPath $staged).Length -eq 0) { throw "Empty executable." }
-    if ($candidate -and -not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($staged)).Contains("CouchFusion[$version]")) {
+    if ($verify -and -not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($staged)).Contains("CouchFusion[$version]")) {
         throw "The downloaded launcher does not match $version."
     }
     if ([IO.File]::Exists($binaryPath)) {
@@ -91,4 +113,4 @@ else {
     Write-Log "$installDir already present in PATH."
 }
 
-Write-Log "Done!"
+Write-Log "Run now with & `"$binaryPath`""
