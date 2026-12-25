@@ -17,6 +17,8 @@ func TestCouchDBInstallReportsProgressBeforeTheCommandFinishes(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("uses Linux shell fixtures")
 	}
+	// The simulated apt install also runs on hosts without a Debian codename.
+	t.Setenv("VERSION_CODENAME", "trixie")
 	for _, platform := range []string{"linux", "darwin"} {
 		t.Run(platform, func(t *testing.T) {
 			dir := t.TempDir()
