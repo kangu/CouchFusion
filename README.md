@@ -64,6 +64,8 @@ On first use, **Getting Started** opens the system settings editor. Choose **Bun
 
 After setup, check local dependencies and choose **Initialize new** or **Register existing** with an exact absolute path. Create or select a site with Content, Auth, `dev` and `registry:build`. The workbench never scans your disk for workspaces. Forgetting a workspace only removes its registry entry.
 
+For the shared admin layout and role-based sidebar, select `admin_workspace` alongside `auth` in the site wizard or pass `--modules auth,admin_workspace` to `couchfusion new`. The standard starter also loads this layout automatically when Auth is paired with Content or Analytics.
+
 When you create a site with **Content** and **Auth**, choose **Create a new editor**, **Use an existing account** or **Configure later**. Use a unique two-letter database prefix for each site sharing CouchDB. New editors sign in with their short username and a password of at least 12 characters. Keep that password in your password manager. You can also open **Operations → Set up editor** in the local site workbench.
 
 Choose **Run install**. With the matching StarterApp and BaseLayers, the last setup choice is your homepage. Preview any of the three designs or start empty.
@@ -302,7 +304,7 @@ For the standard Content starter, use `--homepage empty`, `--homepage stillwater
 The command performs the following post-clone setup:
 
 - Reinitializes the cloned app as a fresh git repository.
-- Adds selected layer package dependencies to `package.json` as `@my/<module>: "file:../../layers/<module>"`.
+- Adds packaged layers to `package.json` as `@my/<module>: "file:../../layers/<module>"`. Nuxt layers without a package manifest, such as `admin_workspace`, load directly through `extends`.
 - Rewrites the top-level `extends` array in `nuxt.config.ts` to include only the selected `../../layers/<module>` entries.
 - Replaces the starter's single quoted `runtimeConfig.dbLoginPrefix` value with the validated prefix plus `-`, preserving quote style and unrelated file content.
 - Adds the editable blocks to `app/components/content/` on a fresh matching Content site. The selected site's `starter-homepage.json` supplies the first-start page and lists the local photos in `public/images/starter/`. Keep these files with the site. After startup, edit the saved page in Content Builder.

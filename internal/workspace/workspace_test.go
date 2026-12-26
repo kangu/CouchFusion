@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,6 +47,58 @@ func TestCreateSiteUsesExplicitRoot(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(wantTarget, "couchfusion.json")); err != nil {
 		t.Fatalf("site metadata missing: %v", err)
+	}
+}
+
+func TestCreateSiteWithOptionalAdminWorkspace(t *testing.T) {
+	root := newWorkspaceFixture(t)
+	effective, err := config.LoadEffective(filepath.Join(root, "global.yaml"), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &effective.Config
+	if !slices.Contains(availableModules(cfg), "admin_workspace") || slices.Contains(cfg.DefaultModuleSelection(), "admin_workspace") {
+		t.Fatal("admin_workspace should be available without being preselected")
+	}
+
+	// BaseLayers ships admin_workspace as a Nuxt layer without a package.json.
+	for _, file := range []string{"admin_workspace/nuxt.config.ts", "auth/nuxt.config.ts", "auth/package.json"} {
+		path := filepath.Join(root, "layers", file)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	modules := []string{"admin_workspace", "auth"}
+	err = CreateSite(ForBrowser(t.Context()), cfg, CreateSiteRequest{
+		Root: root, Name: "studio", Modules: modules, DBLoginPrefix: "ac",
+	}, Dependencies{
+		Clone:                (&fakeClone{scaffoldSite: true}).Clone,
+		ApplyLayerParameters: func(context.Context, string, []string) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := (project.Inspector{}).Site(t.Context(), root, "studio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(site.Modules, modules) || site.Dependencies["@my/auth"] != "file:../../layers/auth" {
+		t.Fatalf("unexpected modules %v or dependencies %v", site.Modules, site.Dependencies)
+	}
+	if _, ok := site.Dependencies["@my/admin_workspace"]; ok {
+		t.Fatal("Bun and npm cannot install a file dependency without a package.json")
+	}
+	for file, want := range map[string]string{
+		"nuxt.config.ts":         "'../../layers/admin_workspace'",
+		"docs/module_setup.json": "@layers/admin_workspace",
+	} {
+		data, err := os.ReadFile(filepath.Join(site.Root, file))
+		if err != nil || !strings.Contains(string(data), want) {
+			t.Errorf("%s missing %q: %v", file, want, err)
+		}
 	}
 }
 

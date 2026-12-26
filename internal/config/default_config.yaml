@@ -17,6 +17,9 @@ repos:
     protocol: https
     authPrompt: false
 modules:
+  admin_workspace:
+    description: Shared admin layout and role-based navigation for sites using auth
+    extends: "@layers/admin_workspace"
   analytics:
     description: Analytics tracking utilities
     extends: "@layers/analytics"

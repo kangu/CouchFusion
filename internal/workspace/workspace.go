@@ -658,18 +658,16 @@ func configureSitePackage(targetDir string, modules []string, runtime string) er
 		}
 	}
 
-	seen := map[string]struct{}{}
+	hasLayerPackages := false
 	for _, module := range modules {
-		if _, ok := seen[module]; ok {
+		if isNuxtOnlyLayer(filepath.Join(targetDir, "..", "..", "layers", module)) {
 			continue
 		}
-		seen[module] = struct{}{}
-
-		depName := fmt.Sprintf("@my/%s", module)
-		deps[depName] = fmt.Sprintf("file:../../layers/%s", module)
+		deps["@my/"+module] = "file:../../layers/" + module
+		hasLayerPackages = true
 	}
 
-	if len(modules) > 0 {
+	if hasLayerPackages {
 		pkg["dependencies"] = deps
 	}
 	configureRegistryScripts(pkg, runtime)
@@ -686,7 +684,7 @@ func configureSitePackage(targetDir string, modules []string, runtime string) er
 		return fmt.Errorf("failed to write package.json: %w", err)
 	}
 
-	if runtime == jsruntime.Node && len(modules) > 0 {
+	if runtime == jsruntime.Node && hasLayerPackages {
 		// Plain npm install must resolve the dependencies of file: layers too.
 		// A starter's own settings take precedence. Never follow a symlink.
 		file, err := os.OpenFile(filepath.Join(targetDir, ".npmrc"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
@@ -703,6 +701,16 @@ func configureSitePackage(targetDir string, modules []string, runtime string) er
 	}
 
 	return nil
+}
+
+// Layers such as admin_workspace load directly through Nuxt extends. A file:
+// dependency would make both Bun and npm look for a nonexistent package.json.
+func isNuxtOnlyLayer(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "package.json")); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(dir, "nuxt.config.ts"))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // Only the shared starter opts into script generation. Recognize its previous
