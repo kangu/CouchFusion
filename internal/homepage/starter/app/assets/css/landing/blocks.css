@@ -1,0 +1,143 @@
+@import "./font.css";
+
+/* Each section carries its own art direction, including in an isolated Builder preview. */
+.landing-block {
+  --paper: #f7f6ef;
+  --ink: #1c332d;
+  --accent: #c8d6a4;
+  --display: "Tenor Sans", sans-serif;
+  --weight: 400;
+  --tracking: -.047em;
+  --reading: "Figtree", sans-serif;
+  --measure: 90rem;
+  --gutter: clamp(1.3rem, 5.2cqi, 6rem);
+  --space: clamp(3.75rem, 8cqi, 9.5rem);
+  --button-radius: 100px;
+  --bg: var(--paper);
+  --fg: var(--ink);
+  container-type: inline-size;
+  background: var(--bg);
+  color: var(--fg);
+  font: 450 1rem/1.45 var(--reading);
+  text-align: left;
+  overflow-wrap: anywhere;
+  scroll-margin-block-start: 1rem;
+}
+.landing-block[data-palette="clay"] {
+  --paper: #f7f4ed;
+  --ink: #261e18;
+  --accent: #ff714b;
+  --display: "Public Sans", sans-serif;
+  --reading: var(--display);
+  --weight: 740;
+  --tracking: -.052em;
+  --gutter: clamp(1.25rem, 4.7cqi, 6rem);
+  --button-radius: .65rem;
+}
+.landing-block[data-palette="ink"] {
+  --paper: #fff;
+  --ink: #151515;
+  --accent: #e2fb34;
+  --display: "Anybody", sans-serif;
+  --reading: "Familjen Grotesk", sans-serif;
+  --weight: 720;
+  --tracking: -.038em;
+  --gutter: clamp(1.2rem, 3.2cqi, 4rem);
+  --measure: 105rem;
+  --button-radius: 0;
+}
+.landing-block.is-inverted {
+  --bg: var(--ink);
+  --fg: var(--paper);
+}
+.landing-block :where(*, *::before, *::after) { box-sizing: border-box; }
+.landing-block :where(h1, h2, h3, p, a, nav, ul, li, figure, dl, dt, dd, button) { margin: 0; padding: 0; }
+.landing-block :where(a, button, summary) {
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.landing-block button { background: none; border: 0; }
+.landing-block :where(a, button, summary):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 5px;
+}
+.landing-block img { display: block; width: 100%; max-width: 100%; object-fit: cover; }
+.landing-block .lp-frame {
+  max-width: var(--measure);
+  margin-inline: auto;
+  padding: var(--space) var(--gutter);
+}
+.landing-block .lp-title {
+  color: inherit;
+  font: var(--weight) clamp(2.45rem, 5.5cqi, 5.8rem)/1.01 var(--display);
+  letter-spacing: var(--tracking);
+  text-wrap: balance;
+  white-space: pre-line;
+}
+.landing-block[data-palette="ink"] .lp-title {
+  font-stretch: 79%;
+  line-height: .96;
+}
+.landing-block .lp-text {
+  font: 430 clamp(1.05rem, 1.48cqi, 1.375rem)/1.5 var(--reading);
+  letter-spacing: -.012em;
+  max-width: 44ch;
+  text-wrap: pretty;
+  white-space: pre-line;
+}
+.landing-block .lp-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-size: 1.0625rem;
+  line-height: 1.15;
+  text-decoration: underline;
+  text-underline-offset: .31em;
+  text-decoration-thickness: .075em;
+}
+.landing-block .lp-link:hover { text-decoration-thickness: .14em; }
+.landing-block .ts-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .85em;
+  min-height: 3.35rem;
+  padding: .9rem 1.65rem;
+  border-radius: var(--button-radius);
+  background: var(--fg);
+  color: var(--bg);
+  font: 570 1.0625rem/1.25 var(--reading);
+  text-align: center;
+  outline-color: var(--fg);
+}
+.landing-block .ts-button:hover { background: color-mix(in srgb, var(--fg) 87%, var(--bg)); }
+.landing-block .lp-caption {
+  font-size: 1.04rem;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .landing-block .ts-button { transition: background .2s, transform .2s; }
+  .landing-block .ts-button:active { transform: translateY(2px); }
+  @keyframes lp-rise {
+    from { opacity: .35; transform: translateY(.32em); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes lp-reveal {
+    from { clip-path: inset(0 90% 0 0); }
+    to { clip-path: inset(0); }
+  }
+  @supports (animation-timeline: view()) {
+    .landing-block .lp-enter {
+      animation: lp-rise auto ease-out backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 55%;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.landing-block) { scroll-behavior: auto; }
+}

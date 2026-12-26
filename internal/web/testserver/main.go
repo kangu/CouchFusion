@@ -19,6 +19,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
 	"github.com/nuxt-apps/couchfusion/internal/app"
 	"github.com/nuxt-apps/couchfusion/internal/config"
+	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
 	"github.com/nuxt-apps/couchfusion/internal/preview"
@@ -96,6 +97,7 @@ type fixtureApplication struct {
 	mu                sync.Mutex
 	registered        bool
 	needsInstall      bool
+	homepage          *homepage.Setup
 	entry             registry.Entry
 	jobs              map[string]jobs.Snapshot
 	process           processes.Snapshot
@@ -115,9 +117,20 @@ func newFixtureApplication(settingsDir string) *fixtureApplication {
 	if onboardingScenario {
 		onboardingState = onboarding.DefaultState()
 	}
+	var setup *homepage.Setup
+	if os.Getenv("COUCHFUSION_HOMEPAGE_E2E") == "1" {
+		setup = &homepage.Setup{Template: homepage.Pending, Choices: homepage.Options()}
+		onboardingState = onboarding.State{
+			Version: onboarding.CurrentVersion, Status: onboarding.StatusActive,
+			WorkspaceID: "workspace-e2e", SiteID: "shop",
+			StartedAt: &now, SettingsReviewedAt: &now, UpdatedAt: now,
+		}
+	}
 	return &fixtureApplication{
+		homepage:          setup,
+		registered:        setup != nil,
 		settingsDir:       settingsDir,
-		needsInstall:      onboardingScenario,
+		needsInstall:      onboardingScenario || setup != nil,
 		entry:             registry.Entry{ID: "workspace-e2e", Name: "E2E Workspace", Root: workspaceRoot, Available: true, CreatedAt: now, LastOpenedAt: now},
 		jobs:              map[string]jobs.Snapshot{},
 		agentConversation: model.Conversation{ID: "conversation-e2e", WorkspaceID: "workspace-e2e", SiteID: "shop", Title: "Fixture generation", Status: model.ConversationReady, Registry: model.RegistryResult{State: model.RegistrySucceeded}, BindingValid: true, CreatedAt: now, UpdatedAt: now},
@@ -246,6 +259,15 @@ func (f *fixtureApplication) CreateSite(context.Context, string, app.CreateSiteR
 func (f *fixtureApplication) SetupSiteEditor(context.Context, string, string, app.EditorAccount) error {
 	return nil
 }
+func (f *fixtureApplication) SetupHomepage(_ context.Context, _, _ string, template string) (project.Site, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.needsInstall || f.homepage == nil || f.homepage.Template != homepage.Pending || !homepage.Valid(template) {
+		return project.Site{}, app.MapError(homepage.ErrConflict)
+	}
+	f.homepage = homepage.Selected(template)
+	return f.fixtureSite(), nil
+}
 func (f *fixtureApplication) CreateLayer(context.Context, string, app.CreateLayerRequest, string) (jobs.Snapshot, error) {
 	return f.newJob("layer.create", ""), nil
 }
@@ -255,7 +277,13 @@ func (f *fixtureApplication) Site(context.Context, string, string) (project.Site
 	return f.fixtureSite(), nil
 }
 func (f *fixtureApplication) Tasks(context.Context, string, string) ([]project.Task, error) {
-	return []project.Task{{ID: "script:build", Name: "Build", Kind: "script"}, {ID: "script:dev", Name: "Dev server", Kind: "script", LongRunning: true}, {ID: "script:registry:build", Name: "registry:build", Kind: "script"}}, nil
+	tasks := []project.Task{{ID: "script:build", Name: "Build", Kind: "script"}, {ID: "script:dev", Name: "Dev server", Kind: "script", LongRunning: true}, {ID: "script:registry:build", Name: "registry:build", Kind: "script"}}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.homepage != nil {
+		tasks = append(tasks, project.Task{ID: "install", Name: "Install dependencies", Kind: "install"})
+	}
+	return tasks, nil
 }
 func (f *fixtureApplication) Components(context.Context, string, string) (app.ComponentRegistryView, error) {
 	f.mu.Lock()
@@ -540,5 +568,5 @@ func (f *fixtureApplication) newJobLocked(kind, siteID, taskID string) jobs.Snap
 	return job
 }
 func (f *fixtureApplication) fixtureSite() project.Site {
-	return project.Site{ID: "shop", Name: "Shop", Root: workspaceRoot + "/apps/shop", PackageName: "@fixture/shop", PackageManager: "bun", Modules: []string{"content", "auth"}, Scripts: map[string]string{"build": "nuxt build", "dev": "nuxt dev", "registry:build": "bun run ../../cli-content/generate-component-registry.mjs"}, Dependencies: map[string]string{"nuxt": "latest"}, DevDependencies: map[string]string{}, DependenciesInstalled: !f.needsInstall, Lockfiles: []string{"bun.lock"}, Warnings: []project.Warning{}}
+	return project.Site{ID: "shop", Name: "Shop", Root: workspaceRoot + "/apps/shop", PackageName: "@fixture/shop", PackageManager: "bun", Modules: []string{"content", "auth"}, Scripts: map[string]string{"build": "nuxt build", "dev": "nuxt dev", "registry:build": "bun run ../../cli-content/generate-component-registry.mjs"}, Dependencies: map[string]string{"nuxt": "latest"}, DevDependencies: map[string]string{}, DependenciesInstalled: !f.needsInstall, Homepage: f.homepage, Lockfiles: []string{"bun.lock"}, Warnings: []project.Warning{}}
 }

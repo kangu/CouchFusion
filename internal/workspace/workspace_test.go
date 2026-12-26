@@ -298,6 +298,20 @@ func TestCreateSitePassesCredentialsWithoutTerminalInput(t *testing.T) {
 	}
 }
 
+func TestCreateSiteRejectsInvalidHomepageBeforeClone(t *testing.T) {
+	for _, request := range []CreateSiteRequest{
+		{Homepage: "missing", Modules: []string{"content"}},
+		{Homepage: "forma", Modules: []string{"auth"}},
+	} {
+		request.Root, request.Name, request.DBLoginPrefix = newWorkspaceFixture(t), "alpha", "ac"
+		clone := &fakeClone{scaffoldSite: true}
+		err := CreateSite(t.Context(), testWorkspaceConfig(), request, Dependencies{Clone: clone.Clone})
+		if err == nil || clone.calls != 0 {
+			t.Fatalf("invalid homepage %q for %v, error %v and %d clone calls", request.Homepage, request.Modules, err, clone.calls)
+		}
+	}
+}
+
 func TestCreateSiteRejectsInvalidDBLoginPrefixBeforeClone(t *testing.T) {
 	root := newWorkspaceFixture(t)
 	clone := &fakeClone{scaffoldSite: true}

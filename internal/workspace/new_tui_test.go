@@ -2,14 +2,41 @@ package workspace
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/nuxt-apps/couchfusion/internal/config"
+	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/ui"
 )
+
+func TestHomepagePickerAfterScaffolding(t *testing.T) {
+	for _, key := range []tea.KeyType{tea.KeyEnter, tea.KeyEsc} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, homepage.File), []byte(`{"template":"pending","page":false}`), 0644); err != nil {
+			t.Fatal(err)
+		}
+		model := newAppModelWithDefaults(t.Context(), &config.Config{}, "shop", nil, "ac", "", false, ui.NewLogBuffer(20))
+		model.Update(newAppResultMsg{pendingAt: root})
+		if model.step != stepHomepage || !strings.Contains(model.View(), "Empty site") || !strings.Contains(model.View(), "Forma") {
+			t.Fatal("missing picker")
+		}
+		model.Update(tea.KeyMsg{Type: tea.KeyDown})
+		model.Update(tea.KeyMsg{Type: tea.KeyDown})
+		model.Update(tea.KeyMsg{Type: key})
+		want := "forma"
+		if key == tea.KeyEsc {
+			want = homepage.Pending
+		}
+		if got := homepage.Inspect(root); got == nil || got.Template != want {
+			t.Fatalf("setup = %#v", got)
+		}
+	}
+}
 
 func TestNewAppRequiresAndPropagatesDatabasePrefix(t *testing.T) {
 	cfg := &config.Config{Modules: map[string]config.ModuleConfig{}}

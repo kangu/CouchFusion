@@ -11,6 +11,16 @@ function state(value: Partial<OnboardingState> = {}): OnboardingState {
 }
 
 describe('onboarding milestone derivation', () => {
+  it('resumes new sites at install, choice or launch without requiring a manual component lesson', () => {
+    const site = { state: state({ workspaceId: 'w', siteId: 'shop' }), health, workspaceValid: true, siteValid: true, process: undefined, componentValid: false }
+    expect(deriveOnboardingMilestone({ ...site, homepage: 'pending', dependenciesInstalled: false })).toBe(4)
+    expect(deriveOnboardingMilestone({ ...site, homepage: 'pending', dependenciesInstalled: true })).toBe(5)
+    for (const homepage of ['empty', 'forma']) {
+      expect(deriveOnboardingMilestone({ ...site, homepage, dependenciesInstalled: true })).toBe(6)
+      expect(deriveOnboardingMilestone({ ...site, homepage, dependenciesInstalled: true, process })).toBe(6)
+    }
+  })
+
   it('requires only the selected site runtime', () => {
     const start = { state: state(), process: undefined, workspaceValid: false, siteValid: false, componentValid: false }
     const bunOnly = { ...health, node: { available: false } }

@@ -1,0 +1,229 @@
+{
+  "title": "Home",
+  "description": "Meet Mica by Forma, a dimmable table lamp with an aluminium dome, opal diffuser and a tactile dial. Try the light and compare finishes.",
+  "body": [
+    [
+      "site-masthead",
+      {
+        "__builderSectionId": "navigation",
+        "palette": "clay",
+        "brand": "Forma",
+        "links": [
+          {
+            "label": "Finishes",
+            "href": "#finishes"
+          },
+          {
+            "label": "Dimensions",
+            "href": "#dimensions"
+          },
+          {
+            "label": "Care",
+            "href": "#care"
+          }
+        ],
+        "actionLabel": "Get in touch",
+        "actionHref": "#enquire",
+        "brandHref": "#top",
+        "menuLabel": "Menu",
+        "closeLabel": "Close",
+        "navigationLabel": "Main"
+      }
+    ],
+    [
+      "product-switch",
+      {
+        "__builderSectionId": "light",
+        "heading": "Light, within\nreach.",
+        "text": "Meet Mica, a small table lamp with a spun metal shade and one dial for every shade of evening.",
+        "image": "/images/starter/day.webp",
+        "imageAlt": "Mica in poppy red, with a rounded shade, satin metal dial and dark cord.",
+        "alternateImage": "/images/starter/night.webp",
+        "alternateAlt": "The same lamp lit at dusk, casting a warm pool of light.",
+        "firstLabel": "Switch on",
+        "secondLabel": "Switch off",
+        "actionLabel": "Compare finishes",
+        "actionHref": "#finishes"
+      }
+    ],
+    [
+      "story-split",
+      {
+        "__builderSectionId": "dial",
+        "palette": "clay",
+        "heading": "Find your light by feel.",
+        "text": "A ridged aluminium dial sits low on the base. Reach over from bed and turn it down to a glimmer, or up for the last few pages of a book.",
+        "image": "/images/starter/dial.webp",
+        "imageAlt": "Detail of the milled metal dimmer and dots around its edge."
+      }
+    ],
+    [
+      "image-choices",
+      {
+        "__builderSectionId": "finishes",
+        "palette": "clay",
+        "anchor": "finishes",
+        "heading": "Three finishes.",
+        "items": [
+          {
+            "label": "Poppy",
+            "swatch": "#db3e19",
+            "image": "/images/starter/poppy.webp",
+            "imageAlt": "Mica in deep orange-red enamel.",
+            "detail": "Gloss enamel",
+            "text": "A bright red with a little orange in it. The curve of the shade picks up the shape of the nearest window."
+          },
+          {
+            "label": "Cobalt",
+            "swatch": "#456ebd",
+            "image": "/images/starter/sky.webp",
+            "imageAlt": "Mica with a blue enamel base and dome.",
+            "detail": "Gloss enamel",
+            "text": "A clear blue against pale wood or cool stone. The polished edge catches a thin line of light."
+          },
+          {
+            "label": "Oat",
+            "swatch": "#d7cba3",
+            "image": "/images/starter/limestone.webp",
+            "imageAlt": "Mica in pale oat enamel.",
+            "detail": "Gloss enamel",
+            "text": "A warm, quiet off-white that brings the silver dial and dark cord into view."
+          }
+        ]
+      }
+    ],
+    [
+      "panoramic-story",
+      {
+        "__builderSectionId": "glass",
+        "palette": "clay",
+        "heading": "Under the dome.",
+        "text": "An opal diffuser spreads the light over the table and keeps the bulb out of sight.",
+        "image": "/images/starter/shadow.webp",
+        "imageAlt": "A close view of the warm diffuser under the blackened red silhouette of the dome."
+      }
+    ],
+    [
+      "detail-rows",
+      {
+        "__builderSectionId": "dimensions",
+        "palette": "clay",
+        "anchor": "dimensions",
+        "heading": "Will it fit?",
+        "items": [
+          {
+            "label": "Height",
+            "text": "31 cm from tabletop to the top of the shade."
+          },
+          {
+            "label": "Shade",
+            "text": "29 cm across. Leave room for the curve if the lamp sits against a wall."
+          },
+          {
+            "label": "Base",
+            "text": "12 cm across, with a soft foot beneath the metal."
+          },
+          {
+            "label": "Cable",
+            "text": "1.8 m of woven cord, running out of the back of the base."
+          }
+        ]
+      }
+    ],
+    [
+      "story-split",
+      {
+        "__builderSectionId": "material",
+        "palette": "clay",
+        "heading": "One continuous curve.",
+        "text": "The aluminium starts as a flat disc. Spinning it around a mould draws out the dome. A rolled edge finishes the rim before the colour goes on.",
+        "imageLeft": true,
+        "inverted": true,
+        "image": "/images/starter/shade.webp",
+        "imageAlt": "Light reflecting in the curve and rim of the spun aluminium shade."
+      }
+    ],
+    [
+      "detail-rows",
+      {
+        "__builderSectionId": "care",
+        "palette": "clay",
+        "anchor": "care",
+        "heading": "Living with Mica.",
+        "collapsible": true,
+        "items": [
+          {
+            "label": "What’s in the box?",
+            "text": "The assembled lamp, its dimmable bulb, a cloth and a care sheet. Tell us where you live so we can confirm the plug type."
+          },
+          {
+            "label": "How do I look after the finish?",
+            "text": "Use the soft, dry cloth on the cool enamel and dial. See the enclosed care sheet for details."
+          },
+          {
+            "label": "Can I get a spare part?",
+            "text": "Send the studio a picture of the part and the finish you chose. We can check the matching shade, dial or diffuser."
+          }
+        ]
+      }
+    ],
+    [
+      "prompt-guide",
+      {
+        "__builderSectionId": "guide",
+        "palette": "clay",
+        "heading": "Make it yours.",
+        "text": "Edit text and photos in Builder, or copy a prompt into your AI assistant and fill in the brackets. Replace the sample email and remove this guide before launch.",
+        "items": [
+          {
+            "label": "Introduce your product",
+            "prompt": "Replace the Mica introduction with a two-line headline and one benefit for [my product]. Keep the switch and both image fields editable."
+          },
+          {
+            "label": "Show the options",
+            "prompt": "Use [my product photos] in the finish selector. Match each swatch to the product and write a distinct description and alt text."
+          },
+          {
+            "label": "Answer real questions",
+            "prompt": "Turn [my support notes] into four short questions and answers for the expandable list. Flag any missing details."
+          }
+        ],
+        "copyLabel": "Copy prompt",
+        "copiedLabel": "Copied",
+        "fallbackLabel": "Select and copy the prompt above"
+      }
+    ],
+    [
+      "contact-band",
+      {
+        "__builderSectionId": "enquire",
+        "palette": "clay",
+        "anchor": "enquire",
+        "heading": "Make room for Mica.",
+        "text": "Tell us your preferred finish and delivery city. The studio will confirm the price, local plug and lead time.",
+        "email": "objects@forma.example",
+        "subject": "Mica table lamp enquiry",
+        "actionLabel": "Enquire about Mica",
+        "inverted": true,
+        "returnLabel": "Back to top",
+        "returnHref": "#top"
+      }
+    ]
+  ],
+  "meta": {
+    "builder": {
+      "sectionNamesById": {
+        "navigation": "Forma navigation",
+        "light": "Mica light switch",
+        "dial": "Dimmer detail",
+        "finishes": "Enamel finish selector",
+        "glass": "Opal diffuser",
+        "dimensions": "Dimensions and fit",
+        "material": "Shade construction",
+        "care": "Care and spares",
+        "guide": "Make it yours · remove before launch",
+        "enquire": "Product enquiry"
+      }
+    }
+  }
+}

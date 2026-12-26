@@ -46,6 +46,7 @@ type Application interface {
 	InstallDependency(context.Context, string, string) (jobs.Snapshot, error)
 	CreateSite(context.Context, string, app.CreateSiteRequest, string) (jobs.Snapshot, error)
 	SetupSiteEditor(context.Context, string, string, app.EditorAccount) error
+	SetupHomepage(context.Context, string, string, string) (project.Site, error)
 	CreateLayer(context.Context, string, app.CreateLayerRequest, string) (jobs.Snapshot, error)
 	Site(context.Context, string, string) (project.Site, error)
 	Tasks(context.Context, string, string) ([]project.Task, error)
@@ -110,6 +111,7 @@ func newAPIHandler(application Application) http.Handler {
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/layers", handler.createLayer)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/sites/{siteId}", handler.getSite)
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/sites/{siteId}/editor", handler.setupSiteEditor)
+	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/sites/{siteId}/homepage", handler.setupHomepage)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/sites/{siteId}/tasks", handler.getTasks)
 	mux.HandleFunc("GET /api/v1/workspaces/{workspaceId}/sites/{siteId}/components", handler.getComponents)
 	mux.HandleFunc("POST /api/v1/workspaces/{workspaceId}/sites/{siteId}/components/registry/rebuild", handler.rebuildComponentRegistry)
@@ -415,6 +417,7 @@ func (h apiHandler) createSite(writer http.ResponseWriter, request *http.Request
 		Runtime       string             `json:"runtime"`
 		Modules       []string           `json:"modules"`
 		DBLoginPrefix string             `json:"dbLoginPrefix"`
+		Homepage      string             `json:"homepage"`
 		Branch        string             `json:"branch"`
 		Force         bool               `json:"force"`
 		Username      string             `json:"username"`
@@ -427,7 +430,7 @@ func (h apiHandler) createSite(writer http.ResponseWriter, request *http.Request
 	sessionID, _ := SessionID(request.Context())
 	job, err := h.application.CreateSite(request.Context(), workspaceID, app.CreateSiteRequest{
 		Name: input.Name, Runtime: input.Runtime, Modules: append([]string{}, input.Modules...),
-		DBLoginPrefix: input.DBLoginPrefix, Branch: input.Branch, Username: input.Username, Password: input.Password, Editor: input.Editor,
+		DBLoginPrefix: input.DBLoginPrefix, Homepage: input.Homepage, Branch: input.Branch, Username: input.Username, Password: input.Password, Editor: input.Editor,
 	}, sessionID)
 	if err != nil {
 		writeApplicationError(writer, err)
@@ -464,6 +467,22 @@ func (h apiHandler) getSite(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	site, err := h.application.Site(request.Context(), workspaceID, siteID)
+	if err != nil {
+		writeApplicationError(writer, err)
+		return
+	}
+	writeData(writer, http.StatusOK, site)
+}
+
+func (h apiHandler) setupHomepage(writer http.ResponseWriter, request *http.Request) {
+	workspaceID, siteID, ok := workspaceSiteIDs(writer, request)
+	var input struct {
+		Template string `json:"template"`
+	}
+	if !ok || !decodeRequest(writer, request, &input) {
+		return
+	}
+	site, err := h.application.SetupHomepage(request.Context(), workspaceID, siteID, input.Template)
 	if err != nil {
 		writeApplicationError(writer, err)
 		return

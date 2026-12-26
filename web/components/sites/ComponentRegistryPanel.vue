@@ -9,6 +9,7 @@ const props = withDefaults(defineProps<{
   error: string
   previewHost?: ComponentPreviewHost
   previewBusy?: boolean
+  awaitingHomepage?: boolean
   previewingId?: string
 }>(), {
   previewHost: () => ({ status: 'stopped' }),
@@ -78,9 +79,9 @@ function preview(componentId: string, event: MouseEvent) {
           class="compact-button compact-button--primary"
           type="button"
           data-action="start-preview-host"
-          :disabled="previewBusy"
+          :disabled="previewBusy || awaitingHomepage"
           @click="emit('start-preview-host')"
-        >{{ previewBusy ? 'Starting…' : 'Start preview host' }}</button>
+        >{{ awaitingHomepage ? 'Setup pending' : previewBusy ? 'Starting…' : 'Start preview host' }}</button>
         <button
           v-else
           class="compact-button compact-button--danger"

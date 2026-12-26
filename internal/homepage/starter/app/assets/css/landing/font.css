@@ -1,0 +1,37 @@
+/* Self-hosted Latin fonts. See OFL files in this directory. */
+@font-face {
+  font-family: "Figtree";
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/starter/figtree.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Tenor Sans";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/starter/tenor-sans.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Public Sans";
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/starter/public-sans.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Familjen Grotesk";
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/starter/familjen-grotesk.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Anybody";
+  font-weight: 100 900;
+  font-style: normal;
+  font-stretch: 50% 150%;
+  font-display: swap;
+  src: url("/fonts/starter/anybody.woff2") format("woff2");
+}

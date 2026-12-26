@@ -122,6 +122,7 @@ function advanceOrSubmit() {
         <legend>Local CouchDB</legend>
         <p class="dialog__note">The site uses the stored CouchDB admin login to connect to the database. CouchFusion saves it and the cookie secret in the site’s private <code>.env</code> file.</p>
         <p v-if="editorEnabled" class="dialog__note">You’ll choose a separate Content Builder sign-in next.</p>
+        <p v-if="form.modules.includes('content')" class="dialog__note">After installation, choose an empty site or one of three editable homepages.</p>
         <label class="check-row"><input v-model="siteLogin" data-test="site-login" type="checkbox">Enter credentials for this site</label>
         <template v-if="siteLogin">
           <label>Admin username<input v-model="username" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>

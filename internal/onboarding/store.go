@@ -41,6 +41,7 @@ const (
 	ActionClearJob             ActionType = "clear_job"
 	ActionConfirmPreview       ActionType = "confirm_preview"
 	ActionConfirmPlacement     ActionType = "confirm_placement"
+	ActionFinishSite           ActionType = "finish_site"
 	ActionPause                ActionType = "pause"
 	ActionResume               ActionType = "resume"
 	ActionReset                ActionType = "reset"
@@ -292,14 +293,19 @@ func Apply(state State, action Action, now time.Time) (State, error) {
 		activate()
 		value := now
 		state.PreviewConfirmedAt = &value
-	case ActionConfirmPlacement:
-		if state.ComponentID == "" || state.PreviewConfirmedAt == nil {
+	case ActionConfirmPlacement, ActionFinishSite:
+		if action.Type == ActionConfirmPlacement && (state.ComponentID == "" || state.PreviewConfirmedAt == nil) {
+			return State{}, ErrInvalidTransition
+		}
+		if action.Type == ActionFinishSite && (state.WorkspaceID == "" || state.SiteID == "" || state.ActiveJobID != "") {
 			return State{}, ErrInvalidTransition
 		}
 		value := now
 		state.Status = StatusCompleted
 		state.PausedAt = nil
-		state.PlacementConfirmedAt = &value
+		if action.Type == ActionConfirmPlacement {
+			state.PlacementConfirmedAt = &value
+		}
 		state.CompletedAt = &value
 		state.ActiveJobID = ""
 	case ActionPause:

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"github.com/nuxt-apps/couchfusion/internal/atomicfile"
 )
 
 var (
@@ -49,7 +51,7 @@ func updateDBLoginPrefix(targetDir, prefix string) error {
 	if err != nil {
 		return fmt.Errorf("inspect Nuxt configuration: %w", err)
 	}
-	if err := writeFileAtomically(path, updated, info.Mode().Perm()); err != nil {
+	if err := atomicfile.Write(path, updated, info.Mode().Perm()); err != nil {
 		return fmt.Errorf("write Nuxt configuration: %w", err)
 	}
 	return nil
@@ -109,36 +111,4 @@ func siteDBLoginPrefix(siteRoot string) (string, error) {
 		return "", ErrEditorSite
 	}
 	return value[:2], nil
-}
-
-func writeFileAtomically(path string, contents []byte, mode os.FileMode) (err error) {
-	dir := filepath.Dir(path)
-	temporary, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
-	if err != nil {
-		return err
-	}
-	temporaryPath := temporary.Name()
-	defer func() {
-		_ = temporary.Close()
-		if err != nil {
-			_ = os.Remove(temporaryPath)
-		}
-	}()
-
-	if err = temporary.Chmod(mode); err != nil {
-		return err
-	}
-	if _, err = temporary.Write(contents); err != nil {
-		return err
-	}
-	if err = temporary.Sync(); err != nil {
-		return err
-	}
-	if err = temporary.Close(); err != nil {
-		return err
-	}
-	if err = os.Rename(temporaryPath, path); err != nil {
-		return err
-	}
-	return nil
 }

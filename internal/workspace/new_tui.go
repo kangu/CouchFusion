@@ -15,6 +15,7 @@ import (
 
 	"github.com/nuxt-apps/couchfusion/internal/config"
 	"github.com/nuxt-apps/couchfusion/internal/gitutil"
+	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/ui"
 )
 
@@ -28,12 +29,14 @@ const (
 	stepAuth
 	stepSummary
 	stepRunning
+	stepHomepage
 	stepDone
 	stepError
 )
 
 type newAppResultMsg struct {
-	err error
+	err       error
+	pendingAt string
 }
 
 type CreateSiteOperation func(context.Context, string, []string, string, bool, string, string, string, *ui.LogBuffer) error
@@ -64,6 +67,9 @@ type newAppModel struct {
 	authError     string
 	authUsername  string
 	authPassword  string
+	homepageDir   string
+	homepageIndex int
+	homepageError string
 
 	spinner spinner.Model
 	status  string
@@ -184,6 +190,8 @@ func (m *newAppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateAuthStep(msg)
 		case stepSummary:
 			return m.updateSummaryStep(msg)
+		case stepHomepage:
+			return m.updateHomepageStep(msg)
 		case stepRunning:
 			if msg.String() == "ctrl+c" || msg.String() == "q" {
 				m.aborted = true
@@ -210,6 +218,10 @@ func (m *newAppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.step = stepDone
 		m.done = true
 		m.logs.Successf("App '%s' created successfully.", m.appName)
+		if msg.pendingAt != "" {
+			m.homepageDir = msg.pendingAt
+			m.step = stepHomepage
+		}
 		return m, nil
 	}
 	return m, nil
@@ -396,8 +408,37 @@ func (m *newAppModel) runCreateCmd() tea.Cmd {
 		if err != nil {
 			return newAppResultMsg{err: err}
 		}
-		return newAppResultMsg{err: nil}
+		// Only the matching Content starter opts into the picker. Explicit
+		// --homepage choices have already been applied by the site job.
+		if containsModule(modules, "content") {
+			if setup := homepage.Inspect(targetDir); setup != nil && setup.Template == homepage.Pending {
+				return newAppResultMsg{pendingAt: targetDir}
+			}
+		}
+		return newAppResultMsg{}
 	}
+}
+
+func (m *newAppModel) updateHomepageStep(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	options := homepage.Options()
+	switch msg.String() {
+	case "ctrl+c", "q", "esc":
+		// Scaffolding succeeded. A later Workbench session can finish setup.
+		return m, tea.Quit
+	case "up", "k":
+		m.homepageIndex = (m.homepageIndex + len(options) - 1) % len(options)
+	case "down", "j":
+		m.homepageIndex = (m.homepageIndex + 1) % len(options)
+	case "enter":
+		option := options[m.homepageIndex]
+		if err := homepage.Choose(m.homepageDir, option.ID); err != nil {
+			m.homepageError = err.Error()
+			return m, nil
+		}
+		m.logs.Successf("Starting point saved: %s", option.Name)
+		m.step = stepDone
+	}
+	return m, nil
 }
 
 func (m *newAppModel) enterAuthStep() {
@@ -449,6 +490,8 @@ func (m *newAppModel) View() string {
 		return m.viewSummaryStep()
 	case stepRunning:
 		return m.viewRunningStep()
+	case stepHomepage:
+		return m.viewHomepageStep()
 	case stepDone:
 		return m.viewDoneStep()
 	case stepError:
@@ -548,6 +591,25 @@ func (m *newAppModel) viewRunningStep() string {
 	return content
 }
 
+func (m *newAppModel) viewHomepageStep() string {
+	lines := []string{
+		ui.Title.Render("Choose a homepage"),
+		ui.Subtitle.Render("On first start, a template creates an editable Home page in an unused database."),
+		"",
+	}
+	for i, option := range homepage.Options() {
+		line := "  " + option.Name
+		if i == m.homepageIndex {
+			line = ui.LogSuccess.Render("› " + option.Name)
+		}
+		lines = append(lines, line, ui.Subtitle.Render("    "+option.Description))
+	}
+	if m.homepageError != "" {
+		lines = append(lines, ui.LogError.Render(m.homepageError))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+}
+
 func (m *newAppModel) viewDoneStep() string {
 	modList := m.modules
 	if len(modList) == 0 {
@@ -595,6 +657,8 @@ func (m *newAppModel) Hints() []string {
 		return []string{"Tab switch field", "Enter next/confirm", "b back", "Ctrl+C cancel"}
 	case stepSummary:
 		return []string{"Enter confirm", "m modules", "n rename", "Ctrl+C cancel"}
+	case stepHomepage:
+		return []string{"↑/↓ move", "Enter choose", "Esc decide in Workbench"}
 	case stepRunning:
 		return []string{"Ctrl+C abort (best effort)"}
 	case stepDone:

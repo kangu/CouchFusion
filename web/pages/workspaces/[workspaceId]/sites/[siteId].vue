@@ -2,6 +2,7 @@
 import { siteRuntimeLabel } from '../../../../utils/configuration'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import LogViewer from '../../../../components/activity/LogViewer.vue'
+import HomepageChooser from '../../../../components/provision/HomepageChooser.vue'
 import ComponentGenerator from '../../../../components/sites/ComponentGenerator.vue'
 import ComponentRegistryPanel from '../../../../components/sites/ComponentRegistryPanel.vue'
 import ComponentPreviewOverlay from '../../../../components/sites/ComponentPreviewOverlay.vue'
@@ -63,6 +64,9 @@ const activeProcess = ref<ProcessSnapshot>()
 const localSiteURL = computed(() => validatedDevURL(activeProcess.value))
 const connected = ref(true)
 const busyTask = ref('')
+const awaitingHomepage = computed(() => site.value?.homepage?.template === 'pending')
+const installRunning = computed(() => activeJob.value?.taskId === 'install' && !terminalJob(activeJob.value.status))
+const homepageNotice = ref<HTMLElement>()
 const rebuilding = ref(false)
 const openingId = ref('')
 const error = ref('')
@@ -213,8 +217,16 @@ async function run(taskId: string) {
   busyTask.value = taskId
   try {
     const result = await api.post<TaskRunResult>(`${base.value}/tasks/${encodeURIComponent(taskId)}/run`)
-    if (result.job) watchJob(result.job, (job) => {
-      if (bootstrap.isLocal.value && shouldRefreshComponents(job, workspaceId.value, siteId.value)) return loadComponents()
+    if (result.job) watchJob(result.job, async (job) => {
+      if (!bootstrap.isLocal.value || !shouldRefreshComponents(job, workspaceId.value, siteId.value)) return
+      await loadComponents()
+      if (job.taskId !== 'install' || closed) return
+      try {
+        const installed = await api.get<Site>(base.value)
+        if (!closed && bootstrap.isLocal.value) site.value = installed
+      } catch (cause) {
+        error.value = message(cause, 'Reload to check the installation and choose your homepage.')
+      }
     })
     if (result.process) watchProcess(result.process)
   } catch (cause) {
@@ -222,6 +234,14 @@ async function run(taskId: string) {
   } finally {
     busyTask.value = ''
   }
+}
+
+async function homepageConfigured(updated: Site) {
+  if (closed || updated.id !== siteId.value) return
+  site.value = updated
+  error.value = ''
+  await nextTick()
+  homepageNotice.value?.focus()
 }
 
 async function start(taskId: string) {
@@ -405,8 +425,21 @@ function message(cause: unknown, fallback: string) {
           <h1>{{ site.name }}</h1>
           <code>{{ site.root }}</code>
         </div>
-        <span class="status-lozenge">{{ site.dependenciesInstalled ? 'Ready' : 'Install required' }}</span>
+        <span class="status-lozenge">{{ !site.dependenciesInstalled ? 'Install required' : awaitingHomepage ? 'Choose a homepage' : 'Ready' }}</span>
       </header>
+
+      <section v-if="!isManaged && bootstrap.isLocal.value && awaitingHomepage && site.dependenciesInstalled && !installRunning"
+        class="panel homepage-step" aria-labelledby="homepage-heading">
+        <h2 id="homepage-heading">Choose a homepage</h2>
+        <HomepageChooser :key="base" :site-path="base" :choices="site.homepage?.choices ?? []"
+          :busy="Boolean(busyTask) || rebuilding" @configured="homepageConfigured" />
+      </section>
+      <p v-else-if="!isManaged && bootstrap.isLocal.value && site.homepage && !localSiteURL" ref="homepageNotice"
+        class="notice" role="status" tabindex="-1">
+        <template v-if="awaitingHomepage">Finish installing dependencies to choose an empty site or an editable homepage.</template>
+        <template v-else-if="site.homepage.template === 'empty'">Empty site selected. Start the dev server to create your own homepage in Content Builder.</template>
+        <template v-else>{{ site.homepage.name }} selected. On first start, an unused database gets an editable Home page. Replace the sample email and remove the prompt guide before launch.</template>
+      </p>
 
       <RunningSite v-if="!isManaged && bootstrap.isLocal.value && localSiteURL" :origin="localSiteURL"
         :builder-url="supportsEditor(site.modules) ? builderURL(activeProcess) : ''" />
@@ -460,7 +493,7 @@ function message(cause: unknown, fallback: string) {
           <section class="panel task-panel" aria-label="Curated tasks">
             <p class="eyebrow">Curated tasks</p>
             <h2>Operations</h2>
-            <TaskList :tasks="tasks" :busy-task="busyTask" :active-process="activeProcess" @run="run" @start="start" />
+            <TaskList :tasks="tasks" :busy-task="busyTask" :active-process="activeProcess" :awaiting-homepage="awaitingHomepage" @run="run" @start="start" />
             <SiteEditorSetup v-if="supportsEditor(site.modules)" :site-path="base" :site-name="site.name" />
           </section>
           <section class="panel fingerprint-panel">
@@ -483,6 +516,7 @@ function message(cause: unknown, fallback: string) {
           :error="registryError"
           :preview-host="previewHost"
           :preview-busy="previewBusy"
+          :awaiting-homepage="awaitingHomepage"
           :previewing-id="previewingComponent?.id || ''"
           @rebuild="rebuildRegistry"
           @open="openComponent"
@@ -551,6 +585,8 @@ function message(cause: unknown, fallback: string) {
 </template>
 
 <style scoped>
+.homepage-step { margin: 0 0 1.5rem; padding: clamp(1rem, 2cqi, 2rem); }
+.homepage-step h2 { margin: 0 0 1rem; font: 650 1.45rem/1.2 var(--display); }
 .site-managed__main { display: grid; gap: 1rem; min-width: 0; }
 .site-managed__meta { margin: .4rem 0; font: .72rem/1.5 var(--mono); color: #4c5651; }
 .site-managed__links { display: grid; gap: .55rem; margin: .4rem 0 0; padding: 0; list-style: none; font: .76rem/1.4 var(--mono); }

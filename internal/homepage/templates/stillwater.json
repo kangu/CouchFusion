@@ -1,0 +1,209 @@
+{
+  "title": "Home",
+  "description": "Two timber cabins, a cedar sauna and a quiet stretch of lakeshore at Stillwater. Compare cabins and ask about a stay.",
+  "body": [
+    [
+      "site-masthead",
+      {
+        "__builderSectionId": "navigation",
+        "palette": "forest",
+        "brand": "Stillwater",
+        "overlay": true,
+        "links": [
+          {
+            "label": "Cabins",
+            "href": "#cabins"
+          },
+          {
+            "label": "Sauna",
+            "href": "#sauna"
+          },
+          {
+            "label": "Getting here",
+            "href": "#arrival"
+          }
+        ],
+        "actionLabel": "Ask about dates",
+        "actionHref": "#stay",
+        "brandHref": "#top",
+        "menuLabel": "Menu",
+        "closeLabel": "Close",
+        "navigationLabel": "Main"
+      }
+    ],
+    [
+      "scenic-cover",
+      {
+        "__builderSectionId": "lake",
+        "image": "/images/starter/lake.webp",
+        "imageAlt": "A cedar cabin glowing in the pine trees across the water.",
+        "heading": "Stay by\nthe lake.",
+        "text": "Two timber cabins and a wood-fired sauna on a quiet stretch of Finnish lakeshore.",
+        "actionLabel": "Explore the cabins",
+        "actionHref": "#cabins"
+      }
+    ],
+    [
+      "type-statement",
+      {
+        "__builderSectionId": "place",
+        "palette": "forest",
+        "heading": "By the dock or in the pines?",
+        "text": "Take the path down to the dock or follow it uphill into the pines. Both cabins have their own kitchen, a stack of split birch and a key to the sauna."
+      }
+    ],
+    [
+      "image-choices",
+      {
+        "__builderSectionId": "cabins",
+        "palette": "forest",
+        "anchor": "cabins",
+        "heading": "Choose a cabin",
+        "items": [
+          {
+            "label": "The Boathouse",
+            "image": "/images/starter/boathouse.webp",
+            "imageAlt": "An unmade linen bed beside a tall gabled window overlooking the lake.",
+            "detail": "For two · One double bed",
+            "text": "Wake up at the water’s edge. The window runs all the way to the roof, with a reading chair facing the far shore."
+          },
+          {
+            "label": "Pine House",
+            "image": "/images/starter/pine.webp",
+            "imageAlt": "A pine dining room with a green window seat, a wood stove and a sleeping loft.",
+            "detail": "For four · Two bedrooms",
+            "text": "A little further up the hill, four people can gather around the oak table. There’s a double room downstairs and twin beds in the loft."
+          }
+        ]
+      }
+    ],
+    [
+      "story-split",
+      {
+        "__builderSectionId": "sauna",
+        "palette": "forest",
+        "anchor": "sauna",
+        "heading": "The evening sauna",
+        "text": "We light the stove before dusk. Choose a private hour when you arrive, then follow the path to the little cedar hut. Towels are waiting on the bench.",
+        "image": "/images/starter/sauna.webp",
+        "imageAlt": "A cedar ladle and bucket on the sauna bench, lit by low sunlight.",
+        "inverted": true
+      }
+    ],
+    [
+      "panoramic-story",
+      {
+        "__builderSectionId": "outside",
+        "palette": "forest",
+        "heading": "Out on the water",
+        "text": "Borrow the red canoe at the end of the dock. The reed beds along the near shore are a good spot to look for herons.",
+        "image": "/images/starter/lakeview.webp",
+        "imageAlt": "A red canoe is moored in the still water below a line of morning mist."
+      }
+    ],
+    [
+      "detail-rows",
+      {
+        "__builderSectionId": "arrival",
+        "palette": "forest",
+        "anchor": "arrival",
+        "heading": "Getting here",
+        "items": [
+          {
+            "label": "By train",
+            "text": "Take the train to Mikkeli. Send us your arrival time when you ask about a cabin and we can arrange a pickup at the station."
+          },
+          {
+            "label": "By car",
+            "text": "The last stretch is a gravel road through the forest. We’ll send the turnoff and parking pin with your confirmation."
+          },
+          {
+            "label": "From the gate",
+            "text": "Leave your car by the woodshed. A short, uneven path leads to the cabins. Ask us about access before booking if you need a step-free route."
+          }
+        ]
+      }
+    ],
+    [
+      "detail-rows",
+      {
+        "__builderSectionId": "questions",
+        "palette": "forest",
+        "heading": "Before you pack",
+        "collapsible": true,
+        "inverted": true,
+        "items": [
+          {
+            "label": "What’s in the kitchen?",
+            "text": "Both cabins have a hob, a small fridge, a kettle, a coffee press and enough pans and dishes for everyone. Bring groceries from town."
+          },
+          {
+            "label": "Do I need to bring linen?",
+            "text": "The beds are made up with linen sheets. Bath towels and separate sauna towels are included."
+          },
+          {
+            "label": "Can I work from the cabin?",
+            "text": "There’s no guest Wi-Fi and the mobile signal varies around the lake. Download anything you need before you set off."
+          }
+        ]
+      }
+    ],
+    [
+      "prompt-guide",
+      {
+        "__builderSectionId": "guide",
+        "palette": "forest",
+        "heading": "Make it yours",
+        "text": "Edit text and photos in Builder, or copy a prompt into your AI assistant and fill in the brackets. Replace the sample email and remove this guide before launch.",
+        "items": [
+          {
+            "label": "Tell your own story",
+            "prompt": "Rewrite the lake cover for [your place]. Give me a five-word headline and a sentence about what guests will see when they arrive."
+          },
+          {
+            "label": "Choose a new cover",
+            "prompt": "Use [my photo] for the scenic cover. Write accurate alt text and keep [the subject] in view on a phone."
+          },
+          {
+            "label": "Make arrivals easier",
+            "prompt": "Turn [my directions] into three short rows for the Getting here section. Keep every distance and landmark exact."
+          }
+        ],
+        "copyLabel": "Copy prompt",
+        "copiedLabel": "Copied",
+        "fallbackLabel": "Select and copy the prompt above"
+      }
+    ],
+    [
+      "contact-band",
+      {
+        "__builderSectionId": "stay",
+        "palette": "forest",
+        "anchor": "stay",
+        "heading": "A few nights away?",
+        "text": "Tell us your dates, the cabin you like and how many of you are coming. We’ll reply with availability and the full cost of your stay.",
+        "email": "stay@stillwater.example",
+        "subject": "Cabin availability",
+        "actionLabel": "Ask about dates",
+        "returnLabel": "Back to top",
+        "returnHref": "#top"
+      }
+    ]
+  ],
+  "meta": {
+    "builder": {
+      "sectionNamesById": {
+        "navigation": "Stillwater navigation",
+        "lake": "Lake at dawn",
+        "place": "The retreat",
+        "cabins": "Compare the cabins",
+        "sauna": "The wood-fired sauna",
+        "outside": "Lakeshore walks and paddling",
+        "arrival": "Getting here",
+        "questions": "Before your stay",
+        "guide": "Make it yours · remove before launch",
+        "stay": "Stay enquiry"
+      }
+    }
+  }
+}

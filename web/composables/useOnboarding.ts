@@ -17,6 +17,8 @@ export interface MilestoneEvidence {
   siteValid: boolean
   process: ProcessSnapshot | undefined
   componentValid: boolean
+  homepage?: string | undefined
+  dependenciesInstalled?: boolean | undefined
 }
 
 export function deriveOnboardingMilestone(evidence: MilestoneEvidence) {
@@ -25,6 +27,10 @@ export function deriveOnboardingMilestone(evidence: MilestoneEvidence) {
   if (!health || !health.git.available || !health[evidence.runtime ?? 'bun'].available || !health.couchdb.available) return 1
   if (!evidence.state?.workspaceId || !evidence.workspaceValid) return 2
   if (!evidence.state.siteId || !evidence.siteValid) return 3
+  if (evidence.homepage) {
+    if (!evidence.dependenciesInstalled) return 4
+    return evidence.homepage === 'pending' ? 5 : 6
+  }
   if (!validatedDevURL(evidence.process)) return 4
   if (!evidence.state.componentId || !evidence.componentValid || !evidence.state.previewConfirmedAt) return 5
   return 6

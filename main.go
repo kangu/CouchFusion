@@ -31,6 +31,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/couchdb"
 	"github.com/nuxt-apps/couchfusion/internal/devui"
 	"github.com/nuxt-apps/couchfusion/internal/gitsetup"
+	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
 	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 	"github.com/nuxt-apps/couchfusion/internal/logging"
@@ -241,7 +242,7 @@ func printUsage() {
 	fmt.Println("couchfusion " + version)
 	fmt.Println("Usage:")
 	fmt.Println("  couchfusion init [--config path] [--path dir] [--layers-branch name] [--force] [--yes]")
-	fmt.Println("  couchfusion new [--config path] [--name app] [--modules m1,m2] [--db-login-prefix ab] [--branch name] [--force] [--yes]")
+	fmt.Println("  couchfusion new [--config path] [--name app] [--modules m1,m2] [--db-login-prefix ab] [--homepage empty|stillwater|forma|offset] [--branch name] [--force] [--yes]")
 	fmt.Println("  couchfusion create_layer [--config path] [--name layer] [--branch name] [--force] [--yes]")
 	fmt.Println("  couchfusion ui [--port 0] [--no-open] [--config path] [--dev]")
 }
@@ -325,6 +326,7 @@ func runNew(ctx context.Context, service *app.Service, args []string) error {
 	name := fs.String("name", "", "Name of the new app")
 	modules := fs.String("modules", "", "Comma-separated module list")
 	dbLoginPrefix := fs.String("db-login-prefix", "", "Two lowercase letters used for database login names")
+	home := fs.String("homepage", "", "Initial Content homepage (empty, stillwater, forma or offset)")
 	branch := fs.String("branch", "", "Override starter branch")
 	force := fs.Bool("force", false, "Allow overwriting empty existing directories")
 	yes := addYesFlags(fs)
@@ -332,6 +334,9 @@ func runNew(ctx context.Context, service *app.Service, args []string) error {
 		return cli.ExitError{Code: 2, Err: err}
 	}
 
+	if *home != "" && !homepage.Valid(*home) {
+		return cli.ExitError{Code: 2, Err: errors.New("choose --homepage empty, stillwater, forma or offset")}
+	}
 	if *name == "" && len(fs.Args()) > 0 {
 		*name = fs.Args()[0]
 	}
@@ -371,7 +376,7 @@ func runNew(ctx context.Context, service *app.Service, args []string) error {
 			if err != nil {
 				return err
 			}
-			started, err := service.CreateSiteAtRoot(ctx, root, app.CreateSiteRequest{Name: name, Modules: modules, DBLoginPrefix: dbLoginPrefix, Branch: branch, Force: force, Username: username, Password: password, ConfigPath: *configPath}, app.CLISessionID)
+			started, err := service.CreateSiteAtRoot(ctx, root, app.CreateSiteRequest{Name: name, Modules: modules, DBLoginPrefix: dbLoginPrefix, Homepage: *home, Branch: branch, Force: force, Username: username, Password: password, ConfigPath: *configPath}, app.CLISessionID)
 			if err != nil {
 				return err
 			}
@@ -400,7 +405,7 @@ func runNew(ctx context.Context, service *app.Service, args []string) error {
 		return fmt.Errorf("determine workspace root: %w", err)
 	}
 	started, err := service.CreateSiteAtRoot(ctx, root, app.CreateSiteRequest{
-		Name: appName, Modules: selectedModules, DBLoginPrefix: *dbLoginPrefix, Branch: *branch, Force: *force, ConfigPath: *configPath,
+		Name: appName, Modules: selectedModules, DBLoginPrefix: *dbLoginPrefix, Homepage: *home, Branch: *branch, Force: *force, ConfigPath: *configPath,
 	}, app.CLISessionID)
 	if err != nil {
 		return fmt.Errorf("new failed: %w", err)

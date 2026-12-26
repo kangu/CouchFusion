@@ -31,7 +31,7 @@ go vet ./...
 CGO_ENABLED=0 go build -trimpath -o "$scratch/managed-go" ./cmd/couchfusion-server
 (
   cd web
-  for suite in e2e e2e:onboarding e2e:agent e2e:hmr e2e:preview; do
+  for suite in e2e e2e:onboarding e2e:homepage e2e:agent e2e:hmr e2e:preview; do
     bun run "$suite"
   done
 )

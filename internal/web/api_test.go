@@ -18,6 +18,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/agent/prompt"
 	"github.com/nuxt-apps/couchfusion/internal/app"
 	"github.com/nuxt-apps/couchfusion/internal/config"
+	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
 	"github.com/nuxt-apps/couchfusion/internal/preview"
@@ -378,6 +379,28 @@ func TestWebWorkspaceRootsMustBeAbsoluteOnLauncher(t *testing.T) {
 		if application.calls[action] != 0 {
 			t.Errorf("%s reached application", action)
 		}
+	}
+}
+
+func TestHomepageRouteAcceptsOnlyASelection(t *testing.T) {
+	application := newAPIApplicationStub()
+	application.site.Homepage = homepage.Selected("forma")
+	server, cookie := newAuthenticatedAPIServer(t, application)
+	endpoint := "/api/v1/workspaces/w1/sites/shop/homepage"
+	for _, body := range []string{`{"template":"forma","path":"../site"}`, `{"template":"forma","page":{"title":"Other"}}`, `{"template":[]}`} {
+		response := authenticatedAPIRequest(server, cookie, http.MethodPost, endpoint, body)
+		if response.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("accepted invalid request: %d %s", response.Code, response.Body)
+		}
+	}
+	response := authenticatedAPIRequest(server, cookie, http.MethodPost, endpoint, `{"template":"forma"}`)
+	if response.Code != http.StatusOK || application.calls["site.homepage"] != 1 || !strings.Contains(response.Body.String(), `"template":"forma"`) {
+		t.Fatalf("setup: %d %s", response.Code, response.Body)
+	}
+	application.errors["site.homepage"] = app.MapError(homepage.ErrConflict)
+	response = authenticatedAPIRequest(server, cookie, http.MethodPost, endpoint, `{"template":"forma"}`)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("second choice: %d", response.Code)
 	}
 }
 
@@ -778,6 +801,13 @@ func (s *apiApplicationStub) CreateSite(_ context.Context, _ string, request app
 	s.calls["site.create"]++
 	s.siteRequest = request
 	return s.job, s.errors["site.create"]
+}
+func (s *apiApplicationStub) SetupHomepage(_ context.Context, workspaceID, siteID, id string) (project.Site, error) {
+	if workspaceID != "w1" || siteID != "shop" || id != "forma" {
+		return project.Site{}, fmt.Errorf("wrong site or homepage")
+	}
+	s.calls["site.homepage"]++
+	return s.site, s.errors["site.homepage"]
 }
 func (s *apiApplicationStub) SetupSiteEditor(_ context.Context, workspaceID, siteID string, editor app.EditorAccount) error {
 	if workspaceID != "w1" || siteID != "shop" {

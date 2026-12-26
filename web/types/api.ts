@@ -42,6 +42,18 @@ export interface Warning {
 
 export type SiteRuntime = 'bun' | 'node'
 
+export interface HomepageOption {
+  id: string
+  name: string
+  description: string
+}
+
+export interface HomepageSetup {
+  template: string
+  name?: string
+  choices?: HomepageOption[]
+}
+
 export interface Site {
   id: string
   name: string
@@ -54,6 +66,7 @@ export interface Site {
   dependencies: Record<string, string>
   devDependencies: Record<string, string>
   dependenciesInstalled: boolean
+  homepage?: HomepageSetup
   lockfiles: string[]
   warnings: Warning[]
 }
@@ -183,6 +196,7 @@ export type OnboardingActionType =
   | 'clear_job'
   | 'confirm_preview'
   | 'confirm_placement'
+  | 'finish_site'
   | 'pause'
   | 'resume'
   | 'reset'

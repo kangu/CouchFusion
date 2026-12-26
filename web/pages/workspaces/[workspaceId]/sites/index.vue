@@ -61,7 +61,7 @@ const matching = computed(() => filter.value === 'All sites' || !activity?.value
             <h2><SiteMark :index="mark" />{{ site.name }}</h2>
             <code :title="site.root">{{ path }}</code>
             <p>{{ site.modules.join(' · ') || 'No modules' }}</p>
-            <small>{{ siteRuntimeLabel(site) }} · {{ site.dependenciesInstalled ? 'Dependencies installed' : 'Install required' }}</small>
+            <small>{{ siteRuntimeLabel(site) }} · {{ !site.dependenciesInstalled ? 'Install required' : site.homepage?.template === 'pending' ? 'Choose a homepage' : 'Dependencies installed' }}</small>
           </div>
           <div v-if="status.label !== 'Unknown'" class="sites-state" :class="{ 'is-running': status.label === 'Running' }">
             <span>{{ status.label }}</span><code v-if="status.port">:{{ status.port }}</code>

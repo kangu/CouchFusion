@@ -13,6 +13,7 @@ import (
 	agentstore "github.com/nuxt-apps/couchfusion/internal/agent/store"
 	"github.com/nuxt-apps/couchfusion/internal/config"
 	"github.com/nuxt-apps/couchfusion/internal/controlapi"
+	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
 	"github.com/nuxt-apps/couchfusion/internal/mutationlease"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
@@ -67,6 +68,10 @@ func MapError(err error) error {
 		return appError
 	}
 	switch {
+	case errors.Is(err, homepage.ErrUnavailable):
+		return &Error{Code: ErrorConfig, Message: "Use a matching CouchFusion starter and Content layer for homepage templates.", cause: err}
+	case errors.Is(err, homepage.ErrConflict):
+		return &Error{Code: ErrorConflict, Message: "Homepage setup has already finished or the starter files changed. Reload the site to check its status.", cause: err}
 	case errors.Is(err, workspace.ErrEditorExists):
 		return &Error{Code: ErrorConflict, Message: "This editor username is taken. Use the existing account or choose a different username.", cause: err}
 	case errors.Is(err, workspace.ErrEditorLogin):
@@ -144,6 +149,7 @@ type CreateSiteRequest struct {
 	Runtime       string
 	Modules       []string
 	DBLoginPrefix string
+	Homepage      string
 	Branch        string
 	Force         bool
 	Username      string

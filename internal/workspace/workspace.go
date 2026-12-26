@@ -20,6 +20,7 @@ import (
 
 	"github.com/nuxt-apps/couchfusion/internal/config"
 	"github.com/nuxt-apps/couchfusion/internal/gitutil"
+	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 )
 
@@ -35,6 +36,7 @@ type CreateSiteRequest struct {
 	Runtime       string
 	Modules       []string
 	DBLoginPrefix string
+	Homepage      string
 	Branch        string
 	Force         bool
 	Auth          *AuthCredentials
@@ -170,6 +172,11 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 	if err := ValidateEditorAccount(request.Modules, request.Editor); err != nil {
 		return err
 	}
+	if request.Homepage != "" {
+		if err := homepage.ValidateChoice(request.Modules, request.Homepage); err != nil {
+			return err
+		}
+	}
 	targetDir := filepath.Join(root, "apps", name)
 	if err := checkDirectories(ctx, root, filepath.Dir(targetDir), targetDir); err != nil {
 		return err
@@ -239,6 +246,19 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 		return err
 	}
 	dependencies.emit(EventSuccess, "site.config.database_prefix", "Database login prefix configured")
+	if containsModule(request.Modules, "content") {
+		prepared, err := homepage.Prepare(targetDir, request.Homepage)
+		if err != nil {
+			return err
+		}
+		if prepared {
+			message := "Choose an empty site or a homepage template after installing dependencies."
+			if request.Homepage != "" {
+				message = "Homepage choice saved: " + request.Homepage
+			}
+			dependencies.emit(EventSuccess, "site.homepage", message)
+		}
+	}
 	if err := writeAppMetadata(targetDir, name, request.Modules, runtime); err != nil {
 		return err
 	}

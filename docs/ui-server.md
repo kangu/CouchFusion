@@ -93,9 +93,19 @@ After system setup, Getting Started follows six milestones.
 1. Choose **Bun** (default) or **Node.js with npm** in **Runtime for new sites**. Confirm Git, your chosen runtime and CouchDB. You can leave component coding off.
 2. Initialize a new workspace or register one exact existing path.
 3. Create or select a site with Content, Auth, `dev`, and `registry:build`. **Site runtime** lets you override the default for a new site. The choice stays with that site in `couchfusion.json`. Onboarding locks Content and Auth on for new sites. Check the CouchDB login under the module choices, then set up an editor or choose **Configure later**.
-4. Choose **Run install** if required. Setup reloads the component list after installation. Choose **Start dev server**. Once it reports a local address, **Open site** opens the public homepage in a separate browser window. The link stays available during preview, in Content Builder setup and on the local site workbench while the server is running.
-5. Generate a new component or select **Preview an existing component** and **Use this component**. If the registry is empty and generation is unavailable, choose **Continue to site** to pause setup. Add a component and rebuild the registry when ready. To finish the preview step, select the component, start the preview host, open the fullscreen preview and confirm it.
-6. Choose **Open Content Builder** and sign in. The current starter creates an editable homepage at `/` in an empty content database. Edit the existing section or add the component if it’s missing. Save, check the live preview and confirm completion.
+4. Choose **Run install**. The starter builds the component registry. If you started from a site outside Getting Started, the same choice appears in the local site workbench after installation.
+5. In **Choose a homepage**, select **Empty site**, **Stillwater** (cabins), **Forma** (product) or **Offset Studio** (portfolio). **Preview** opens a scrollable page. **Select template** marks your choice. Confirm with **Use** and the template name, or **Start empty**. You can change your selection until you confirm.
+6. Choose **Start dev server**. When the local address appears, use **Open site** to inspect `/` or **Open Content Builder** to edit it. Select **Complete getting started** when ready. This path works with the coding tool off.
+
+Each template creates a published **Home** page at `/` on the first start with an unused content database. Existing content and deleted pages are preserved. Keep the generated `starter-homepage.json` and local artwork with your project. Make subsequent changes in Content Builder.
+
+**Empty site** creates no page. The public site shows “Page not found” until you publish a homepage. In Content Builder, open the actions menu, choose **New Page**, set the path to `/`, enter a title and choose **Save Page**. Use **+ Section** to add your first block.
+
+Choose a section in Builder or click text or a photo in the inline preview. Edit the text, links, lists and image descriptions, then choose **OK** and **Save**. Use **Choose a starter photo** to reuse any photo supplied with your design, enter your own image URL or use a configured media library. Local uploads require the site's existing `auth` or `admin` permissions.
+
+The **Make it yours** section contains short prompts for adapting that design. **Copy prompt** copies text locally. Replace the bracketed details in your assistant, update the sample email address and remove the guide before launch.
+
+Existing sites and custom starters without homepage setup retain the component workflow. Start the server, generate a component or select **Preview an existing component** and **Use this component**, open the fullscreen preview and confirm it. If the registry is empty and generation is unavailable, choose **Continue to site** to pause, add a component and rebuild the registry. Finish by saving your homepage in Builder and confirming placement.
 
 Provisioning job state and selections survive browser reloads. Restarting CouchFusion stops managed dev processes, so an active journey can return to **Run locally**. **Pause** opens the normal workbench. **Resume setup** continues your journey. **Start another journey** resets onboarding progress and keeps the projects and settings you saved.
 
@@ -103,7 +113,7 @@ If the component list cannot load, use **Retry component check**. A failed read 
 
 ### Sign in to Content Builder
 
-When a local site uses both Content and Auth, **Open Content Builder** opens `/login` on the running site. Sign in with your editor account to reach `/builder`. Opening `/builder` directly while signed out shows a 404 by design. CouchFusion cannot inspect the other tab, so you confirm placement yourself.
+When a local site uses both Content and Auth, **Open Content Builder** opens `/login` on the running site. Sign in with your editor account to reach `/builder`. Opening `/builder` directly while signed out shows a 404 by design.
 
 Choose a unique database prefix for each site on a CouchDB instance. A site with prefix `ab` stores the editor `writer` as `ab-writer`. Sites that share a prefix also share the same account namespace and content database.
 

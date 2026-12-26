@@ -22,6 +22,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/editor"
 	"github.com/nuxt-apps/couchfusion/internal/gitsetup"
 	"github.com/nuxt-apps/couchfusion/internal/gitutil"
+	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
 	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
@@ -459,6 +460,11 @@ func validateCreateSiteRequest(request CreateSiteRequest) error {
 	if err := workspace.ValidateEditorAccount(request.Modules, request.Editor); err != nil {
 		return ValidationError("editor", err.Error())
 	}
+	if request.Homepage != "" {
+		if err := homepage.ValidateChoice(request.Modules, request.Homepage); err != nil {
+			return ValidationError("homepage", err.Error())
+		}
+	}
 	return nil
 }
 
@@ -551,6 +557,42 @@ func (s *Service) SetupSiteEditor(ctx context.Context, workspaceID, siteID strin
 	return MapError(workspace.SetupSiteEditor(ctx, site.Root, site.Modules, editor))
 }
 
+// SetupHomepage accepts only a catalog ID. Paths, props and publication state
+// always come from the starter, never from an HTTP request.
+func (s *Service) SetupHomepage(ctx context.Context, workspaceID, siteID, id string) (project.Site, error) {
+	site, err := s.Site(ctx, workspaceID, siteID)
+	if err != nil {
+		return project.Site{}, err
+	}
+	if err := homepage.ValidateChoice(site.Modules, id); err != nil {
+		return project.Site{}, ValidationError("template", err.Error())
+	}
+	if site.Homepage == nil || site.Homepage.Template != homepage.Pending {
+		return project.Site{}, MapError(homepage.ErrConflict)
+	}
+	if !site.DependenciesInstalled {
+		return project.Site{}, &Error{Code: ErrorConflict, Message: "Finish installing site dependencies before choosing a homepage."}
+	}
+	if id != homepage.Empty {
+		registry := s.dependencies.Components.Inspect(ctx, site.Root)
+		if registry.Status != project.ComponentRegistryReady || !homepage.CanRender(id, func(name string) bool {
+			for _, component := range registry.Components {
+				if component.ID == name {
+					return true
+				}
+			}
+			return false
+		}) {
+			return project.Site{}, &Error{Code: ErrorConflict, Message: "Rebuild the site’s component registry before choosing a template."}
+		}
+	}
+	if err := homepage.Choose(site.Root, id); err != nil {
+		return project.Site{}, MapError(err)
+	}
+	site.Homepage = homepage.Selected(id)
+	return site, nil
+}
+
 func (s *Service) Tasks(ctx context.Context, workspaceID, siteID string) ([]project.Task, error) {
 	site, err := s.Site(ctx, workspaceID, siteID)
 	if err != nil {
@@ -625,6 +667,10 @@ func (s *Service) ComponentPreviewHost(ctx context.Context, workspaceID, siteID 
 func (s *Service) StartComponentPreviewHost(ctx context.Context, workspaceID, siteID string) (preview.View, error) {
 	site, err := s.Site(ctx, workspaceID, siteID)
 	if err != nil {
+		return preview.View{}, err
+	}
+	// The separate preview host also starts Nuxt and initializes Content.
+	if err := requireHomepageChoice(site); err != nil {
 		return preview.View{}, err
 	}
 	found := false
@@ -876,6 +922,9 @@ func provisioningContext(ctx context.Context, sessionID string) context.Context 
 }
 
 func provisioningError(err error, sessionID, failure, recovery string) error {
+	if errors.Is(err, homepage.ErrUnavailable) || errors.Is(err, homepage.ErrConflict) {
+		return MapError(err)
+	}
 	if errors.Is(err, workspace.ErrEditorExists) || errors.Is(err, workspace.ErrEditorLogin) ||
 		errors.Is(err, workspace.ErrEditorUnavailable) || errors.Is(err, workspace.ErrEditorIncomplete) {
 		return MapError(err)
@@ -895,10 +944,23 @@ func provisioningError(err error, sessionID, failure, recovery string) error {
 	return &Error{Code: ErrorGit, Message: failure, cause: err}
 }
 
+func requireHomepageChoice(site project.Site) error {
+	if site.Homepage != nil && site.Homepage.Template == homepage.Pending {
+		return &Error{Code: ErrorConflict, Message: "Choose an empty site or homepage template after installing dependencies."}
+	}
+	return nil
+}
+
 func (s *Service) resolveTask(ctx context.Context, workspaceID, siteID, taskID string) (project.Site, project.Task, project.Command, error) {
 	site, err := s.Site(ctx, workspaceID, siteID)
 	if err != nil {
 		return project.Site{}, project.Task{}, project.Command{}, err
+	}
+	switch taskID {
+	case "script:dev", "script:build", "script:preview", "script:generate":
+		if err := requireHomepageChoice(site); err != nil {
+			return project.Site{}, project.Task{}, project.Command{}, err
+		}
 	}
 	var selected project.Task
 	found := false
@@ -1057,7 +1119,7 @@ func (workspaceProvisioner) CreateSite(ctx context.Context, cfg config.Config, r
 	}
 	return workspace.CreateSite(ctx, &cfg, workspace.CreateSiteRequest{
 		Root: root, Name: request.Name, Runtime: request.Runtime, Modules: append([]string{}, request.Modules...),
-		DBLoginPrefix: request.DBLoginPrefix, Branch: request.Branch, Force: request.Force, Auth: auth, Editor: request.Editor,
+		DBLoginPrefix: request.DBLoginPrefix, Homepage: request.Homepage, Branch: request.Branch, Force: request.Force, Auth: auth, Editor: request.Editor,
 	}, workspace.Dependencies{Events: workspaceEventReporter{reporter: reporter}})
 }
 

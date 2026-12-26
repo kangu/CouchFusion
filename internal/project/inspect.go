@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
 	"github.com/nuxt-apps/couchfusion/internal/registry"
 )
@@ -48,6 +49,7 @@ type Site struct {
 	Dependencies          map[string]string `json:"dependencies"`
 	DevDependencies       map[string]string `json:"devDependencies"`
 	DependenciesInstalled bool              `json:"dependenciesInstalled"`
+	Homepage              *homepage.Setup   `json:"homepage,omitempty"`
 	Lockfiles             []string          `json:"lockfiles"`
 	Warnings              []Warning         `json:"warnings"`
 }
@@ -213,6 +215,9 @@ func InspectSiteRoot(siteRoot, siteID string) Site {
 		}
 	}
 	site.Modules = uniqueSorted(site.Modules)
+	if slices.Contains(site.Modules, "content") {
+		site.Homepage = homepage.Inspect(siteRoot)
+	}
 	site.DependenciesInstalled = isDirectory(filepath.Join(siteRoot, "node_modules"))
 	// npm can leave a populated node_modules behind after a failed download.
 	// Only the standard starter promises a site-local Nuxt executable.

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { ProcessSnapshot, Task } from '../../types/api'
-const props = defineProps<{ tasks: Task[]; busyTask?: string; activeProcess?: ProcessSnapshot | undefined }>()
+const props = defineProps<{ tasks: Task[]; busyTask?: string; activeProcess?: ProcessSnapshot | undefined; awaitingHomepage?: boolean }>()
 const emit = defineEmits<{ run: [taskId: string]; start: [taskId: string] }>()
 function processLabel(task: Task) {
+  if (props.awaitingHomepage && ['script:dev', 'script:build', 'script:preview', 'script:generate'].includes(task.id)) return 'Setup pending'
   if (!task.longRunning || task.id !== props.activeProcess?.taskId) return ''
   if (props.activeProcess.status === 'running') return 'Running'
   return props.activeProcess.status === 'stopping' ? 'Stopping…' : ''

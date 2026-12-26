@@ -5,6 +5,7 @@ import JobStatus from '../components/activity/JobStatus.vue'
 import { editorSetupPending, shouldRefreshComponents, workspaceCreated } from '../utils/job'
 import { isAbsolutePath, runtimeLabels } from '../utils/configuration'
 import LogViewer from '../components/activity/LogViewer.vue'
+import HomepageChooser from '../components/provision/HomepageChooser.vue'
 import SiteProvisionForm from '../components/provision/SiteProvisionForm.vue'
 import ComponentGenerator from '../components/sites/ComponentGenerator.vue'
 import ComponentPreviewOverlay from '../components/sites/ComponentPreviewOverlay.vue'
@@ -96,6 +97,7 @@ const runtime = computed(() => selectedSite.value ? selectedSite.value.runtime ?
 const existingComponent = ref('')
 const workspaceValid = computed(() => Boolean(workspace.value?.available && workspace.value.id === state.value?.workspaceId))
 const siteValid = computed(() => Boolean(selectedSite.value && compatibleSite(selectedSite.value)))
+const homepage = computed(() => selectedSite.value?.homepage)
 const componentValid = computed(() => registry.value.status === 'ready' && registry.value.components.some(item => item.id === state.value?.componentId))
 const currentStep = computed(() => deriveOnboardingMilestone({
   runtime: runtime.value,
@@ -105,6 +107,8 @@ const currentStep = computed(() => deriveOnboardingMilestone({
   siteValid: siteValid.value,
   process: process.value,
   componentValid: componentValid.value,
+  homepage: homepage.value?.template,
+  dependenciesInstalled: selectedSite.value?.dependenciesInstalled,
 }))
 const devURL = computed(() => validatedDevURL(process.value))
 const startingDev = computed(() => busy.value === 'dev' || (process.value?.status === 'running' && !devURL.value))
@@ -119,9 +123,15 @@ const milestones = computed(() => [
   ['Prepare local tools', `Git, ${runtimeLabels[runtime.value]}, and CouchDB`],
   ['Connect workspace', 'Initialize new or register exact path'],
   ['Create or select site', 'Content and Auth enabled'],
-  ['Run locally', 'Install dependencies, then start the dev server.'],
-  ['Create and preview', 'Generate a component or choose an existing one'],
-  ['Place and verify', 'Save the homepage in Content Builder'],
+  ...(homepage.value ? [
+    ['Install dependencies', 'Prepare your site and build the component registry.'],
+    ['Choose a homepage', 'Start empty or choose a page you can edit in Builder.'],
+    ['Run your site', 'Start the dev server and open Content Builder.'],
+  ] as const : [
+    ['Run locally', 'Install dependencies, then start the dev server.'],
+    ['Create and preview', 'Generate a component or choose an existing one'],
+    ['Place and verify', 'Save the homepage in Content Builder'],
+  ] as const),
 ] as const)
 const currentMilestone = computed(() => milestones.value[currentStep.value - 1]!)
 
@@ -389,6 +399,20 @@ async function startDev() {
     activity.trackProcess(snapshot)
     pollProcess()
   } catch (cause) { error.value = message(cause, 'The dev server failed to start.') }
+  finally { busy.value = '' }
+}
+
+function homepageConfigured(site: Site) {
+  if (closed || site.id !== selectedSite.value?.id) return
+  selectedSite.value = site
+  error.value = ''
+}
+
+async function finishSite() {
+  if (busy.value || jobRunning.value || !devURL.value) return
+  busy.value = 'finish'
+  try { await act('finish_site') }
+  catch { /* act displays the error and keeps the current step available. */ }
   finally { busy.value = '' }
 }
 
@@ -720,7 +744,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
   </section>
   <section v-else class="page-sheet onboarding-page">
     <header class="onboarding-header">
-      <div><h1>Getting started</h1><p>Connect a workspace, run a site and verify your homepage in Content Builder.</p></div>
+      <div><h1>Getting started</h1><p>Connect a workspace, set up a site and open it in Content Builder.</p></div>
       <div class="button-row">
         <NuxtLink class="compact-button" to="/settings">System settings</NuxtLink>
         <button v-if="state?.status === 'active' || state?.status === 'not_started'" class="compact-button" type="button" @click="pause">Pause</button>
@@ -731,7 +755,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
     <p class="sr-only" aria-live="polite">{{ announcement }}</p>
     <p v-if="error || onboarding.error.value" class="notice notice--error" role="alert">{{ error || onboarding.error.value }}</p>
 
-    <div class="onboarding-layout">
+    <div class="onboarding-layout" :class="{ 'choosing-homepage': currentStep === 5 && homepage }">
       <nav class="milestone-rail" aria-label="Getting started milestones">
         <ol>
           <li v-for="(item, index) in milestones" :key="item[0]" :class="{ 'is-complete': index + 1 < currentStep || state?.status === 'completed', 'is-current': index + 1 === currentStep && state?.status !== 'completed' }" :aria-current="index + 1 === currentStep && state?.status !== 'completed' ? 'step' : undefined">
@@ -750,7 +774,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
       <section class="runway-action" aria-labelledby="current-milestone">
         <header><p class="eyebrow">Current milestone · {{ currentStep }}/6</p><h2 id="current-milestone" ref="stepHeading" tabindex="-1">{{ currentMilestone[0] }}</h2><p>{{ currentMilestone[1] }}</p></header>
         <RunningSite v-if="devURL" :origin="devURL"
-          :builder-url="siteValid && (currentStep !== 6 || state?.status === 'completed') ? handoffURL : ''" />
+          :builder-url="siteValid && (homepage || currentStep !== 6 || state?.status === 'completed') ? handoffURL : ''" />
         <p v-if="activeJob?.status === 'failed' && activeJob.error" ref="jobFailure" class="notice notice--error" role="alert" tabindex="-1">{{ activeJob.error.message }}</p>
         <p v-if="reconnecting && !activeJob" class="notice" role="status">Reconnecting to your job. You don’t need to submit again.</p>
         <JobStatus v-if="activeJob && !setupJobComplete" :job="activeJob" :workspace-name="workspaces.find(item => item.id === activeJob?.workspaceId)?.name"
@@ -816,13 +840,22 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
             <div class="button-row">
               <button v-if="!selectedSite?.dependenciesInstalled" class="compact-button compact-button--primary" type="button"
                 :disabled="Boolean(busy) || jobRunning || startingDev" @click="runInstall">Run install</button>
-              <button class="compact-button" :class="{ 'compact-button--primary': selectedSite?.dependenciesInstalled }" type="button"
+              <button v-if="!homepage" class="compact-button" :class="{ 'compact-button--primary': selectedSite?.dependenciesInstalled }" type="button"
                 :disabled="Boolean(busy) || jobRunning || !selectedSite?.dependenciesInstalled || startingDev" @click="startDev">Start dev server</button>
             </div>
           </div>
           <p v-if="process?.status === 'failed' || process?.status === 'exited'" class="notice notice--error" role="alert">
             {{ process.error?.message || 'The dev server exited. Check Activity for details and try again.' }}
           </p>
+        </section>
+
+        <section v-else-if="currentStep === 5 && homepage" class="runway-section">
+          <HomepageChooser :key="siteBase()" :site-path="siteBase()" :choices="homepage.choices ?? []"
+            :busy="Boolean(busy) || jobRunning" @configured="homepageConfigured" />
+          <div v-if="!jobRunning && (registryReadFailed || registry.status !== 'ready')" class="runway-note">
+            <p>The component registry is unavailable. Run install again to prepare the templates.</p>
+            <button type="button" class="compact-button" :disabled="Boolean(busy)" @click="runInstall">Retry install</button>
+          </div>
         </section>
 
         <section v-else-if="currentStep === 5" class="runway-section">
@@ -854,7 +887,22 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         </section>
 
         <section v-else class="runway-section">
-          <template v-if="state?.status !== 'completed'">
+          <template v-if="homepage && state?.status !== 'completed'">
+            <div class="builder-handoff">
+              <h3>{{ homepage.name }}</h3>
+              <p v-if="homepage.template === 'empty'">Your site has no sample pages. Open Content Builder and create a page at / to replace the public “Page not found” screen.</p>
+              <p v-else>On first start, an unused database gets an editable Home page. Open it in Builder to change a photo, update the sample email or try the prompts in Make it yours.</p>
+              <p>Sign in with your editor account. If you skipped that step, <NuxtLink :to="siteBase()">set up your editor in the site workbench</NuxtLink>.</p>
+            </div>
+            <button v-if="!devURL" class="compact-button compact-button--primary" type="button"
+              :disabled="Boolean(busy) || jobRunning || startingDev" @click="startDev">{{ startingDev ? 'Starting dev server…' : 'Start dev server' }}</button>
+            <button v-else class="action-button action-button--primary" type="button"
+              :disabled="Boolean(busy) || jobRunning" @click="finishSite">Complete getting started</button>
+            <p v-if="process?.status === 'failed' || process?.status === 'exited'" class="notice notice--error" role="alert">
+              {{ process.error?.message || 'The dev server exited. Check Activity for details and try again.' }}
+            </p>
+          </template>
+          <template v-else-if="state?.status !== 'completed'">
             <div class="builder-handoff">
               <h3>{{ generatedComponent?.label || state?.componentId }}</h3>
               <ol>
@@ -872,7 +920,8 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
             <span aria-hidden="true">✓</span>
             <p class="eyebrow">Journey completed</p>
             <h3>{{ devURL ? 'Your first website is running.' : 'Your site is set up.' }}</h3>
-            <p v-if="!devURL">Start the dev server in the site workbench to view your homepage again.</p>
+            <p v-if="homepage">You chose {{ homepage.name }}. Open Content Builder from the running site to edit your pages.</p>
+            <p v-else-if="!devURL">Start the dev server in the site workbench to view your homepage again.</p>
             <p v-else>{{ generatedComponent?.label || state.componentId }} was previewed and manually verified in Content Builder.</p>
             <div class="button-row">
               <NuxtLink class="compact-button compact-button--primary" :to="`/workspaces/${state.workspaceId}/sites/${state.siteId}`">Open site workbench</NuxtLink>
@@ -885,7 +934,10 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
       <aside class="runway-evidence" aria-label="Journey evidence and recovery">
         <header><p class="eyebrow">Evidence / recovery</p><strong>{{ state?.status?.replace('_', ' ') || 'loading' }}</strong></header>
         <p class="inspected-milestone"><strong>{{ String(inspectedStep).padStart(2, '0') }} · {{ milestones[inspectedStep - 1]![0] }}</strong><span>{{ milestones[inspectedStep - 1]![1] }}</span></p>
-        <dl><div><dt>Workspace</dt><dd>{{ workspace?.name || 'Not selected' }}</dd></div><div><dt>Site</dt><dd>{{ selectedSite?.name || 'Not selected' }}</dd></div><div><dt>Dev URL</dt><dd>{{ devURL || 'Not running' }}</dd></div><div><dt>Component</dt><dd>{{ generatedComponent?.label || state?.componentId || 'Not selected' }}</dd></div></dl>
+        <dl><div><dt>Workspace</dt><dd>{{ workspace?.name || 'Not selected' }}</dd></div><div><dt>Site</dt><dd>{{ selectedSite?.name || 'Not selected' }}</dd></div><div><dt>Dev URL</dt><dd>{{ devURL || 'Not running' }}</dd></div>
+          <div v-if="homepage"><dt>Homepage</dt><dd>{{ homepage.name || 'Not selected' }}</dd></div>
+          <div v-else><dt>Component</dt><dd>{{ generatedComponent?.label || state?.componentId || 'Not selected' }}</dd></div>
+        </dl>
         <LogViewer v-if="activeJob && !(process && setupJobComplete)" :key="activeJob.id" :events="activeJob.events" :connected="!reconnecting" :complete="terminal(activeJob.status)" />
         <template v-else-if="process"><p class="notice">Dev process: {{ process.status }}</p><LogViewer :events="process.events" :connected="process.status === 'running'" /></template>
         <button v-if="state?.workspaceId && currentStep > 2 && state.status !== 'completed'" class="evidence-change" type="button" @click="changeWorkspaceSelection">Change selection from workspace</button>
@@ -897,6 +949,11 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
 </template>
 
 <style scoped>
+@container (min-width: 52.5rem) {
+  .choosing-homepage .milestone-rail { grid-row: span 2; }
+  .choosing-homepage :is(.runway-action, .runway-evidence) { grid-column: 2 / -1; }
+  .choosing-homepage .runway-evidence dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+}
 .runway-section .health-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .optional-tool summary { padding-block: .6rem; font-weight: 600; cursor: pointer; }
 .optional-tool .runway-note { margin: .5rem 0 1rem; }

@@ -62,11 +62,22 @@ On first use, **Getting Started** opens the system settings editor. Choose **Bun
 
 **Component coding is optional.** Leave it **Off** to preview an existing registered component or continue to your site. To generate one, select **Codex** or **Claude Code**, sign in with your subscription using the local tool and select **Check connection**. CouchFusion saves the tool name. Provider credentials stay with the local tool. Generation sends your request and code context to the provider and can use your plan allowance. Claude Code proposals show the full Vue file for approval.
 
-After setup, check local dependencies and choose **Initialize new** or **Register existing** with an exact absolute path. Select a site with Content, Auth, `dev` and `registry:build`, start its development server, preview a component and confirm placement in Content Builder. The workbench never scans your disk for workspaces. Forgetting a workspace only removes its registry entry.
+After setup, check local dependencies and choose **Initialize new** or **Register existing** with an exact absolute path. Create or select a site with Content, Auth, `dev` and `registry:build`. The workbench never scans your disk for workspaces. Forgetting a workspace only removes its registry entry.
 
 When you create a site with **Content** and **Auth**, choose **Create a new editor**, **Use an existing account** or **Configure later**. Use a unique two-letter database prefix for each site sharing CouchDB. New editors sign in with their short username and a password of at least 12 characters. Keep that password in your password manager. You can also open **Operations → Set up editor** in the local site workbench.
 
-Choose **Run install** if needed, then **Start dev server**. When the local address appears, choose **Open site** to inspect `/` or **Open Content Builder** to sign in at `/login`. Both links are available in Getting Started and the local site workbench while the server runs. With the matching StarterApp and BaseLayers, a new content database gets an editable **Home** page. In Content Builder, expand **Welcome** to edit the heading and text. If you enabled Analytics, try **Send test click** on the public page.
+Choose **Run install**. With the matching StarterApp and BaseLayers, the last setup choice is your homepage. Preview any of the three designs or start empty.
+
+| Starting point | What you get |
+| --- | --- |
+| Empty site | The component library with no sample page or photos. Create a page at `/` when ready. |
+| Stillwater | A lakeside retreat with a cabin comparison, travel directions and guest questions. |
+| Forma | A lamp showcase with a working light switch, finish selector and dimensions. |
+| Offset Studio | A print portfolio with an interactive project index and illustrated case studies. |
+
+Choose **Start dev server**. On the first start with an unused content database, a template creates a published **Home** page at `/`. Existing pages and previously deleted homepages stay untouched. **Open site** opens the public page. **Open Content Builder** takes you to `/login`. Edit the sections, links, photos and alt text there. Each sample has an editable **Make it yours** section with three short prompts you can copy into an AI assistant. Replace the sample contact details and remove the guide before launch.
+
+The [setup guide](./docs/ui-server.md#complete-the-first-website) also covers existing sites and custom starters that keep the component preview and placement steps.
 
 Choose **Pause setup** or **Pause** to go straight to the workbench, then **Resume setup** to continue. Review system defaults later in **Settings** and workspace overrides in **Configuration**. Provisioning jobs reconnect after a browser reload. Stopping the server stops managed processes, so you may need to start the site again. **Start another journey** resets onboarding progress and keeps your saved configuration and projects.
 
@@ -272,6 +283,7 @@ couchfusion new \
   --name feedback-tool \
   --modules analytics,auth,content \
   --db-login-prefix ft \
+  --homepage forma \
   --branch preview \
   --force \
   --yes
@@ -280,10 +292,12 @@ couchfusion new \
 You can also pass the app name positionally:
 
 ```bash
-couchfusion new feedback-tool --db-login-prefix ft
+couchfusion new --db-login-prefix ft feedback-tool
 ```
 
 The database login prefix is required and must contain exactly two lowercase letters. CouchFusion appends `-`, so `--db-login-prefix ft` writes `ft-` into the starter configuration. In an interactive terminal, a missing prefix is collected alongside the app name in the Bubble Tea + Lip Gloss TUI. Outside the TUI, pass `--db-login-prefix`; missing or invalid values fail before a provisioning job starts. Set `COUCHFUSION_NO_TUI=1` to use plain prompts for the app name and modules.
+
+For the standard Content starter, use `--homepage empty`, `--homepage stillwater`, `--homepage forma` or `--homepage offset` to choose in advance. The interactive terminal offers the choice at the end of scaffolding. Press Esc to decide in Workbench after installing dependencies. Noninteractive creation without the flag also leaves the decision there. The flag requires Content and compatible StarterApp and BaseLayers revisions.
 
 The command performs the following post-clone setup:
 
@@ -291,6 +305,7 @@ The command performs the following post-clone setup:
 - Adds selected layer package dependencies to `package.json` as `@my/<module>: "file:../../layers/<module>"`.
 - Rewrites the top-level `extends` array in `nuxt.config.ts` to include only the selected `../../layers/<module>` entries.
 - Replaces the starter's single quoted `runtimeConfig.dbLoginPrefix` value with the validated prefix plus `-`, preserving quote style and unrelated file content.
+- Adds the editable blocks to `app/components/content/` on a fresh matching Content site. The selected site's `starter-homepage.json` supplies the first-start page and lists the local photos in `public/images/starter/`. Keep these files with the site. After startup, edit the saved page in Content Builder.
 - Runs selected layer parameter handlers. Today, the `auth` layer reuses `COUCHDB_ADMIN_AUTH` from the environment or `~/.couchfusion/couchdb.env` when available, otherwise asks for CouchDB admin credentials, writes `COUCHDB_ADMIN_AUTH` and `COUCHDB_COOKIE_SECRET` to `.env`, and ensures the matching CouchDB user document exists.
 - Writes app metadata and module setup documentation.
 

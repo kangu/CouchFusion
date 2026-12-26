@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/nuxt-apps/couchfusion/internal/agent/model"
+	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/jobs"
 	"github.com/nuxt-apps/couchfusion/internal/onboarding"
 	"github.com/nuxt-apps/couchfusion/internal/preview"
+	"github.com/nuxt-apps/couchfusion/internal/processes"
 	"github.com/nuxt-apps/couchfusion/internal/project"
 )
 
@@ -78,6 +80,18 @@ func (s *Service) validateOnboardingAction(ctx context.Context, state onboarding
 	case onboarding.ActionConfirmPlacement:
 		if state.PreviewConfirmedAt == nil {
 			return ValidationError("action", "Confirm the component preview before placement")
+		}
+	case onboarding.ActionFinishSite:
+		if err := s.validateOnboardingSite(ctx, state.WorkspaceID, state.SiteID); err != nil {
+			return err
+		}
+		site, err := s.Site(ctx, state.WorkspaceID, state.SiteID)
+		if err != nil || !site.DependenciesInstalled || site.Homepage == nil || !homepage.Valid(site.Homepage.Template) {
+			return ValidationError("action", "Install dependencies and choose a starting point for this site first")
+		}
+		process, err := s.SiteProcess(ctx, state.WorkspaceID, state.SiteID, "script:dev")
+		if err != nil || process.Status != processes.Running {
+			return ValidationError("action", "Start the site’s development server first")
 		}
 	case onboarding.ActionReviewSettings, onboarding.ActionClearJob, onboarding.ActionPause, onboarding.ActionResume, onboarding.ActionReset:
 		// Pure state transitions are validated by onboarding.Apply.

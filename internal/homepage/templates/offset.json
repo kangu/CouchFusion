@@ -1,0 +1,202 @@
+{
+  "title": "Home",
+  "description": "Offset Studio is an independent graphic design practice working across music, performance and publishing. Explore three print projects and get in touch.",
+  "body": [
+    [
+      "portfolio-index",
+      {
+        "__builderSectionId": "work",
+        "heading": "Offset Studio",
+        "text": "An independent design studio for music, dance and the printed page.",
+        "actionLabel": "Studio and contact",
+        "actionHref": "#studio",
+        "projects": [
+          {
+            "label": "Frequency",
+            "href": "#frequency",
+            "image": "/images/starter/studio.webp",
+            "imageAlt": "Chartreuse record sleeve with a black looping line and partially exposed vinyl."
+          },
+          {
+            "label": "Step",
+            "href": "#step",
+            "image": "/images/starter/poster.webp",
+            "imageAlt": "Three orange dance festival posters pasted on a concrete wall."
+          },
+          {
+            "label": "Undertow",
+            "href": "#undertow",
+            "image": "/images/starter/book.webp",
+            "imageAlt": "A black and white wave photograph printed across a book spread on blue."
+          }
+        ],
+        "navigationLabel": "Projects"
+      }
+    ],
+    [
+      "story-split",
+      {
+        "__builderSectionId": "frequency",
+        "palette": "ink",
+        "anchor": "frequency",
+        "heading": "Frequency",
+        "caption": "Record sleeve and label · Art direction, illustration",
+        "text": "The groove on a record is a single line. We pulled that line into a loose knot and printed it in black on chartreuse stock. The centre label carries the same colour into the turntable.",
+        "image": "/images/starter/studio.webp",
+        "imageAlt": "A black line drawing against the chartreuse sleeve, beside the grooves of the record."
+      }
+    ],
+    [
+      "panoramic-story",
+      {
+        "__builderSectionId": "step",
+        "palette": "ink",
+        "anchor": "step",
+        "heading": "Step",
+        "caption": "Dance programme · Campaign, typography",
+        "text": "One jump, seen across three posters. The dancer changes position while the title stays on the same baseline.",
+        "image": "/images/starter/poster.webp",
+        "imageAlt": "Black and white dancers move across three bright orange Step posters."
+      }
+    ],
+    [
+      "story-split",
+      {
+        "__builderSectionId": "undertow",
+        "palette": "ink",
+        "anchor": "undertow",
+        "heading": "Undertow",
+        "caption": "Photobook · Editorial design, production",
+        "imageLeft": true,
+        "text": "A book about the point where a wave breaks. We let the water run across the binding and slipped the field notes into a small block of blue at the edge.",
+        "image": "/images/starter/book.webp",
+        "imageAlt": "A wave breaks across an open spread of the Undertow photobook."
+      }
+    ],
+    [
+      "type-statement",
+      {
+        "__builderSectionId": "studio",
+        "palette": "ink",
+        "anchor": "studio",
+        "heading": "We start on paper.",
+        "text": "A record needs a sleeve you can spot across a shop. A poster gets a few seconds on a busy street. We design for the place the work will meet its audience.",
+        "inverted": true
+      }
+    ],
+    [
+      "story-split",
+      {
+        "__builderSectionId": "process",
+        "palette": "ink",
+        "heading": "On the press",
+        "text": "We bring a full-size proof to the first review. Fold it, pin it to the wall, set it next to the record. It’s easier to judge a type size or a crop when you can hold it.",
+        "image": "/images/starter/prints.webp",
+        "imageAlt": "A designer checking orange and black proofs at a print table."
+      }
+    ],
+    [
+      "detail-rows",
+      {
+        "__builderSectionId": "scope",
+        "palette": "ink",
+        "heading": "What we do",
+        "items": [
+          {
+            "label": "Music",
+            "text": "Record sleeves, labels, inserts and digital release artwork."
+          },
+          {
+            "label": "Performance",
+            "text": "Festival identities, programmes, posters and street campaigns."
+          },
+          {
+            "label": "Publishing",
+            "text": "Photobooks, catalogues, cover design and print supervision."
+          }
+        ]
+      }
+    ],
+    [
+      "detail-rows",
+      {
+        "__builderSectionId": "brief",
+        "palette": "ink",
+        "heading": "Before a project",
+        "collapsible": true,
+        "inverted": true,
+        "items": [
+          {
+            "label": "Can we start with a rough idea?",
+            "text": "Yes. Tell us who it’s for, where people will see it and what you already have. A demo, rehearsal still or contact sheet is enough to start a conversation."
+          },
+          {
+            "label": "Who handles production?",
+            "text": "We can work with your printer or help choose one. We’ll agree on paper, format and a proof before the print run."
+          },
+          {
+            "label": "What goes in a brief?",
+            "text": "Include the pieces you need, the release or opening date, a budget range and who will approve the final artwork."
+          }
+        ]
+      }
+    ],
+    [
+      "prompt-guide",
+      {
+        "__builderSectionId": "guide",
+        "palette": "ink",
+        "heading": "Make it yours",
+        "text": "Edit text and photos in Builder, or copy a prompt into your AI assistant and fill in the brackets. Replace the sample email and remove this guide before launch.",
+        "items": [
+          {
+            "label": "Lead with your work",
+            "prompt": "Put [my project] first in the portfolio index. Match its image, link and section heading, and keep the other links working."
+          },
+          {
+            "label": "Write a case study",
+            "prompt": "Turn [my project notes] into a short caption and 45 words on one design decision. Write in the first person."
+          },
+          {
+            "label": "Try a new layout",
+            "prompt": "Move the first project photo to the left on wide screens. Keep the title above the photo on phones and check the new layout at 375px."
+          }
+        ],
+        "copyLabel": "Copy prompt",
+        "copiedLabel": "Copied",
+        "fallbackLabel": "Select and copy the prompt above"
+      }
+    ],
+    [
+      "contact-band",
+      {
+        "__builderSectionId": "contact",
+        "palette": "ink",
+        "anchor": "contact",
+        "heading": "Send a brief.",
+        "text": "Tell us what’s going to press and when you need it in your hands.",
+        "email": "hello@offset.example",
+        "subject": "New design project",
+        "actionLabel": "Email the studio",
+        "returnLabel": "Back to top",
+        "returnHref": "#top"
+      }
+    ]
+  ],
+  "meta": {
+    "builder": {
+      "sectionNamesById": {
+        "work": "Selected work",
+        "frequency": "Frequency record sleeve",
+        "step": "Step poster campaign",
+        "undertow": "Undertow publication",
+        "studio": "Studio introduction",
+        "process": "Print process",
+        "scope": "Areas of practice",
+        "brief": "Working together",
+        "guide": "Make it yours · remove before launch",
+        "contact": "Project contact"
+      }
+    }
+  }
+}
