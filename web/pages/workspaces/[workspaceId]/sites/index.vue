@@ -78,6 +78,7 @@ const matching = computed(() => filter.value === 'All sites' || !activity?.value
   </section>
   <SiteWizard v-if="wizard && effective && (local || expired)" open :expired="expired" :busy="busy" :error="submitError"
     :default-runtime="effective.config.workspace.runtime"
+    :starter-url="effective.config.repos.new?.url"
     :default-branch="effective.config.repos.new?.branch" :modules="Object.keys(effective.config.modules)"
     :default-modules="effective.config.prompts.defaultLayerSelection" @close="wizard = false" @submit="create" />
 </template>

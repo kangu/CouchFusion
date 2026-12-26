@@ -164,6 +164,15 @@ func TestSiteReadsMetadataDependenciesScriptsAndInstallationState(t *testing.T) 
 	}
 }
 
+func TestMissingAdminScriptDoesNotAdvertiseSplitBuilds(t *testing.T) {
+	root := newProjectWorkspace(t)
+	writeSiteFixture(t, root, "shop", `{"couchfusion":{"splitBuilds":true},"scripts":{"build:public":"build public","preview:public":"preview public","preview:admin":"preview admin"}}`, `{"splitBuilds":true}`)
+	site, err := (Inspector{}).Site(t.Context(), root, "shop")
+	if err != nil || site.SplitBuilds || len(site.Warnings) != 1 || site.Warnings[0].Code != "site.builds_incomplete" {
+		t.Fatalf("incorrect build status: %+v, %v", site, err)
+	}
+}
+
 func TestSiteReportsMalformedMetadataAsWarnings(t *testing.T) {
 	root := newProjectWorkspace(t)
 	writeSiteFixture(t, root, "broken", `{not-json`, `{also-not-json`)

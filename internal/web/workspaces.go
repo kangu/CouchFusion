@@ -413,16 +413,17 @@ func (h apiHandler) createSite(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	var input struct {
-		Name          string             `json:"name"`
-		Runtime       string             `json:"runtime"`
-		Modules       []string           `json:"modules"`
-		DBLoginPrefix string             `json:"dbLoginPrefix"`
-		Homepage      string             `json:"homepage"`
-		Branch        string             `json:"branch"`
-		Force         bool               `json:"force"`
-		Username      string             `json:"username"`
-		Password      string             `json:"password"`
-		Editor        *app.EditorAccount `json:"editor"`
+		Name               string             `json:"name"`
+		Runtime            string             `json:"runtime"`
+		Modules            []string           `json:"modules"`
+		DBLoginPrefix      string             `json:"dbLoginPrefix"`
+		Homepage           string             `json:"homepage"`
+		RequireSplitBuilds bool               `json:"requireSplitBuilds"`
+		Branch             string             `json:"branch"`
+		Force              bool               `json:"force"`
+		Username           string             `json:"username"`
+		Password           string             `json:"password"`
+		Editor             *app.EditorAccount `json:"editor"`
 	}
 	if !decodeRequest(writer, request, &input) || rejectForcedProvisioning(writer, input.Force) {
 		return
@@ -430,7 +431,8 @@ func (h apiHandler) createSite(writer http.ResponseWriter, request *http.Request
 	sessionID, _ := SessionID(request.Context())
 	job, err := h.application.CreateSite(request.Context(), workspaceID, app.CreateSiteRequest{
 		Name: input.Name, Runtime: input.Runtime, Modules: append([]string{}, input.Modules...),
-		DBLoginPrefix: input.DBLoginPrefix, Homepage: input.Homepage, Branch: input.Branch, Username: input.Username, Password: input.Password, Editor: input.Editor,
+		RequireSplitBuilds: input.RequireSplitBuilds,
+		DBLoginPrefix:      input.DBLoginPrefix, Homepage: input.Homepage, Branch: input.Branch, Username: input.Username, Password: input.Password, Editor: input.Editor,
 	}, sessionID)
 	if err != nil {
 		writeApplicationError(writer, err)

@@ -16,6 +16,29 @@ async function openEditorStep() {
 }
 
 describe('site provisioning wizard', () => {
+  it.each([
+    ['https://github.com/kangu/CouchFusion-StarterApp.git', true],
+    ['https://example.test/team/starter.git', false],
+  ] as const)('reviews the production builds from %s before submitting', async (starterUrl, required) => {
+    const wrapper = mount(SiteWizard, { props: { open: true, starterUrl } })
+    await wrapper.get('[name=name]').setValue('store')
+    await wrapper.get('[name=dbLoginPrefix]').setValue('ab')
+    const form = wrapper.get('form')
+    await form.trigger('submit')
+    expect(wrapper.find('[name=requireSplitBuilds]').exists()).toBe(false)
+    await form.trigger('submit')
+    expect(wrapper.text()).toContain('Production builds')
+    expect(wrapper.text()).toContain('separate, restricted URL')
+    const checkbox = () => wrapper.get<HTMLInputElement>('[name=requireSplitBuilds]')
+    expect(checkbox().element.checked).toBe(required)
+    await checkbox().setValue(true)
+    await wrapper.get('.site-actions [type=button]').trigger('click')
+    await form.trigger('submit')
+    expect(checkbox().element.checked).toBe(true)
+    await form.trigger('submit')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ name: 'store', requireSplitBuilds: true })
+  })
+
   it('creates a separate editor, validates confirmation and clears the credentials after submission', async () => {
     const wrapper = await openEditorStep()
     const form = wrapper.get('form')

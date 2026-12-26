@@ -97,7 +97,11 @@ After system setup, Getting Started follows six milestones.
 5. In **Choose a homepage**, select **Empty site**, **Stillwater** (cabins), **Forma** (product) or **Offset Studio** (portfolio). **Preview** opens a scrollable page. **Select template** marks your choice. Confirm with **Use** and the template name, or **Start empty**. You can change your selection until you confirm.
 6. Choose **Start dev server**. When the local address appears, use **Open site** to inspect `/` or **Open Content Builder** to edit it. Select **Complete getting started** when ready. This path works with the coding tool off.
 
-Each template creates a published **Home** page at `/` on the first start with an unused content database. Existing content and deleted pages are preserved. Keep the generated `starter-homepage.json` and local artwork with your project. Make subsequent changes in Content Builder.
+On **Review site**, the **Production builds** section shows who each build serves. **Require both builds** is selected for the standard StarterApp. It stops creation if the configured starter cannot provide both targets. Turn it off to accept a custom starter's existing build scripts. A compatible standard site always has both targets.
+
+Each template creates a published **Home** page at `/` on the first development or admin start with an unused content database. Existing content and deleted pages are preserved. Keep the generated `starter-homepage.json` and local artwork with your project. Make subsequent changes in Content Builder.
+
+Open the site's **Operations** to run `build:public` and `build:admin`. Start `preview:public` and `preview:admin` to compare them locally. Choose **View** to switch between listeners and access their logs and stop controls. Only development and the admin preview offer a Builder link. Connect the public URL to `.output/dist` and serve `.output_admin/dist` through a separate restricted origin. See [production builds](../internal/sitebuild/starter/build-policy/README.md) for deployment details.
 
 **Empty site** creates no page. The public site shows “Page not found” until you publish a homepage. In Content Builder, open the actions menu, choose **New Page**, set the path to `/`, enter a title and choose **Save Page**. Use **+ Section** to add your first block.
 

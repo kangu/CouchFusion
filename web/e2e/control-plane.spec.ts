@@ -78,9 +78,14 @@ test('controls an explicit CouchFusion workspace from one local UI', async ({ pa
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('checkbox', { name: 'content' }).check()
   await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('group', { name: 'Production builds' })).toContainText('Private admin')
+  await page.getByRole('checkbox', { name: 'Require both builds' }).check()
   let submissions = 0
   page.on('request', request => {
-    if (request.method() === 'POST' && request.url().endsWith('/sites')) submissions++
+    if (request.method() === 'POST' && request.url().endsWith('/sites')) {
+      expect(request.postDataJSON().requireSplitBuilds).toBe(true)
+      submissions++
+    }
   })
   await page.getByRole('dialog').getByRole('button', { name: 'Create site' }).evaluate(node => {
     const button = node as HTMLButtonElement

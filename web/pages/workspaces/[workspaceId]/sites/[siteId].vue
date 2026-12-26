@@ -9,7 +9,7 @@ import ComponentPreviewOverlay from '../../../../components/sites/ComponentPrevi
 import TaskList from '../../../../components/sites/TaskList.vue'
 import RunningSite from '../../../../components/sites/RunningSite.vue'
 import SiteEditorSetup from '../../../../components/sites/SiteEditorSetup.vue'
-import { builderURL, validatedDevURL } from '../../../../composables/useOnboarding'
+import { builderURL, sitePreview, validatedDevURL } from '../../../../composables/useOnboarding'
 import { supportsEditor } from '../../../../composables/useEditorAccount'
 import ProductionPanel from '../../../../components/prod/ProductionPanel.vue'
 import DevSessionCard from '../../../../components/sites/DevSessionCard.vue'
@@ -60,10 +60,14 @@ const tasks = ref<Task[]>([])
 const registry = ref<ComponentRegistryResponse>({ status: 'missing', components: [], canRebuild: false })
 const previewHost = ref<ComponentPreviewHost>({ status: 'stopped' })
 const activeJob = ref<JobSnapshot>()
-const activeProcess = ref<ProcessSnapshot>()
-const localSiteURL = computed(() => validatedDevURL(activeProcess.value))
+const processes = ref<Record<string, ProcessSnapshot>>({})
+const selectedProcess = ref('')
+const activeProcess = computed(() => processes.value[selectedProcess.value])
+const preview = computed(() => site.value?.splitBuilds ? sitePreview(activeProcess.value) : undefined)
+const localSiteURL = computed(() => preview.value?.origin || validatedDevURL(activeProcess.value))
 const connected = ref(true)
 const busyTask = ref('')
+const pendingTask = computed(() => activeJob.value && !terminalJob(activeJob.value.status) ? activeJob.value.taskId || '' : '')
 const awaitingHomepage = computed(() => site.value?.homepage?.template === 'pending')
 const installRunning = computed(() => activeJob.value?.taskId === 'install' && !terminalJob(activeJob.value.status))
 const homepageNotice = ref<HTMLElement>()
@@ -76,7 +80,7 @@ const previewingComponent = ref<ContentComponent>()
 const previewReturnFocus = ref<HTMLElement>()
 const registryPanel = ref<{ $el: HTMLElement }>()
 let unsubscribe: (() => void) | undefined
-let unsubscribeProcess: (() => void) | undefined
+const processSubscriptions = new Map<string, () => void>()
 let closed = false
 let previewPoll: ReturnType<typeof setTimeout> | undefined
 let highlightTimer: ReturnType<typeof setTimeout> | undefined
@@ -92,8 +96,8 @@ function disconnectLocalActivity() {
   closed = true
   unsubscribe?.()
   unsubscribe = undefined
-  unsubscribeProcess?.()
-  unsubscribeProcess = undefined
+  for (const unsubscribe of processSubscriptions.values()) unsubscribe()
+  processSubscriptions.clear()
   if (previewPoll) clearTimeout(previewPoll)
   if (highlightTimer) clearTimeout(highlightTimer)
   agent.close()
@@ -155,6 +159,15 @@ async function load() {
   else error.value = message(siteResult.reason, 'Could not inspect site.')
   if (taskResult.status === 'fulfilled') tasks.value = taskResult.value
   else error.value = message(taskResult.reason, 'Could not load curated tasks.')
+  if (site.value?.splitBuilds) {
+    // Both targets can run alongside dev. Reconnect without displacing the
+    // current listener or losing access to its Stop and Restart controls.
+    for (const task of tasks.value.filter(task => task.kind === 'preview' && task.id !== 'script:preview')) {
+      void api.get<ProcessSnapshot>(`${base.value}/processes/${encodeURIComponent(task.id)}`).then(snapshot => {
+        if (snapshot?.taskId === task.id && !processes.value[task.id]) watchProcess(snapshot, !selectedProcess.value)
+      }).catch(() => { /* An inactive preview has no process. */ })
+    }
+  }
   if (registryResult.status === 'fulfilled') registry.value = registryResult.value
   else registryError.value = message(registryResult.reason, 'Could not inspect local content components.')
   if (previewResult.status === 'fulfilled') {
@@ -366,11 +379,13 @@ function watchJob(job: JobSnapshot, onTerminal?: (job: JobSnapshot) => void | Pr
   })
 }
 
-function watchProcess(process: ProcessSnapshot) {
+function watchProcess(process: ProcessSnapshot, select = true) {
   if (closed || process.workspaceId !== workspaceId.value || process.siteId !== siteId.value) return
-  unsubscribeProcess?.()
-  unsubscribeProcess = undefined
-  activeProcess.value = process
+  const { taskId } = process
+  processSubscriptions.get(taskId)?.()
+  processSubscriptions.delete(taskId)
+  processes.value[taskId] = process
+  if (select) selectedProcess.value = taskId
   activity.trackProcess(process)
   connected.value = true
   if (process.status !== 'running' && process.status !== 'stopping') return
@@ -378,17 +393,18 @@ function watchProcess(process: ProcessSnapshot) {
   const refresh = async () => {
     const read = ++latest
     const snapshot = await api.get<ProcessSnapshot>(`/processes/${process.id}`)
-    if (closed || read !== latest || snapshot.id !== activeProcess.value?.id) return
-    if (activeProcess.value.status !== 'running' && activeProcess.value.status !== 'stopping') return
-    activeProcess.value = snapshot
+    const current = processes.value[taskId]
+    if (closed || read !== latest || snapshot.id !== current?.id) return
+    if (current.status !== 'running' && current.status !== 'stopping') return
+    processes.value[taskId] = snapshot
     activity.trackProcess(snapshot)
     connected.value = true
     if (snapshot.status !== 'running' && snapshot.status !== 'stopping') {
-      unsubscribeProcess?.()
-      unsubscribeProcess = undefined
+      processSubscriptions.get(taskId)?.()
+      processSubscriptions.delete(taskId)
     }
   }
-  unsubscribeProcess = hub.subscribe('process', process.id, refresh, refresh)
+  processSubscriptions.set(taskId, hub.subscribe('process', process.id, refresh, refresh))
 }
 
 async function processAction(action: 'stop' | 'restart') {
@@ -398,7 +414,7 @@ async function processAction(action: 'stop' | 'restart') {
   error.value = ''
   try {
     const snapshot = await api.post<ProcessSnapshot>(`/processes/${current.id}/${action}`)
-    if (activeProcess.value?.id === current.id) watchProcess(snapshot)
+    if (processes.value[current.taskId]?.id === current.id) watchProcess(snapshot, selectedProcess.value === current.taskId)
   } catch (cause) {
     error.value = message(cause, `Could not ${action} the process.`)
   } finally {
@@ -438,11 +454,11 @@ function message(cause: unknown, fallback: string) {
         class="notice" role="status" tabindex="-1">
         <template v-if="awaitingHomepage">Finish installing dependencies to choose an empty site or an editable homepage.</template>
         <template v-else-if="site.homepage.template === 'empty'">Empty site selected. Start the dev server to create your own homepage in Content Builder.</template>
-        <template v-else>{{ site.homepage.name }} selected. On first start, an unused database gets an editable Home page. Replace the sample email and remove the prompt guide before launch.</template>
+        <template v-else>{{ site.homepage.name }} selected. Start development to create an editable Home page in an unused database. Replace the sample email and remove the prompt guide before launch.</template>
       </p>
 
-      <RunningSite v-if="!isManaged && bootstrap.isLocal.value && localSiteURL" :origin="localSiteURL"
-        :builder-url="supportsEditor(site.modules) ? builderURL(activeProcess) : ''" />
+      <RunningSite v-if="!isManaged && bootstrap.isLocal.value && localSiteURL" :origin="localSiteURL" :label="preview?.label"
+        :builder-url="supportsEditor(site.modules) ? (preview?.builderURL ?? builderURL(activeProcess)) : ''" />
 
       <div v-if="isManaged" class="site-detail-grid" data-testid="site-managed">
         <aside class="site-detail-rail">
@@ -493,7 +509,9 @@ function message(cause: unknown, fallback: string) {
           <section class="panel task-panel" aria-label="Curated tasks">
             <p class="eyebrow">Curated tasks</p>
             <h2>Operations</h2>
-            <TaskList :tasks="tasks" :busy-task="busyTask" :active-process="activeProcess" :awaiting-homepage="awaitingHomepage" @run="run" @start="start" />
+            <p v-for="warning in site.warnings?.filter(item => item.code === 'site.builds_incomplete')" :key="warning.code" class="notice notice--error">{{ warning.message }}</p>
+            <TaskList :tasks="tasks" :busy-task="busyTask || pendingTask" :active-process="activeProcess" :split-builds="site.splitBuilds"
+              :processes="processes" :awaiting-homepage="awaitingHomepage" @run="run" @start="start" @select="selectedProcess = $event" />
             <SiteEditorSetup v-if="supportsEditor(site.modules)" :site-path="base" :site-name="site.name" />
           </section>
           <section class="panel fingerprint-panel">
@@ -552,22 +570,32 @@ function message(cause: unknown, fallback: string) {
         </ComponentRegistryPanel>
       </div>
 
-      <section v-if="(activeJob || activeProcess) && bootstrap.isLocal.value" class="panel panel--dark">
+      <section v-if="activeJob && (!activeProcess || site.splitBuilds) && bootstrap.isLocal.value" class="panel panel--dark">
+        <header class="process-header">
+          <div>
+            <p class="eyebrow">Latest job</p>
+            <h2>{{ activeJob.status }}</h2>
+            <code class="activity-kind">{{ activeJob.taskId && site.splitBuilds ? activeJob.taskId : activeJob.type }}</code>
+          </div>
+        </header>
+        <LogViewer :events="activeJob.events || []" :connected="connected" :complete="terminalJob(activeJob.status)" />
+      </section>
+      <section v-if="activeProcess && bootstrap.isLocal.value" class="panel panel--dark">
         <header class="process-header">
           <div>
             <p class="eyebrow">Current activity</p>
-            <h2>{{ activeProcess ? activeProcess.status : activeJob?.status }}</h2>
-            <code class="activity-kind">{{ activeProcess ? activeProcess.taskId : activeJob?.type }}</code>
+            <h2>{{ activeProcess.status }}</h2>
+            <code class="activity-kind">{{ activeProcess.taskId }}</code>
           </div>
-          <div v-if="activeProcess" class="button-row">
+          <div class="button-row">
             <button class="compact-button" type="button" :disabled="Boolean(busyTask) || activeProcess.status === 'stopping'" @click="processAction('restart')">Restart</button>
             <button class="compact-button compact-button--danger" type="button" :disabled="Boolean(busyTask) || activeProcess.status !== 'running'" @click="processAction('stop')">Stop</button>
           </div>
         </header>
-        <div v-if="activeProcess?.status === 'running' && activeProcess.urls.length" class="url-list">
+        <div v-if="activeProcess.status === 'running' && activeProcess.urls.length" class="url-list">
           <a v-for="url in activeProcess.urls" :key="url" :href="url" target="_blank" rel="noreferrer">{{ url }} ↗</a>
         </div>
-        <LogViewer :events="activeProcess?.events || activeJob?.events || []" :connected="connected" />
+        <LogViewer :events="activeProcess.events || []" :connected="connected" />
       </section>
 
       <ComponentPreviewOverlay

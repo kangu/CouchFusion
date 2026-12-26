@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -52,6 +53,42 @@ func TestSiteRuntimeDrivesAllLocalTasks(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSplitBuildTasksAndPreviews(t *testing.T) {
+	catalog := Catalog{}
+	site := Site{SplitBuilds: true, Scripts: map[string]string{
+		"build:public": "site build public", "build:admin": "site build admin",
+		"preview:public": "site preview public", "preview:admin": "site preview admin",
+	}}
+	for _, runtime := range []string{"node", "bun"} {
+		site.Runtime = runtime
+		tasks := catalog.Tasks(site)
+		if len(tasks) != 5 {
+			t.Fatalf("unexpected tasks: %v", tasks)
+		}
+		for i, name := range []string{"build:public", "build:admin", "preview:public", "preview:admin"} {
+			task := tasks[i+1]
+			kind, _, _ := strings.Cut(name, ":")
+			if task.ID != "script:"+name || task.Kind != kind || task.LongRunning != (kind == "preview") {
+				t.Fatalf("incorrect task: %v", task)
+			}
+			manager, args := "npm", []string{"run", name}
+			if runtime == "bun" {
+				manager, args = "bun", []string{"run", "--bun", name}
+			}
+			cmd, err := catalog.Resolve(site, task.ID)
+			if err != nil || cmd.Executable != manager || !reflect.DeepEqual(cmd.Args, args) {
+				t.Fatalf("incorrect command: %+v, %v", cmd, err)
+			}
+		}
+	}
+	site.SplitBuilds = false
+	for _, task := range catalog.Tasks(site)[1:] {
+		if task.Kind != "script" || task.LongRunning {
+			t.Fatalf("reclassified an unmarked custom script: %v", task)
+		}
 	}
 }
 

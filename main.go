@@ -242,7 +242,7 @@ func printUsage() {
 	fmt.Println("couchfusion " + version)
 	fmt.Println("Usage:")
 	fmt.Println("  couchfusion init [--config path] [--path dir] [--layers-branch name] [--force] [--yes]")
-	fmt.Println("  couchfusion new [--config path] [--name app] [--modules m1,m2] [--db-login-prefix ab] [--homepage empty|stillwater|forma|offset] [--branch name] [--force] [--yes]")
+	fmt.Println("  couchfusion new [--config path] [--name app] [--modules m1,m2] [--db-login-prefix ab] [--homepage empty|stillwater|forma|offset] [--require-split-builds] [--branch name] [--force] [--yes]")
 	fmt.Println("  couchfusion create_layer [--config path] [--name layer] [--branch name] [--force] [--yes]")
 	fmt.Println("  couchfusion ui [--port 0] [--no-open] [--config path] [--dev]")
 }
@@ -326,6 +326,7 @@ func runNew(ctx context.Context, service *app.Service, args []string) error {
 	name := fs.String("name", "", "Name of the new app")
 	modules := fs.String("modules", "", "Comma-separated module list")
 	dbLoginPrefix := fs.String("db-login-prefix", "", "Two lowercase letters used for database login names")
+	requireSplitBuilds := fs.Bool("require-split-builds", false, "Stop if the starter cannot provide separate public and admin builds")
 	home := fs.String("homepage", "", "Initial Content homepage (empty, stillwater, forma or offset)")
 	branch := fs.String("branch", "", "Override starter branch")
 	force := fs.Bool("force", false, "Allow overwriting empty existing directories")
@@ -371,12 +372,19 @@ func runNew(ctx context.Context, service *app.Service, args []string) error {
 	}
 
 	if workspace.ShouldUseTUI() {
-		appName, selectedModules, err := workspace.RunNewTUIWithOperation(ctx, cfg, *name, *modules, *dbLoginPrefix, *branch, *force, func(ctx context.Context, name string, modules []string, branch string, force bool, dbLoginPrefix, username, password string, logs *ui.LogBuffer) error {
+		appName, selectedModules, err := workspace.RunNewTUIWithOperation(ctx, cfg, *name, *modules, *dbLoginPrefix, *branch, *force, *requireSplitBuilds, func(ctx context.Context, site workspace.CreateSiteRequest, logs *ui.LogBuffer) error {
 			root, err := os.Getwd()
 			if err != nil {
 				return err
 			}
-			started, err := service.CreateSiteAtRoot(ctx, root, app.CreateSiteRequest{Name: name, Modules: modules, DBLoginPrefix: dbLoginPrefix, Homepage: *home, Branch: branch, Force: force, Username: username, Password: password, ConfigPath: *configPath}, app.CLISessionID)
+			request := app.CreateSiteRequest{
+				Name: site.Name, Modules: site.Modules, DBLoginPrefix: site.DBLoginPrefix, Homepage: *home,
+				Branch: site.Branch, Force: site.Force, RequireSplitBuilds: site.RequireSplitBuilds, ConfigPath: *configPath,
+			}
+			if site.Auth != nil {
+				request.Username, request.Password = site.Auth.Username, site.Auth.Password
+			}
+			started, err := service.CreateSiteAtRoot(ctx, root, request, app.CLISessionID)
 			if err != nil {
 				return err
 			}
@@ -405,7 +413,7 @@ func runNew(ctx context.Context, service *app.Service, args []string) error {
 		return fmt.Errorf("determine workspace root: %w", err)
 	}
 	started, err := service.CreateSiteAtRoot(ctx, root, app.CreateSiteRequest{
-		Name: appName, Modules: selectedModules, DBLoginPrefix: *dbLoginPrefix, Homepage: *home, Branch: *branch, Force: *force, ConfigPath: *configPath,
+		Name: appName, Modules: selectedModules, DBLoginPrefix: *dbLoginPrefix, Homepage: *home, RequireSplitBuilds: *requireSplitBuilds, Branch: *branch, Force: *force, ConfigPath: *configPath,
 	}, app.CLISessionID)
 	if err != nil {
 		return fmt.Errorf("new failed: %w", err)

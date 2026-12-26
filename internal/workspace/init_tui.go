@@ -283,6 +283,7 @@ func (m *initModel) View() string {
 		return lipgloss.JoinVertical(
 			lipgloss.Left,
 			ui.Title.Render("Workspace initialized"),
+			ui.Subtitle.Render("Run couchfusion new for a site with separate public and private admin builds."),
 			ui.Subtitle.Render("Press Enter to exit."),
 		)
 	case initStepError:

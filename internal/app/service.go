@@ -30,6 +30,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/processes"
 	"github.com/nuxt-apps/couchfusion/internal/project"
 	"github.com/nuxt-apps/couchfusion/internal/registry"
+	"github.com/nuxt-apps/couchfusion/internal/sitebuild"
 	"github.com/nuxt-apps/couchfusion/internal/workspace"
 )
 
@@ -922,6 +923,9 @@ func provisioningContext(ctx context.Context, sessionID string) context.Context 
 }
 
 func provisioningError(err error, sessionID, failure, recovery string) error {
+	if errors.Is(err, sitebuild.ErrUnsupported) {
+		return &Error{Code: ErrorConfig, Message: "This starter cannot provide separate public and admin builds. Use a matching CouchFusion starter and check the cloned files before retrying.", cause: err}
+	}
 	if errors.Is(err, homepage.ErrUnavailable) || errors.Is(err, homepage.ErrConflict) {
 		return MapError(err)
 	}
@@ -957,7 +961,8 @@ func (s *Service) resolveTask(ctx context.Context, workspaceID, siteID, taskID s
 		return project.Site{}, project.Task{}, project.Command{}, err
 	}
 	switch taskID {
-	case "script:dev", "script:build", "script:preview", "script:generate":
+	case "script:dev", "script:build", "script:preview", "script:generate",
+		"script:build:public", "script:build:admin", "script:preview:public", "script:preview:admin":
 		if err := requireHomepageChoice(site); err != nil {
 			return project.Site{}, project.Task{}, project.Command{}, err
 		}
@@ -1119,7 +1124,8 @@ func (workspaceProvisioner) CreateSite(ctx context.Context, cfg config.Config, r
 	}
 	return workspace.CreateSite(ctx, &cfg, workspace.CreateSiteRequest{
 		Root: root, Name: request.Name, Runtime: request.Runtime, Modules: append([]string{}, request.Modules...),
-		DBLoginPrefix: request.DBLoginPrefix, Homepage: request.Homepage, Branch: request.Branch, Force: request.Force, Auth: auth, Editor: request.Editor,
+		RequireSplitBuilds: request.RequireSplitBuilds,
+		DBLoginPrefix:      request.DBLoginPrefix, Homepage: request.Homepage, Branch: request.Branch, Force: request.Force, Auth: auth, Editor: request.Editor,
 	}, workspace.Dependencies{Events: workspaceEventReporter{reporter: reporter}})
 }
 

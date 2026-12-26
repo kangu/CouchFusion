@@ -61,6 +61,7 @@ export interface Site {
   packageName?: string
   packageManager?: string
   runtime?: SiteRuntime
+  splitBuilds?: boolean
   modules: string[]
   scripts: Record<string, string>
   dependencies: Record<string, string>

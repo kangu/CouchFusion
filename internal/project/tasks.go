@@ -29,13 +29,16 @@ type Catalog struct{}
 func (Catalog) Tasks(site Site) []Task {
 	tasks := []Task{{ID: "install", Name: "Install dependencies", Kind: "install"}}
 	standard := []string{"dev", "build", "preview", "test"}
+	if site.SplitBuilds {
+		standard = []string{"dev", "build", "build:public", "build:admin", "preview", "preview:public", "preview:admin", "test"}
+	}
 	seen := map[string]struct{}{}
 	for _, name := range standard {
 		if site.Scripts[name] == "" {
 			continue
 		}
 		seen[name] = struct{}{}
-		tasks = append(tasks, scriptTask(name))
+		tasks = append(tasks, scriptTask(name, scriptKind(name)))
 	}
 	custom := make([]string, 0, len(site.Scripts))
 	for name := range site.Scripts {
@@ -45,7 +48,7 @@ func (Catalog) Tasks(site Site) []Task {
 	}
 	sort.Strings(custom)
 	for _, name := range custom {
-		tasks = append(tasks, scriptTask(name))
+		tasks = append(tasks, scriptTask(name, "script"))
 	}
 	return tasks
 }
@@ -81,12 +84,12 @@ func (Catalog) Resolve(site Site, taskID string) (Command, error) {
 	return Command{Executable: manager, Args: args, Dir: site.Root}, nil
 }
 
-func scriptTask(name string) Task {
+func scriptTask(name, kind string) Task {
 	return Task{
 		ID:          "script:" + name,
 		Name:        name,
-		Kind:        scriptKind(name),
-		LongRunning: name == "dev" || name == "preview",
+		Kind:        kind,
+		LongRunning: kind == "dev" || kind == "preview",
 	}
 }
 
@@ -94,6 +97,10 @@ func scriptKind(name string) string {
 	switch name {
 	case "dev", "build", "preview", "test":
 		return name
+	case "build:public", "build:admin":
+		return "build"
+	case "preview:public", "preview:admin":
+		return "preview"
 	default:
 		return "script"
 	}

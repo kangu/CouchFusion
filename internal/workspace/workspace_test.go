@@ -14,6 +14,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/config"
 	"github.com/nuxt-apps/couchfusion/internal/gitutil"
 	"github.com/nuxt-apps/couchfusion/internal/project"
+	"github.com/nuxt-apps/couchfusion/internal/sitebuild"
 )
 
 func TestSiteMetadataUsesTheActiveProductVersion(t *testing.T) {
@@ -156,6 +157,86 @@ func TestOneStarterGeneratesIndependentSiteRuntimes(t *testing.T) {
 	site, err := (project.Inspector{}).Site(t.Context(), root, "default-site")
 	if err != nil || site.Runtime != "node" {
 		t.Fatal("changing the default affected an existing site")
+	}
+}
+
+func TestCreateSitePreparesProductionBuilds(t *testing.T) {
+	root := newWorkspaceFixture(t)
+	cfg := testWorkspaceConfig()
+	cfg.Modules["lightning"] = config.ModuleConfig{}
+	if err := os.Mkdir(filepath.Join(root, "layers", "email"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "layers", "email", "package.json"), []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	const layers = `{"dependencies":{"@getalby/sdk":"^8.0.3","light-bolt11-decoder":"^3.2.0","unrelated":"^1.0.0"}}`
+	if err := os.WriteFile(filepath.Join(root, "layers", "package.json"), []byte(layers), 0644); err != nil {
+		t.Fatal(err)
+	}
+	clone := func(_ context.Context, _, _, target, _ string, _ bool, _ ...gitutil.CloneOption) error {
+		if err := os.Mkdir(target, 0755); err != nil {
+			return err
+		}
+		const manifest = `{"name":"couchfusion-starter","couchfusion":{"componentRegistry":true},"scripts":{"dev":"nuxt dev","build":"nuxt build","preview":"nuxt preview","generate":"nuxt generate"}}`
+		if err := os.WriteFile(filepath.Join(target, "package.json"), []byte(manifest), 0644); err != nil {
+			return err
+		}
+		const config = `// CouchFusion rewrites this list when it scaffolds a site.
+export default defineNuxtConfig({
+    extends: [],
+    runtimeConfig: { dbLoginPrefix: 'ns-' },
+    // Keep the dev server's temporary files separate from the last production build.
+    $production: {
+        nitro: {
+            output: {
+                dir: './.output/dist',
+                publicDir: './.output/dist/public',
+                serverDir: './.output/dist/server',
+            }
+        }
+    }
+})`
+		return os.WriteFile(filepath.Join(target, "nuxt.config.ts"), []byte(config), 0644)
+	}
+	for _, runtime := range []string{"node", "bun"} {
+		req := CreateSiteRequest{Root: root, Name: "shop-" + runtime, Runtime: runtime, Modules: []string{"lightning"}, DBLoginPrefix: "ab", RequireSplitBuilds: true}
+		if err := CreateSite(ForBrowser(t.Context()), cfg, req, Dependencies{Clone: clone}); err != nil {
+			t.Fatal(err)
+		}
+		site, err := (project.Inspector{}).Site(t.Context(), root, req.Name)
+		if err != nil || !site.SplitBuilds || site.Runtime != runtime || site.Scripts["dev"] != "nuxt dev" ||
+			site.Dependencies["@my/email"] != "file:../../layers/email" || site.Dependencies["@getalby/sdk"] != "^8.0.3" ||
+			site.Dependencies["light-bolt11-decoder"] != "^3.2.0" || site.Dependencies["unrelated"] != "" {
+			t.Fatalf("generated site: %+v, %v", site, err)
+		}
+		for file, markers := range map[string][]string{
+			"nuxt.config.ts":         {"$production: productionBuild()", "../../layers/lightning", "ab-"},
+			"couchfusion.json":       {`"splitBuilds": true`},
+			"docs/module_setup.json": {"build:public", "build:admin", "build-policy/public.mjs"},
+		} {
+			data, err := os.ReadFile(filepath.Join(site.Root, file))
+			for _, marker := range markers {
+				if err != nil || !strings.Contains(string(data), marker) {
+					t.Fatalf("%s missing %s: %v", file, marker, err)
+				}
+			}
+		}
+	}
+}
+
+func TestRequiredBuildsRejectUnsupportedStarterBeforeConfiguration(t *testing.T) {
+	root := newWorkspaceFixture(t)
+	request := CreateSiteRequest{Root: root, Name: "shop", DBLoginPrefix: "ab", RequireSplitBuilds: true}
+	err := CreateSite(ForBrowser(t.Context()), testWorkspaceConfig(), request, Dependencies{
+		Clone: (&fakeClone{scaffoldSite: true}).Clone,
+		ApplyLayerParameters: func(context.Context, string, []string) error {
+			t.Fatal("configured a starter without the required builds")
+			return nil
+		},
+	})
+	if !errors.Is(err, sitebuild.ErrUnsupported) {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

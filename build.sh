@@ -8,6 +8,8 @@ stamp=$("$stage/check" stamp "$label")
 echo "Building CouchFusion $label"
 command -v bun >/dev/null 2>&1 || { echo "Bun is required to build the embedded UI." >&2; exit 1; }
 
+bun test ./internal/sitebuild/starter/build-policy/policy.test.mjs
+
 (
   cd web
   bun install --frozen-lockfile

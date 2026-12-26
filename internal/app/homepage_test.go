@@ -30,7 +30,8 @@ func TestHomepageSetupRequiresInstalledPendingContentSite(t *testing.T) {
 	site.Homepage = homepage.Inspect(site.Root)
 	choose("empty", ErrorConflict)
 	site.DependenciesInstalled = true
-	for _, task := range []string{"script:dev", "script:preview", "script:build", "script:generate"} {
+	for _, task := range []string{"script:dev", "script:preview", "script:build", "script:generate",
+		"script:build:public", "script:build:admin", "script:preview:public", "script:preview:admin"} {
 		if _, _, _, err := service.resolveTask(t.Context(), "w1", "shop", task); errorCode(err) != ErrorConflict {
 			t.Fatalf("started %q before setup: %v", task, err)
 		}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = defineProps<{ origin: string; builderUrl?: string }>()
+const props = defineProps<{ origin: string; builderUrl?: string; label?: string | undefined }>()
 const homepage = computed(() => new URL('/', props.origin))
 
 function openSite() {
@@ -12,7 +12,7 @@ function openSite() {
 <template>
   <div class="running-site">
     <div role="status">
-      <strong>Site running</strong>
+      <strong>{{ label || 'Site running' }}</strong>
       <code>{{ homepage.host }}</code>
     </div>
     <div class="running-actions">

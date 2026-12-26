@@ -145,17 +145,18 @@ type InitializeWorkspaceRequest struct {
 type EditorAccount = workspace.EditorAccount
 
 type CreateSiteRequest struct {
-	Name          string
-	Runtime       string
-	Modules       []string
-	DBLoginPrefix string
-	Homepage      string
-	Branch        string
-	Force         bool
-	Username      string
-	Password      string
-	Editor        *EditorAccount
-	ConfigPath    string
+	Name               string
+	Runtime            string
+	Modules            []string
+	DBLoginPrefix      string
+	Homepage           string
+	RequireSplitBuilds bool
+	Branch             string
+	Force              bool
+	Username           string
+	Password           string
+	Editor             *EditorAccount
+	ConfigPath         string
 }
 
 type CreateLayerRequest struct {

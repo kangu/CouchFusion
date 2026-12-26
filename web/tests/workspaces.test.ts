@@ -42,6 +42,7 @@ describe('workspace flows', () => {
     await wrapper.get('form').trigger('submit')
 
     expect(wrapper.text()).toContain('Review initialization')
+    expect(wrapper.text()).toContain('public website and private admin tools')
     expect(wrapper.emitted('submit')).toBeUndefined()
     await wrapper.get('[data-test="confirm-initialize"]').trigger('click')
     expect(wrapper.emitted('submit')?.[0]).toEqual([{ root: '/work/new-stack', name: 'New stack', layerBranch: 'main' }])

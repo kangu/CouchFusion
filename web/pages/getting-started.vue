@@ -818,7 +818,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
           <div v-if="workspace?.sites.some(compatibleSite)" class="selection-list"><h3>Select a compatible site</h3><button v-for="item in workspace.sites.filter(compatibleSite)" :key="item.id" type="button" @click="selectSite(item)"><strong>{{ item.name }}</strong><span>Content + Auth · Select →</span></button></div>
           <div v-if="localConfig" class="embedded-form">
             <SiteProvisionForm :busy="busy === 'site' || jobRunning" :required-modules="['content', 'auth']" :modules="Object.keys(localConfig.modules)"
-              :default-runtime="defaultRuntime"
+              :default-runtime="defaultRuntime" :starter-url="localConfig.repos.new?.url"
               :default-modules="localConfig.prompts.defaultLayerSelection" :default-branch="localConfig.repos.new?.branch" @submit="submitSite" />
           </div>
           <p v-else-if="localSettings.error.value" role="alert">{{ localSettings.error.value }}
@@ -923,6 +923,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
             <p v-if="homepage">You chose {{ homepage.name }}. Open Content Builder from the running site to edit your pages.</p>
             <p v-else-if="!devURL">Start the dev server in the site workbench to view your homepage again.</p>
             <p v-else>{{ generatedComponent?.label || state.componentId }} was previewed and manually verified in Content Builder.</p>
+            <p v-if="selectedSite?.splitBuilds">In Operations, use <code>build:public</code> for visitors and <code>build:admin</code> for your private admin URL. Development includes both.</p>
             <div class="button-row">
               <NuxtLink class="compact-button compact-button--primary" :to="`/workspaces/${state.workspaceId}/sites/${state.siteId}`">Open site workbench</NuxtLink>
               <button class="compact-button" type="button" @click="reset">Start another journey</button>
@@ -937,6 +938,7 @@ function message(cause: unknown, fallback: string) { return cause instanceof Err
         <dl><div><dt>Workspace</dt><dd>{{ workspace?.name || 'Not selected' }}</dd></div><div><dt>Site</dt><dd>{{ selectedSite?.name || 'Not selected' }}</dd></div><div><dt>Dev URL</dt><dd>{{ devURL || 'Not running' }}</dd></div>
           <div v-if="homepage"><dt>Homepage</dt><dd>{{ homepage.name || 'Not selected' }}</dd></div>
           <div v-else><dt>Component</dt><dd>{{ generatedComponent?.label || state?.componentId || 'Not selected' }}</dd></div>
+          <div v-if="selectedSite?.splitBuilds"><dt>Builds</dt><dd>Public + private admin</dd></div>
         </dl>
         <LogViewer v-if="activeJob && !(process && setupJobComplete)" :key="activeJob.id" :events="activeJob.events" :connected="!reconnecting" :complete="terminal(activeJob.status)" />
         <template v-else-if="process"><p class="notice">Dev process: {{ process.status }}</p><LogViewer :events="process.events" :connected="process.status === 'running'" /></template>

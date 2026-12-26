@@ -11,12 +11,13 @@ export interface SiteFormValue {
   modules: string[]
   dbLoginPrefix: string
   branch: string
+  requireSplitBuilds?: boolean
   username?: string
   password?: string
   editor?: EditorAccount
 }
 
-const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: string[]; busy?: boolean; expired?: boolean; defaultModules?: string[]; defaultBranch?: string | undefined; defaultRuntime?: SiteRuntime | undefined }>(), {
+const props = withDefaults(defineProps<{ modules?: string[]; requiredModules?: string[]; busy?: boolean; expired?: boolean; defaultModules?: string[]; defaultBranch?: string | undefined; defaultRuntime?: SiteRuntime | undefined; starterUrl?: string | undefined }>(), {
   modules: () => [],
   defaultModules: () => [],
   requiredModules: () => [],
@@ -36,6 +37,7 @@ const editorEnabled = computed(() => supportsEditor(form.modules))
 const editor = useEditorAccount()
 const reviewStep = computed(() => editorEnabled.value ? 4 : 3)
 const reviewing = computed(() => step.value === reviewStep.value)
+const requireSplitBuilds = ref(/\/CouchFusion-StarterApp(?:\.git)?\/?$/i.test(props.starterUrl ?? ''))
 const siteLogin = ref(false)
 const username = ref('')
 const password = ref('')
@@ -74,6 +76,7 @@ function advanceOrSubmit() {
     return
   }
   const payload = { ...form, modules: [...new Set([...props.requiredModules, ...form.modules])] }
+  if (requireSplitBuilds.value) payload.requireSplitBuilds = true
   const account = editorEnabled.value && editor.take()
   if (account) {
     payload.editor = account
@@ -96,6 +99,7 @@ function advanceOrSubmit() {
     <div><dt>Runtime</dt><dd>{{ runtimeLabels[form.runtime] }}</dd></div>
     <div><dt>Site</dt><dd>{{ form.name }}</dd></div><div><dt>Database prefix</dt><dd>{{ form.dbLoginPrefix }}</dd></div>
     <div><dt>Branch</dt><dd>{{ form.branch }}</dd></div><div><dt>Modules</dt><dd>{{ form.modules.join(', ') || 'None' }}</dd></div>
+    <div><dt>Production builds</dt><dd>{{ requireSplitBuilds ? 'Public and private admin required' : 'Use available starter builds' }}</dd></div>
   </dl>
   <form v-else autocomplete="off" @submit.prevent="advanceOrSubmit">
     <template v-if="step === 1">
@@ -140,6 +144,13 @@ function advanceOrSubmit() {
       <div v-if="editorEnabled"><dt>Editor account</dt><dd>{{ editorChoices[editor.fields.mode] }}</dd></div>
       <div v-if="editorEnabled && editor.fields.mode !== 'later'"><dt>Sign in as</dt><dd>{{ editor.fields.username.trim() }}</dd></div>
     </dl>
+    <fieldset v-if="reviewing" class="site-builds" :disabled="busy">
+      <legend>Production builds</legend>
+      <p><strong>Public</strong> serves visitor pages and approved APIs on your public URL.</p>
+      <p><strong>Private admin</strong> keeps sign-in, editing and management APIs on a separate, restricted URL.</p>
+      <label class="check-row"><input v-model="requireSplitBuilds" type="checkbox" name="requireSplitBuilds" aria-describedby="site-builds-help">Require both builds</label>
+      <small id="site-builds-help">The standard starter includes both. Select this to stop setup if a custom starter lacks support.</small>
+    </fieldset>
     <div class="button-row site-actions">
       <button v-if="step > 1" class="compact-button" type="button" :disabled="busy" @click="step--">Back</button>
       <button class="compact-button compact-button--primary" type="submit" :disabled="busy || !canContinue">{{ reviewing ? 'Create site' : 'Continue' }}</button>
@@ -152,4 +163,12 @@ function advanceOrSubmit() {
 .site-actions { justify-content: flex-end; flex-wrap: wrap; }
 .site-actions button { min-width: min(7rem, 100%); }
 .site-login .dialog__note { font: 400 .9rem/1.5 var(--body, sans-serif); letter-spacing: normal; text-transform: none; }
+.site-builds { min-width: 0; margin: 0; padding: .8rem 1rem; border: 1px solid var(--line-paper); }
+.site-builds :is(legend, p, label.check-row, small) {
+  margin: 0; font: 400 .94rem/1.45 var(--body); text-transform: none; letter-spacing: normal;
+}
+.site-builds :is(legend, label.check-row, strong) { font-weight: 650; color: var(--ink); }
+.site-builds label.check-row { padding: .35rem 0 0; cursor: pointer; }
+.site-builds .check-row input[type="checkbox"] { margin: 0; width: 1.1rem; height: 1.1rem; flex: none; accent-color: #0e605a; }
+.site-builds small { font-size: .85rem; color: #475651; }
 </style>

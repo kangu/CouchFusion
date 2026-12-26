@@ -55,6 +55,7 @@ defineExpose({ resetReview: () => { reviewing.value = false } })
     <template v-else>
       <dl class="review-list"><div><dt>Path</dt><dd>{{ form.root }}</dd></div><div><dt>Name</dt><dd>{{ form.name || 'Derived from folder' }}</dd></div><div><dt>Branch</dt><dd>{{ form.layerBranch }}</dd></div></dl>
       <p class="dialog__note">This creates CouchFusion project files at the exact path above.</p>
+      <p class="dialog__note">When you create a site, the standard starter provides separate builds for the public website and private admin tools.</p>
       <div class="button-row"><button type="button" class="action-button" @click="reviewing = false">Back</button><button data-test="confirm-initialize" class="action-button action-button--primary" type="button" :disabled="busy" @click="submit">Initialize now</button></div>
     </template>
   </form>

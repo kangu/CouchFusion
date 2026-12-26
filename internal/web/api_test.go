@@ -79,7 +79,7 @@ func TestConfigHealthAndProvisioningRoutes(t *testing.T) {
 		{method: http.MethodGet, path: "/api/v1/workspaces/w1/health", status: http.StatusOK, call: "health"},
 		{method: http.MethodGet, path: "/api/v1/system/health", status: http.StatusOK, call: "health"},
 		{method: http.MethodPost, path: "/api/v1/system/dependencies/couchdb/install", body: `{}`, status: http.StatusAccepted, call: "dependency.install"},
-		{method: http.MethodPost, path: "/api/v1/workspaces/w1/sites", body: `{"name":"shop","modules":["auth"],"dbLoginPrefix":"ac"}`, status: http.StatusAccepted, call: "site.create"},
+		{method: http.MethodPost, path: "/api/v1/workspaces/w1/sites", body: `{"name":"shop","modules":["auth"],"dbLoginPrefix":"ac","requireSplitBuilds":true}`, status: http.StatusAccepted, call: "site.create"},
 		{method: http.MethodPost, path: "/api/v1/workspaces/w1/layers", body: `{"name":"content"}`, status: http.StatusAccepted, call: "layer.create"},
 	}
 	for _, test := range tests {
@@ -93,6 +93,9 @@ func TestConfigHealthAndProvisioningRoutes(t *testing.T) {
 	}
 	if application.siteRequest.DBLoginPrefix != "ac" {
 		t.Fatalf("database login prefix = %q, want ac", application.siteRequest.DBLoginPrefix)
+	}
+	if !application.siteRequest.RequireSplitBuilds {
+		t.Fatal("separate build requirement lost in transit")
 	}
 }
 

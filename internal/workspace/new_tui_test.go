@@ -38,11 +38,36 @@ func TestHomepagePickerAfterScaffolding(t *testing.T) {
 	}
 }
 
+func TestNewAppReviewsAndPropagatesBuildRequirement(t *testing.T) {
+	cfg := testWorkspaceConfig()
+	cfg.Repos["new"] = config.RepoConfig{URL: "https://github.com/kangu/CouchFusion-StarterApp.git"}
+	var received CreateSiteRequest
+	model := newAppModelWithOperation(t.Context(), cfg, "shop", []string{"content"}, "ac", "", false, ui.NewLogBuffer(20),
+		func(_ context.Context, request CreateSiteRequest, _ *ui.LogBuffer) error {
+			received = request
+			return nil
+		})
+	model.step = stepSummary
+	if !model.requireSplitBuilds || !strings.Contains(model.View(), "build:public") {
+		t.Fatal("standard starter should require both builds")
+	}
+	key := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}
+	model.Update(key)
+	if model.requireSplitBuilds || !strings.Contains(model.View(), "when supported") {
+		t.Fatal("could not select custom starter mode")
+	}
+	model.Update(key)
+	model.runCreateCmd()()
+	if !received.RequireSplitBuilds || received.Name != "shop" {
+		t.Fatalf("request = %#v", received)
+	}
+}
+
 func TestNewAppRequiresAndPropagatesDatabasePrefix(t *testing.T) {
 	cfg := &config.Config{Modules: map[string]config.ModuleConfig{}}
 	var receivedPrefix string
-	model := newAppModelWithOperation(context.Background(), cfg, "", nil, "", "main", false, ui.NewLogBuffer(20), func(_ context.Context, _ string, _ []string, _ string, _ bool, prefix, _, _ string, _ *ui.LogBuffer) error {
-		receivedPrefix = prefix
+	model := newAppModelWithOperation(context.Background(), cfg, "", nil, "", "main", false, ui.NewLogBuffer(20), func(_ context.Context, request CreateSiteRequest, _ *ui.LogBuffer) error {
+		receivedPrefix = request.DBLoginPrefix
 		return nil
 	})
 

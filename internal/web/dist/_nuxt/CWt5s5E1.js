@@ -1,1 +1,0 @@
-import{a9 as a,aa as s,ab as r,K as u,ac as o}from"./BSNE1jfN.js";function c(t){const e=t||s();return e.ssrContext?.head||e.runWithContext(()=>{if(r()){const n=u(o);if(!n)throw new Error("[nuxt] [unhead] Missing Unhead instance.");return n}})}function h(t,e={}){const n=e.head||c(e.nuxt);return a(t,{head:n,...e})}export{h as u};

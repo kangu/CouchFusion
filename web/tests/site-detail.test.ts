@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import ComponentRegistryPanel from '../components/sites/ComponentRegistryPanel.vue'
 import ComponentPreviewOverlay from '../components/sites/ComponentPreviewOverlay.vue'
 import TaskList from '../components/sites/TaskList.vue'
+import { sitePreview, validatedDevURL } from '../composables/useOnboarding'
+import type { ProcessSnapshot } from '../types/api'
 import SiteDetailPage from '../pages/workspaces/[workspaceId]/sites/[siteId].vue'
 import type { AgentConversationEvent } from '../types/api'
 
@@ -62,6 +64,38 @@ class AgentEventSource {
 }
 
 describe('site detail', () => {
+  it('distinguishes visitor and admin tasks and hides only the marked public aliases', async () => {
+    const tasks = ['build', 'build:public', 'build:admin', 'preview', 'preview:public', 'preview:admin'].map(name => ({
+      id: 'script:' + name, name, kind: name.split(':')[0]!, longRunning: name.startsWith('preview'),
+    }))
+    const wrapper = mount(TaskList, { props: { tasks, splitBuilds: true, awaitingHomepage: true } })
+    expect(wrapper.findAll('[data-task]')).toHaveLength(4)
+    expect(wrapper.find('[data-task="script:build"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('.output_admin/dist')
+    expect(wrapper.text()).toContain('.output/dist')
+    expect(wrapper.findAll('button:disabled')).toHaveLength(4)
+    await wrapper.setProps({ awaitingHomepage: false })
+    await wrapper.get('[data-task="script:build:public"]').trigger('click')
+    await wrapper.get('[data-task="script:preview:admin"]').trigger('click')
+    expect(wrapper.emitted('run')?.[0]).toEqual(['script:build:public'])
+    expect(wrapper.emitted('start')?.[0]).toEqual(['script:preview:admin'])
+    await wrapper.setProps({ splitBuilds: false })
+    expect(wrapper.findAll('[data-task]')).toHaveLength(6)
+  })
+
+  it('offers Builder only on a running loopback admin preview and keeps onboarding on dev', () => {
+    const origin = 'http://127.0.0.1:3001'
+    const process = { taskId: 'script:preview:admin', status: 'running', urls: [origin] } as ProcessSnapshot
+    expect(sitePreview(process)).toEqual({ origin, label: 'Private admin preview', builderURL: origin + '/login' })
+    expect(validatedDevURL(process)).toBe('')
+    expect(sitePreview({ ...process, taskId: 'script:preview:public' })?.builderURL).toBe('')
+    expect(sitePreview({ ...process, taskId: 'script:preview' })?.builderURL).toBe('')
+    expect(sitePreview({ ...process, status: 'stopping' })).toBeUndefined()
+    expect(sitePreview({ ...process, urls: ['http://127.0.0.1:5984/_users/_changes', origin] })?.origin).toBe(origin)
+    expect(sitePreview({ ...process, urls: ['https://example.test', 'http://user@localhost:3001'] })).toBeUndefined()
+    expect(sitePreview({ ...process, taskId: 'script:dev' })).toBeUndefined()
+  })
+
   it('separates finite task runs from managed process starts', async () => {
     const wrapper = mount(TaskList, {
       props: {
@@ -594,6 +628,52 @@ describe('site detail', () => {
 })
 
 describe('local site link', () => {
+  it('reconnects to both previews and switches the controls without starting duplicates', async () => {
+    const tasks = ['public', 'admin'].map(target => ({
+      id: 'script:preview:' + target, name: 'preview:' + target, kind: 'preview', longRunning: true,
+    }))
+    tasks.push({ id: 'script:build:admin', name: 'build:admin', kind: 'build', longRunning: false })
+    const get = vi.fn(async (path: string) => {
+      if (path.endsWith('/tasks')) return tasks
+      if (path.endsWith('/components/preview-host')) return stoppedPreviewHost
+      if (path.endsWith('/components')) return readyRegistry
+      if (path.endsWith('/agent-conversations')) return { conversations: [] }
+      if (path.includes('/processes/')) {
+        const index = tasks.findIndex(task => path.endsWith(encodeURIComponent(task.id)))
+        if (index < 0) throw new Error('No dev server')
+        return {
+          workspaceId: 'w1', siteId: 'shop', taskId: tasks[index]!.id,
+          id: 'preview-' + index, status: 'running', urls: ['http://127.0.0.1:' + (3000 + index)], events: [],
+        }
+      }
+      return { id: 'shop', name: 'Shop', splitBuilds: true, modules: ['auth', 'content'], lockfiles: [], dependencies: {}, devDependencies: {} }
+    })
+    const post = vi.fn()
+    const unsubscribe = vi.fn()
+    vi.stubGlobal('definePageMeta', vi.fn())
+    vi.stubGlobal('useRoute', () => ({ params: { workspaceId: 'w1', siteId: 'shop' } }))
+    vi.stubGlobal('useApi', () => ({ get, post }))
+    vi.stubGlobal('useBootstrap', () => localBootstrap)
+    vi.stubGlobal('useActivity', () => ({ subscribe: () => unsubscribe }))
+    vi.stubGlobal('useActivityStore', () => ({ trackJob: vi.fn(), trackProcess: vi.fn() }))
+    const wrapper = mount(SiteDetailPage)
+    await flushPromises()
+    expect(wrapper.get('.running-site').text()).toContain('Public preview')
+    expect(wrapper.find('.builder-link').exists()).toBe(false)
+    await wrapper.get('[data-task="script:preview:admin"]').trigger('click')
+    expect(wrapper.get('.running-site').text()).toContain('Private admin preview')
+    expect(wrapper.get('.builder-link').attributes('href')).toBe('http://127.0.0.1:3001/login')
+    await wrapper.get('[data-task="script:preview:public"]').trigger('click')
+    expect(wrapper.find('.builder-link').exists()).toBe(false)
+    expect(post).not.toHaveBeenCalled()
+    post.mockResolvedValueOnce({ job: { id: 'new-build', taskId: 'script:build:admin', status: 'succeeded', events: [] } })
+    await wrapper.get('[data-task="script:build:admin"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.activity-kind').map(item => item.text())).toEqual(['script:build:admin', 'script:preview:public'])
+    wrapper.unmount()
+    expect(unsubscribe).toHaveBeenCalledTimes(2)
+  })
+
   it('offers later editor setup and a credential-free Builder sign-in on a local Content and Auth site', async () => {
     const get = vi.fn(async (path: string) => {
       if (path.endsWith('/tasks')) return []

@@ -64,6 +64,8 @@ On first use, **Getting Started** opens the system settings editor. Choose **Bun
 
 After setup, check local dependencies and choose **Initialize new** or **Register existing** with an exact absolute path. Create or select a site with Content, Auth, `dev` and `registry:build`. The workbench never scans your disk for workspaces. Forgetting a workspace only removes its registry entry.
 
+On **Review site**, check **Production builds**. The standard starter always provides a [public website and a private admin build](#public-website-and-private-admin). **Require both builds** stops setup if the chosen starter lacks support.
+
 For the shared admin layout and role-based sidebar, select `admin_workspace` alongside `auth` in the site wizard or pass `--modules auth,admin_workspace` to `couchfusion new`. The standard starter also loads this layout automatically when Auth is paired with Content or Analytics.
 
 When you create a site with **Content** and **Auth**, choose **Create a new editor**, **Use an existing account** or **Configure later**. Use a unique two-letter database prefix for each site sharing CouchDB. New editors sign in with their short username and a password of at least 12 characters. Keep that password in your password manager. You can also open **Operations → Set up editor** in the local site workbench.
@@ -125,6 +127,19 @@ The shared starter contains standard Nuxt scripts and no package manager lockfil
 With the standard Node starter, a project `.npmrc` enables `install-links` so plain `npm install` also installs dependencies of local layers. Workbench supplies the flag itself and preserves custom npm settings.
 
 Changing the system or workspace default affects future sites. Older sites keep their scripts and lockfiles. The launcher recognizes an npm `packageManager` or an unambiguous `package-lock.json` and otherwise keeps the legacy Bun commands. Custom starters and older workspaces may have their own runtime requirements. Use the matching StarterApp and BaseLayers revisions for automatic component updates on both runtimes. Building Workbench from source still uses Bun.
+
+### Public website and private admin
+
+Local development includes all selected layers. Once you have initialized the content database in development or admin, use **Operations** to build and preview each production target.
+
+| Audience | Script | Preview | Deployment directory |
+|---|---|---|---|
+| Visitors | `build:public` | `preview:public` on port 3000 | `.output/dist` |
+| Editors and administrators | `build:admin` | `preview:admin` on port 3001 | `.output_admin/dist` |
+
+Use `bun run --bun <script>` or `npm run <script>`. The existing `build` and `preview` commands select public. Each artifact has its own `server/index.mjs` and `route-inventory.json`. Route the public domain only to the visitor service. The admin service binds to loopback and needs a separate private origin with restricted access. Configure runtime credentials and ingress separately.
+
+The visitor policy in `build-policy/public.mjs` approves individual pages and API methods. New routes default to development and admin. Public Content reads require a single published page and ignore editor sessions. The split leaves existing sites untouched. The launcher includes a compatibility copy of the policy for new clones of the previous standard StarterApp. Custom build scripts are preserved. See the [build and deployment guide](./internal/sitebuild/starter/build-policy/README.md) for runtime settings and policy examples.
 
 ### Moving setup to the browser
 
@@ -301,6 +316,8 @@ The database login prefix is required and must contain exactly two lowercase let
 
 For the standard Content starter, use `--homepage empty`, `--homepage stillwater`, `--homepage forma` or `--homepage offset` to choose in advance. The interactive terminal offers the choice at the end of scaffolding. Press Esc to decide in Workbench after installing dependencies. Noninteractive creation without the flag also leaves the decision there. The flag requires Content and compatible StarterApp and BaseLayers revisions.
 
+Use `couchfusion new --name shop --db-login-prefix sh --require-split-builds` to require both production targets in scripts. In the interactive terminal, press `s` on the review screen to toggle this requirement. New standard sites always get both builds. A custom starter that lacks the split keeps its own commands when the requirement is off.
+
 The command performs the following post-clone setup:
 
 - Reinitializes the cloned app as a fresh git repository.
@@ -313,7 +330,7 @@ The command performs the following post-clone setup:
 
 The command produces two documentation files within the new app directory:
 
-- `couchfusion.json` – records CLI version, app name, selected modules, timestamp.
+- `couchfusion.json` – records CLI version, app name, selected modules, runtime, timestamp and `splitBuilds` when supported.
 - `docs/module_setup.json` – records selected module metadata, resolved layer entries, and post-create follow-up steps.
 
 Example `docs/module_setup.json`:

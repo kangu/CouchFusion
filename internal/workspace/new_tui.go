@@ -39,13 +39,14 @@ type newAppResultMsg struct {
 	pendingAt string
 }
 
-type CreateSiteOperation func(context.Context, string, []string, string, bool, string, string, string, *ui.LogBuffer) error
+type CreateSiteOperation func(context.Context, CreateSiteRequest, *ui.LogBuffer) error
 
 type newAppModel struct {
-	ctx    context.Context
-	cfg    *config.Config
-	branch string
-	force  bool
+	ctx                context.Context
+	cfg                *config.Config
+	branch             string
+	force              bool
+	requireSplitBuilds bool
 
 	logs *ui.LogBuffer
 
@@ -86,12 +87,9 @@ func newAppModelWithDefaults(ctx context.Context, cfg *config.Config, nameHint s
 
 func newAppModelWithOperation(ctx context.Context, cfg *config.Config, nameHint string, moduleHints []string, dbLoginPrefixHint, branch string, force bool, logs *ui.LogBuffer, operation CreateSiteOperation) *newAppModel {
 	if operation == nil {
-		operation = func(ctx context.Context, name string, modules []string, branch string, force bool, dbLoginPrefix, username, password string, logs *ui.LogBuffer) error {
-			if username != "" && password != "" {
-				ctx = WithAuthCredentials(ctx, username, password)
-			}
+		operation = func(ctx context.Context, request CreateSiteRequest, logs *ui.LogBuffer) error {
 			logWriter := logs.Writer(ui.Info)
-			return RunNew(ctx, cfg, name, modules, dbLoginPrefix, branch, force, gitutil.WithOutput(logWriter), gitutil.WithLogger(func(format string, args ...any) {
+			return runNewSite(ctx, cfg, request, gitutil.WithOutput(logWriter), gitutil.WithLogger(func(format string, args ...any) {
 				logs.Infof(format, args...)
 			}))
 		}
@@ -140,20 +138,22 @@ func newAppModelWithOperation(ctx context.Context, cfg *config.Config, nameHint 
 	spin.Spinner = spinner.Dot
 	spin.Style = lipgloss.NewStyle().Foreground(ui.PrimaryLight)
 
+	starterName := filepath.Base(strings.TrimSuffix(cfg.Repos["new"].URL, ".git"))
 	model := &newAppModel{
-		ctx:           ctx,
-		cfg:           cfg,
-		branch:        branch,
-		force:         force,
-		logs:          logs,
-		nameInput:     nameInput,
-		prefixInput:   prefixInput,
-		moduleView:    newModuleSelectModel(modulesList, initialModules),
-		defaults:      defaults,
-		authUserInput: authUser,
-		authPassInput: authPass,
-		spinner:       spin,
-		operation:     operation,
+		requireSplitBuilds: strings.EqualFold(starterName, "CouchFusion-StarterApp"),
+		ctx:                ctx,
+		cfg:                cfg,
+		branch:             branch,
+		force:              force,
+		logs:               logs,
+		nameInput:          nameInput,
+		prefixInput:        prefixInput,
+		moduleView:         newModuleSelectModel(modulesList, initialModules),
+		defaults:           defaults,
+		authUserInput:      authUser,
+		authPassInput:      authPass,
+		spinner:            spin,
+		operation:          operation,
 	}
 
 	if sanitizedName != "" && ValidateDBLoginPrefix(dbLoginPrefixHint) == nil {
@@ -363,6 +363,9 @@ func (m *newAppModel) updateSummaryStep(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "m":
 		m.step = stepModules
 		return m, nil
+	case "s":
+		m.requireSplitBuilds = !m.requireSplitBuilds
+		return m, nil
 	case "n":
 		m.step = stepName
 		return m, nil
@@ -380,13 +383,15 @@ func (m *newAppModel) updateSummaryStep(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *newAppModel) runCreateCmd() tea.Cmd {
 	name := m.appName
 	modules := append([]string{}, m.modules...)
-	branch := m.branch
-	force := m.force
-	dbLoginPrefix := m.dbLoginPrefix
+	request := CreateSiteRequest{
+		Name: name, Modules: modules, Branch: m.branch, Force: m.force,
+		DBLoginPrefix: m.dbLoginPrefix, RequireSplitBuilds: m.requireSplitBuilds,
+	}
 	ctx := m.ctx
 	logs := m.logs
-	authUsername := m.authUsername
-	authPassword := m.authPassword
+	if containsModule(modules, "auth") && m.authUsername != "" && m.authPassword != "" {
+		request.Auth = &AuthCredentials{Username: m.authUsername, Password: m.authPassword}
+	}
 
 	root, _ := os.Getwd()
 	targetDir := filepath.Join(root, "apps", name)
@@ -396,15 +401,15 @@ func (m *newAppModel) runCreateCmd() tea.Cmd {
 		logs.Infof("Selected modules: %s", strings.Join(modules, ", "))
 
 		if containsModule(modules, "auth") {
-			if authUsername != "" && authPassword != "" {
-				logs.Infof("Using provided CouchDB admin user '%s'", authUsername)
+			if request.Auth != nil {
+				logs.Infof("Using provided CouchDB admin user '%s'", request.Auth.Username)
 			} else {
 				logs.Warnf("Auth module selected; CouchDB credentials will be requested during setup.")
 			}
 		}
 
 		logs.Infof("Cloning starter repository...")
-		err := m.operation(ctx, name, modules, branch, force, dbLoginPrefix, authUsername, authPassword, logs)
+		err := m.operation(ctx, request, logs)
 		if err != nil {
 			return newAppResultMsg{err: err}
 		}
@@ -555,10 +560,16 @@ func (m *newAppModel) viewSummaryStep() string {
 	if len(modList) == 0 {
 		modList = m.defaults
 	}
+	builds := "Public + private admin when supported"
+	if m.requireSplitBuilds {
+		builds = "Public + private admin required"
+	}
 	lines := []string{
 		fmt.Sprintf("App Name   : %s", ui.Content.Render(m.appName)),
 		fmt.Sprintf("Database   : %s", ui.Content.Render(m.dbLoginPrefix+"-")),
 		fmt.Sprintf("Modules    : %s", ui.Content.Render(strings.Join(modList, ", "))),
+		fmt.Sprintf("Builds     : %s", builds),
+		"             Only build:public belongs on the visitor URL.",
 		fmt.Sprintf("Branch     : %s", branchLabel(m.branch)),
 		fmt.Sprintf("Force      : %v", m.force),
 	}
@@ -656,7 +667,7 @@ func (m *newAppModel) Hints() []string {
 	case stepAuth:
 		return []string{"Tab switch field", "Enter next/confirm", "b back", "Ctrl+C cancel"}
 	case stepSummary:
-		return []string{"Enter confirm", "m modules", "n rename", "Ctrl+C cancel"}
+		return []string{"Enter confirm", "s require split builds", "m modules", "n rename", "Ctrl+C cancel"}
 	case stepHomepage:
 		return []string{"↑/↓ move", "Enter choose", "Esc decide in Workbench"}
 	case stepRunning:
@@ -686,14 +697,15 @@ func (m *newAppModel) Result() (string, []string, error) {
 
 // RunNewTUI runs the interactive Bubble Tea experience for scaffolding a new app.
 func RunNewTUI(ctx context.Context, cfg *config.Config, nameHint string, modulesHint string, dbLoginPrefixHint string, branch string, force bool) (string, []string, error) {
-	return RunNewTUIWithOperation(ctx, cfg, nameHint, modulesHint, dbLoginPrefixHint, branch, force, nil)
+	return RunNewTUIWithOperation(ctx, cfg, nameHint, modulesHint, dbLoginPrefixHint, branch, force, false, nil)
 }
 
-func RunNewTUIWithOperation(ctx context.Context, cfg *config.Config, nameHint string, modulesHint string, dbLoginPrefixHint string, branch string, force bool, operation CreateSiteOperation) (string, []string, error) {
+func RunNewTUIWithOperation(ctx context.Context, cfg *config.Config, nameHint string, modulesHint string, dbLoginPrefixHint string, branch string, force, requireSplitBuilds bool, operation CreateSiteOperation) (string, []string, error) {
 	logBuffer := ui.NewLogBuffer(128)
 
 	initialModules := parseModules(modulesHint)
 	model := newAppModelWithOperation(ctx, cfg, nameHint, initialModules, dbLoginPrefixHint, branch, force, logBuffer, operation)
+	model.requireSplitBuilds = model.requireSplitBuilds || requireSplitBuilds
 
 	root := ui.NewRootModel("Create Nuxt App", "Scaffold a new Nuxt application with CouchFusion layers.", model, logBuffer, nil)
 	finalModel, err := ui.Run(root, tea.WithAltScreen())

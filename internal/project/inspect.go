@@ -44,6 +44,7 @@ type Site struct {
 	PackageName           string            `json:"packageName,omitempty"`
 	PackageManager        string            `json:"packageManager,omitempty"`
 	Runtime               string            `json:"runtime,omitempty"`
+	SplitBuilds           bool              `json:"splitBuilds,omitempty"`
 	Modules               []string          `json:"modules"`
 	Scripts               map[string]string `json:"scripts"`
 	Dependencies          map[string]string `json:"dependencies"`
@@ -174,9 +175,10 @@ func InspectSiteRoot(siteRoot, siteID string) Site {
 		Warnings:        []Warning{},
 	}
 	metadata := struct {
-		AppName string   `json:"appName"`
-		Modules []string `json:"modules"`
-		Runtime string   `json:"runtime"`
+		AppName     string   `json:"appName"`
+		Modules     []string `json:"modules"`
+		Runtime     string   `json:"runtime"`
+		SplitBuilds bool     `json:"splitBuilds"`
 	}{}
 	if err := decodeOptionalJSON(filepath.Join(siteRoot, "couchfusion.json"), &metadata); err != nil {
 		site.Warnings = append(site.Warnings, Warning{Code: "site.metadata_invalid", Message: "Could not read couchfusion.json"})
@@ -219,9 +221,15 @@ func InspectSiteRoot(siteRoot, siteID string) Site {
 		site.Homepage = homepage.Inspect(siteRoot)
 	}
 	site.DependenciesInstalled = isDirectory(filepath.Join(siteRoot, "node_modules"))
+	starter, _ := packageData.CouchFusion.(map[string]any)
+	site.SplitBuilds = starter["splitBuilds"] == true &&
+		site.Scripts["build:public"] != "" && site.Scripts["build:admin"] != "" &&
+		site.Scripts["preview:public"] != "" && site.Scripts["preview:admin"] != ""
+	if (metadata.SplitBuilds || starter["splitBuilds"] == true) && !site.SplitBuilds {
+		site.Warnings = append(site.Warnings, Warning{Code: "site.builds_incomplete", Message: "Check the public and admin scripts in package.json before deploying."})
+	}
 	// npm can leave a populated node_modules behind after a failed download.
 	// Only the standard starter promises a site-local Nuxt executable.
-	starter, _ := packageData.CouchFusion.(map[string]any)
 	if site.DependenciesInstalled && starter["componentRegistry"] == true &&
 		strings.HasPrefix(site.Scripts["dev"], "nuxt dev") && site.Dependencies["nuxt"] != "" {
 		site.DependenciesInstalled = hasNuxtCommand(siteRoot)

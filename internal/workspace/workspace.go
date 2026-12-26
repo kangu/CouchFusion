@@ -22,6 +22,7 @@ import (
 	"github.com/nuxt-apps/couchfusion/internal/gitutil"
 	"github.com/nuxt-apps/couchfusion/internal/homepage"
 	"github.com/nuxt-apps/couchfusion/internal/jsruntime"
+	"github.com/nuxt-apps/couchfusion/internal/sitebuild"
 )
 
 type InitRequest struct {
@@ -31,16 +32,17 @@ type InitRequest struct {
 }
 
 type CreateSiteRequest struct {
-	Root          string
-	Name          string
-	Runtime       string
-	Modules       []string
-	DBLoginPrefix string
-	Homepage      string
-	Branch        string
-	Force         bool
-	Auth          *AuthCredentials
-	Editor        *EditorAccount
+	Root               string
+	Name               string
+	Runtime            string
+	Modules            []string
+	DBLoginPrefix      string
+	Homepage           string
+	RequireSplitBuilds bool
+	Branch             string
+	Force              bool
+	Auth               *AuthCredentials
+	Editor             *EditorAccount
 }
 
 type CreateLayerRequest struct {
@@ -228,6 +230,15 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 	if err := checkStarter(ctx, targetDir); err != nil {
 		return err
 	}
+	splitBuilds, err := sitebuild.Prepare(targetDir, request.RequireSplitBuilds)
+	if err != nil {
+		return err
+	}
+	if splitBuilds {
+		dependencies.emit(EventSuccess, "site.builds.split", "Use build:public for visitors and build:admin on a private origin. Development includes both.")
+	} else {
+		dependencies.emit(EventInfo, "site.builds.custom", "Kept the starter's build scripts. Verify its public routes before deploying.")
+	}
 	if err := reinitializeGitRepo(ctx, targetDir); err != nil {
 		return err
 	}
@@ -259,10 +270,10 @@ func CreateSite(ctx context.Context, cfg *config.Config, request CreateSiteReque
 			dependencies.emit(EventSuccess, "site.homepage", message)
 		}
 	}
-	if err := writeAppMetadata(targetDir, name, request.Modules, runtime); err != nil {
+	if err := writeAppMetadata(targetDir, name, request.Modules, runtime, splitBuilds); err != nil {
 		return err
 	}
-	if err := writeModuleSetup(targetDir, cfg, request.Modules); err != nil {
+	if err := writeModuleSetup(targetDir, cfg, request.Modules, splitBuilds); err != nil {
 		return err
 	}
 	if pendingEditor != nil {
@@ -376,12 +387,17 @@ func ResolveAppCreationInputs(cfg *config.Config, providedName, providedModules 
 
 // RunNew scaffolds a new application directory and clones starter repo.
 func RunNew(ctx context.Context, cfg *config.Config, appName string, modules []string, dbLoginPrefix, overrideBranch string, force bool, cloneOpts ...gitutil.CloneOption) error {
+	return runNewSite(ctx, cfg, CreateSiteRequest{Name: appName, Modules: modules, DBLoginPrefix: dbLoginPrefix, Branch: overrideBranch, Force: force}, cloneOpts...)
+}
+
+func runNewSite(ctx context.Context, cfg *config.Config, request CreateSiteRequest, cloneOpts ...gitutil.CloneOption) error {
 	root, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("unable to determine current working directory: %w", err)
 	}
+	request.Root = root
 	clone := cloneWithOptions(cloneOpts)
-	return CreateSite(ctx, cfg, CreateSiteRequest{Root: root, Name: appName, Modules: modules, DBLoginPrefix: dbLoginPrefix, Branch: overrideBranch, Force: force}, Dependencies{
+	return CreateSite(ctx, cfg, request, Dependencies{
 		Clone: clone,
 		ApplyLayerParameters: func(ctx context.Context, targetDir string, modules []string) error {
 			apply, _, err := prepareLayerParameters(ctx, modules, true)
@@ -508,13 +524,16 @@ func checkInitialized(root string) error {
 	return nil
 }
 
-func writeAppMetadata(targetDir, appName string, modules []string, runtime string) error {
+func writeAppMetadata(targetDir, appName string, modules []string, runtime string, splitBuilds bool) error {
 	meta := map[string]any{
 		"appName":     appName,
 		"runtime":     runtime,
 		"modules":     modules,
 		"generatedAt": time.Now().UTC().Format(time.RFC3339),
 		"cliVersion":  version(),
+	}
+	if splitBuilds {
+		meta["splitBuilds"] = true
 	}
 
 	metaPath := filepath.Join(targetDir, "couchfusion.json")
@@ -525,7 +544,7 @@ func writeAppMetadata(targetDir, appName string, modules []string, runtime strin
 	return os.WriteFile(metaPath, data, 0o644)
 }
 
-func writeModuleSetup(targetDir string, cfg *config.Config, modules []string) error {
+func writeModuleSetup(targetDir string, cfg *config.Config, modules []string, splitBuilds bool) error {
 	type extendsEntry struct {
 		Module string `json:"module"`
 		Notes  string `json:"notes,omitempty"`
@@ -540,15 +559,22 @@ func writeModuleSetup(targetDir string, cfg *config.Config, modules []string) er
 		})
 	}
 
+	steps := []string{
+		"Review nuxt.config.ts and package.json to confirm selected layer wiring.",
+		"Review layer-specific documentation under /layers/<module>/docs for additional setup.",
+	}
+	if splitBuilds {
+		steps = append(steps,
+			"Review the visitor routes in build-policy/public.mjs. Unlisted pages and APIs stay private.",
+			"Serve build:public (.output/dist) on the visitor URL. Run build:admin (.output_admin/dist) only behind a separate private origin.",
+		)
+	}
 	payload := map[string]any{
 		"extends":         extends,
 		"selectedModules": modules,
 		"generatedAt":     time.Now().UTC().Format(time.RFC3339),
 		"cliVersion":      version(),
-		"nextSteps": []string{
-			"Review nuxt.config.ts and package.json to confirm selected layer wiring.",
-			"Review layer-specific documentation under /layers/<module>/docs for additional setup.",
-		},
+		"nextSteps":       steps,
 	}
 
 	docsDir := filepath.Join(targetDir, "docs")
@@ -666,6 +692,13 @@ func configureSitePackage(targetDir string, modules []string, runtime string) er
 		deps["@my/"+module] = "file:../../layers/" + module
 		hasLayerPackages = true
 	}
+	starter, _ := pkg["couchfusion"].(map[string]any)
+	if starter["splitBuilds"] == true && containsModule(modules, "lightning") {
+		if err := addLightningDependencies(targetDir, deps); err != nil {
+			return err
+		}
+		hasLayerPackages = true
+	}
 
 	if hasLayerPackages {
 		pkg["dependencies"] = deps
@@ -700,6 +733,40 @@ func configureSitePackage(targetDir string, modules []string, runtime string) er
 		}
 	}
 
+	return nil
+}
+
+// Lightning extends Email and loads its provider SDKs from the shared layer
+// root. Neither is installed by linking only the Lightning layer. Use the
+// workspace versions and leave explicit site dependency choices intact.
+func addLightningDependencies(site string, deps map[string]any) error {
+	layers := filepath.Join(site, "..", "..", "layers")
+	if info, err := os.Lstat(filepath.Join(layers, "email", "package.json")); err == nil && info.Mode().IsRegular() && deps["@my/email"] == nil {
+		deps["@my/email"] = "file:../../layers/email"
+	}
+	file := filepath.Join(layers, "package.json")
+	info, err := os.Lstat(file)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	var manifest struct {
+		Dependencies map[string]string `json:"dependencies"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return fmt.Errorf("read Lightning dependencies from layers/package.json: %w", err)
+	}
+	for _, name := range []string{"@getalby/sdk", "light-bolt11-decoder"} {
+		if version := manifest.Dependencies[name]; version != "" && deps[name] == nil {
+			deps[name] = version
+		}
+	}
 	return nil
 }
 

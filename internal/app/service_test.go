@@ -433,7 +433,7 @@ func TestSiteAndLayerProvisioningRunAsWorkspaceJobs(t *testing.T) {
 	provisioner := &provisionerFake{}
 	service := newServiceForTest(t, Dependencies{Registry: registry, Provisioner: provisioner})
 
-	site, err := service.CreateSite(context.Background(), "w1", CreateSiteRequest{Name: "shop", Modules: []string{"auth"}, DBLoginPrefix: "ac"}, "browser")
+	site, err := service.CreateSite(context.Background(), "w1", CreateSiteRequest{Name: "shop", Modules: []string{"auth"}, DBLoginPrefix: "ac", RequireSplitBuilds: true}, "browser")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,6 +452,9 @@ func TestSiteAndLayerProvisioningRunAsWorkspaceJobs(t *testing.T) {
 	}
 	if provisioner.siteRequest.DBLoginPrefix != "ac" {
 		t.Fatalf("database login prefix = %q, want ac", provisioner.siteRequest.DBLoginPrefix)
+	}
+	if !provisioner.siteRequest.RequireSplitBuilds {
+		t.Fatal("provisioning job lost the split build requirement")
 	}
 }
 

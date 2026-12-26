@@ -37,11 +37,28 @@ export function deriveOnboardingMilestone(evidence: MilestoneEvidence) {
 }
 
 export function validatedDevURL(process?: ProcessSnapshot) {
-  if (process?.taskId !== 'script:dev' || process.status !== 'running') return ''
+  return process?.taskId === 'script:dev' ? loopbackOrigin(process) : ''
+}
+
+/** Production previews have independent listeners and never count as a dev server. */
+export function sitePreview(process?: ProcessSnapshot) {
+  if (!process || !['script:preview', 'script:preview:public', 'script:preview:admin'].includes(process.taskId)) return
+  const origin = loopbackOrigin(process, true)
+  if (!origin) return
+  const admin = process.taskId === 'script:preview:admin'
+  return {
+    origin, label: admin ? 'Private admin preview' : 'Public preview',
+    builderURL: admin ? new URL('/login', origin).href : '',
+  }
+}
+
+function loopbackOrigin(process: ProcessSnapshot, rootOnly = false) {
+  if (process.status !== 'running') return ''
   for (const candidate of process.urls) {
     try {
       const url = new URL(candidate)
       if (url.username || url.password) continue
+      if (rootOnly && (url.pathname !== '/' || url.search || url.hash)) continue
       if ((url.protocol === 'http:' || url.protocol === 'https:') && isLoopbackHost(url.hostname)) return url.origin
     } catch { /* ignore advisory output that is not a URL */ }
   }
